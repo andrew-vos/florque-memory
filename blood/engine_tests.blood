@@ -1,0 +1,360 @@
+/// Comprehensive unit, integration, and property-based tests for the Blood port of `florque-memory`.
+/// Demonstrates Blood's hermetic capability injection (`provide { std.sys.MemFs, std.sys.Clock.Fixed }`)
+/// and deterministic shrinking property-based testing (`std.Tape`).
+namespace florque_memory
+
+test "parses all three bundled LinkML ontologies and merged project manifest" {
+    provide { std.sys.Host } {
+        let wg = load_ontology_file("../ontologies/workgraph_linkml.yaml")?
+        assert wg.name == "workgraph"
+        assert wg.identifier == "id"
+        assert wg.containment == .Some("part_of")
+        assert wg.root == .Some("Project")
+        assert wg.concrete_classes().len() == 7u64
+
+        let arch = load_ontology_file("../ontologies/architecture_linkml.yaml")?
+        assert arch.name == "architecture"
+        assert arch.concrete_classes().len() == 9u64
+
+        let ft = load_ontology_file("../ontologies/family_tree_linkml.yaml")?
+        assert ft.name == "family_tree"
+        assert ft.root == .Some("FamilyTree")
+        assert ft.concrete_classes().len() == 6u64
+
+        let (merged, _) = load_project_file("../projects/florque/project.yaml")?
+        assert merged.name == "florque"
+        assert merged.bridges.len() == 7u64
+        // Bare domain class resolves unambiguously through `dom_` prefix
+        let comp = merged.get_class("Component", true)?
+        assert comp.name == "dom_Component"
+    }
+}
+
+test "rejects ontology with circular grounding requirement" {
+    let bad_yaml = r#"
+name: loop_ont
+imports: [linkml:types]
+slots:
+  id: {identifier: true}
+  part_of:
+    range: LoopNode
+    required: true
+    annotations: {edge: true}
+classes:
+  LoopNode:
+    slots: [id, part_of]
+"#
+    let res = try parse_ontology_yaml(bad_yaml)
+    assert res.is_err()
+    if res is .Err(e) {
+        assert e.code == .OntologyError
+        assert !e.issues.is_empty()
+        assert e.issues[0].contains("circular requirement")
+    }
+}
+
+test "rejects is_a inheritance cycles" {
+    let bad_yaml = r#"
+name: isa_cycle
+imports: [linkml:types]
+slots:
+  id: {identifier: true}
+classes:
+  A:
+    is_a: B
+    slots: [id]
+  B:
+    is_a: A
+    slots: [id]
+"#
+    let res = try parse_ontology_yaml(bad_yaml)
+    assert res.is_err()
+}
+
+priv const MINI_WORKGRAPH_YAML: str = r#"
+name: workgraph
+title: Work Graph Test
+imports: [linkml:types]
+enums:
+  Status:
+    permissible_values:
+      proposed: {}
+      active: {}
+      done: {}
+      archived: {}
+  GoalLevel:
+    permissible_values:
+      objective:
+        annotations: {allowed_parent: "Project"}
+      key_result:
+        annotations: {allowed_parent: "Goal:objective"}
+  WorkKind:
+    permissible_values:
+      initiative:
+        annotations: {allowed_parent: "Project", requires: "serves"}
+      epic:
+        annotations: {allowed_parent: "WorkItem:initiative"}
+      task:
+        annotations: {allowed_parent: "WorkItem:epic,WorkItem:initiative"}
+  DeliverableKind:
+    permissible_values:
+      commit: {}
+  ActorKind:
+    permissible_values:
+      person: {}
+      agent: {}
+  Role:
+    permissible_values:
+      admin: {}
+      contributor: {}
+slots:
+  id: {identifier: true}
+  title: {required: true}
+  summary: {required: true}
+  status: {range: Status, required: true}
+  target: {}
+  uri: {}
+  part_of:
+    multivalued: false
+    annotations: {edge: true}
+  serves:
+    range: Goal
+    multivalued: true
+    annotations: {edge: true}
+  produces:
+    range: Deliverable
+    multivalued: true
+    annotations: {edge: true}
+  member_of:
+    range: Project
+    multivalued: true
+    annotations:
+      edge: true
+      edge_properties: "role: Role (required)"
+classes:
+  Node:
+    abstract: true
+    slots: [id, title, summary, status]
+  Project:
+    is_a: Node
+    annotations: {branch: root}
+  Goal:
+    is_a: Node
+    slots: [target, part_of]
+    slot_usage:
+      part_of:
+        any_of: [{range: Goal}, {range: Project}]
+        required: true
+    attributes:
+      level: {range: GoalLevel, required: true}
+    rules:
+      - description: A key result must be measurable.
+        preconditions:
+          slot_conditions:
+            level: {equals_string: key_result}
+        postconditions:
+          slot_conditions:
+            target: {required: true}
+  WorkItem:
+    is_a: Node
+    slots: [part_of, serves, produces]
+    slot_usage:
+      part_of:
+        any_of: [{range: WorkItem}, {range: Project}]
+        required: true
+    attributes:
+      kind: {range: WorkKind, required: true}
+    rules:
+      - description: An initiative must serve at least one goal.
+        preconditions:
+          slot_conditions:
+            kind: {equals_string: initiative}
+        postconditions:
+          slot_conditions:
+            serves: {required: true}
+      - description: A done work item must have at least one deliverable.
+        preconditions:
+          slot_conditions:
+            status: {equals_string: done}
+        postconditions:
+          slot_conditions:
+            produces: {required: true}
+  Deliverable:
+    is_a: Node
+    slots: [uri, part_of]
+    slot_usage:
+      part_of: {range: Project, required: true}
+    attributes:
+      kind: {range: DeliverableKind, required: true}
+  Actor:
+    is_a: Node
+    slots: [part_of, member_of]
+    slot_usage:
+      part_of: {range: Actor}
+    attributes:
+      kind: {range: ActorKind, required: true}
+"#
+
+test "hermetic MemFs workflow: remember, rules, edge props, link, context, search, validate" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+        let ont = parse_ontology_yaml(MINI_WORKGRAPH_YAML)?
+        let store = GraphStore.open("/mem/workgraph.json", ont, false)?
+        let eng = OntologyEngine { ontology: ont, store, actor: .Some("agent-blood") }
+
+        // 1. Create Project root (status defaults to `proposed`)
+        let p_out = eng.remember_json(
+            "Project",
+            std.json.Value.parse(r#"{"id":"proj-1","title":"Blood Port","summary":"Port florque-memory to Blood"}"#)?,
+        )?
+        assert p_out.contains("\"status\": \"proposed\"")
+        assert p_out.contains("\"created_by\": \"agent-blood\"")
+
+        // 2. Goal:key_result directly under Project must be rejected (`allowed_parent` is Goal:objective)
+        let bad_kr = try eng.remember_json(
+            "Goal",
+            std.json.Value.parse(r#"{"id":"kr-bad","title":"Fast CLI","summary":"Sub-5ms","level":"key_result","target":"<5ms","part_of":"proj-1"}"#)?,
+        )
+        assert bad_kr.is_err()
+
+        // 3. Create Objective -> Key Result (verifying `target` rule on key_result)
+        let _ = eng.remember_json(
+            "Goal",
+            std.json.Value.parse(r#"{"id":"obj-1","title":"Zero-Python DX","summary":"Single static binary","level":"objective","part_of":"proj-1"}"#)?,
+        )?
+        let missing_target = try eng.remember_json(
+            "Goal",
+            std.json.Value.parse(r#"{"id":"kr-1","title":"Binary size","summary":"Under 1MB","level":"key_result","part_of":"obj-1"}"#)?,
+        )
+        assert missing_target.is_err()
+        let _ = eng.remember_json(
+            "Goal",
+            std.json.Value.parse(r#"{"id":"kr-1","title":"Binary size","summary":"Under 1MB","level":"key_result","target":"<= 500KB","part_of":"obj-1"}"#)?,
+        )?
+
+        // 4. Initiative without `serves` is rejected; with `serves` succeeds
+        let bad_init = try eng.remember_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"init-1","title":"Core Engine","summary":"Build Blood engine","kind":"initiative","part_of":"proj-1"}"#)?,
+        )
+        assert bad_init.is_err()
+        let _ = eng.remember_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"init-1","title":"Core Engine","summary":"Build Blood engine","kind":"initiative","part_of":"proj-1","serves":"kr-1"}"#)?,
+        )?
+
+        // 5. Unlinking required `serves` edge from initiative is refused!
+        let bad_unlink = try eng.unlink_json("init-1", "serves", "kr-1")
+        assert bad_unlink.is_err()
+
+        // 6. Task under initiative: marking status=done without `produces` Deliverable is rejected!
+        let _ = eng.remember_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"task-1","title":"Write parser","summary":"YAML LinkML parser","kind":"task","part_of":"init-1"}"#)?,
+        )?
+        let bad_done = try eng.remember_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"task-1","status":"done"}"#)?,
+        )
+        assert bad_done.is_err()
+
+        // Create Deliverable and complete task-1
+        let _ = eng.remember_json(
+            "Deliverable",
+            std.json.Value.parse(r#"{"id":"deliv-1","title":"ontology.blood","summary":"LinkML parser in Blood","kind":"commit","uri":"blood/ontology.blood","part_of":"proj-1"}"#)?,
+        )?
+        let done_ok = eng.remember_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"task-1","status":"done","produces":["deliv-1"]}"#)?,
+        )?
+        assert done_ok.contains("\"status\": \"done\"")
+
+        // 7. Edge property validation on `member_of` (requires `role: Role`)
+        let _ = eng.remember_json(
+            "Actor",
+            std.json.Value.parse(r#"{"id":"act-1","title":"Blood Porter","summary":"Swarm worker","kind":"agent"}"#)?,
+        )?
+        let missing_role = try eng.link_json("act-1", "member_of", "proj-1", std.json.Value.parse("{}")?)
+        assert missing_role.is_err()
+        let linked_role = eng.link_json("act-1", "member_of", "proj-1", std.json.Value.parse(r#"{"role":"contributor"}"#)?)?
+        assert linked_role.contains("\"role\": \"contributor\"")
+
+        // 8. Containment cycle prevention (`act-1` -> `act-2` -> `act-1`)
+        let _ = eng.remember_json(
+            "Actor",
+            std.json.Value.parse(r#"{"id":"act-2","title":"Team Swarm","summary":"Parent team","kind":"person","part_of":"act-1"}"#)?,
+        )?
+        let cyc_try = try eng.link_json("act-1", "part_of", "act-2", std.json.Value.parse("{}")?)
+        assert cyc_try.is_err()
+
+        // 9. `context` on task-1 surfaces ancestors (`init-1`, `proj-1`) AND inherited `serves` goal (`via: "init-1"`)
+        let ctx_out = eng.context_json("task-1", false)?
+        assert ctx_out.contains("\"init-1\"")
+        assert ctx_out.contains("\"kr-1\"")
+        assert ctx_out.contains("\"via\": \"init-1\"")
+
+        // 10. `search` and `recall` and `validate` and persistence reload
+        let srch = eng.search_json("linkml", .None, 10u64, false)?
+        assert srch.contains("\"task-1\"")
+        let v_out = eng.validate_json()
+        assert v_out.contains("\"valid\": true")
+
+        // Reopen persisted file from MemFs and check identity mismatch protection
+        let reopened = GraphStore.open("/mem/workgraph.json", eng.ontology, true)?
+        assert reopened.nodes.len() == 8u64
+
+        let other_ont = parse_ontology_yaml(r#"
+name: other_ont
+imports: [linkml:types]
+slots:
+  id: {identifier: true}
+classes:
+  Thing:
+    slots: [id]
+"#)?
+        let mismatch = try GraphStore.open("/mem/workgraph.json", other_ont, false)
+        assert mismatch.is_err()
+        if mismatch is .Err(me) {
+            assert me.code == .OntologyMismatch
+        }
+    }
+}
+
+test "property: randomized valid workgraph tasks preserve graph validity" (seed: u64, mut random: std.Tape) {
+    let _ = seed
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+        let ont = parse_ontology_yaml(MINI_WORKGRAPH_YAML)?
+        let store = GraphStore.open(":memory:", ont, false)?
+        let eng = OntologyEngine { ontology: ont, store, actor: .Some("prop-fuzzer") }
+
+        let _ = eng.remember_json(
+            "Project",
+            std.json.Value.parse(r#"{"id":"p0","title":"Root","summary":"Root project"}"#)?,
+        )?
+        let _ = eng.remember_json(
+            "Goal",
+            std.json.Value.parse(r#"{"id":"g0","title":"Goal","summary":"Main objective","level":"objective","part_of":"p0"}"#)?,
+        )?
+        let _ = eng.remember_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"i0","title":"Init","summary":"Main initiative","kind":"initiative","part_of":"p0","serves":"g0"}"#)?,
+        )?
+        let _ = eng.remember_json(
+            "Deliverable",
+            std.json.Value.parse(r#"{"id":"d0","title":"Commit","summary":"Code commit","kind":"commit","part_of":"p0"}"#)?,
+        )?
+
+        let count: u64 = 1u64 + random.pick(8u64)
+        for idx in 0..count {
+            let is_done = random.pick(2u64) == 1u64
+            let payload_str = if is_done {
+                "{\"id\":\"t-${idx}\",\"title\":\"Task ${idx}\",\"summary\":\"Generated task\",\"kind\":\"task\",\"status\":\"done\",\"part_of\":\"i0\",\"produces\":\"d0\"}"
+            } else {
+                "{\"id\":\"t-${idx}\",\"title\":\"Task ${idx}\",\"summary\":\"Generated task\",\"kind\":\"task\",\"status\":\"active\",\"part_of\":\"i0\"}"
+            }
+            let _ = eng.remember_json("WorkItem", std.json.Value.parse(payload_str)?)?
+        }
+
+        let verdict = eng.validate_json()
+        assert verdict.contains("\"valid\": true")
+    }
+}

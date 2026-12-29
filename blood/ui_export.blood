@@ -1,0 +1,305 @@
+/// Zero-Docker interactive Graph + Ontology + Agent-Activity Explorer generator (`mem export-ui`).
+/// Emits a self-contained, zero-CDN HTML5 application embedding the parsed ontology schema, rules,
+/// nodes, edges, and actor activity timeline with an interactive force-directed canvas, class/branch
+/// filters, rule-compliance badges, and 1-hop/ancestry context inspector.
+namespace florque_memory
+
+pub fn build_ui_bundle_json(eng: OntologyEngine) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("ontology", eng.ontology.name)
+    w.field_str("title", eng.ontology.title)
+    w.field_str("description", eng.ontology.description)
+    w.field_str("identifier", eng.ontology.identifier)
+    match eng.ontology.containment {
+        .Some(c) => w.field_str("containment", c),
+        .None => w.field_null("containment"),
+    }
+    match eng.ontology.root {
+        .Some(r) => w.field_str("root", r),
+        .None => w.field_null("root"),
+    }
+
+    w.key("classes")
+    w.begin_array()
+    for c in eng.ontology.concrete_classes() {
+        w.begin_object()
+        w.field_str("name", c.name)
+        w.field_str("branch", c.branch)
+        w.field_str("description", c.description)
+        match c.discriminator {
+            .Some(d) => w.field_str("discriminator", d),
+            .None => w.field_null("discriminator"),
+        }
+        w.key("properties")
+        w.begin_array()
+        for p in c.properties() {
+            if !is_system_prop(p.name) {
+                w.begin_object()
+                w.field_str("name", p.name)
+                w.field_str("range", std.text.join(p.ranges(), " | "))
+                w.field_bool("required", p.required)
+                w.end_object()
+            }
+        }
+        w.end_array()
+        w.key("edges")
+        w.begin_array()
+        for e in c.edges() {
+            w.begin_object()
+            w.field_str("name", e.name)
+            w.field_str("targets", std.text.join(e.ranges(), " | "))
+            w.field_bool("required", e.required)
+            w.field_bool("multivalued", e.multivalued)
+            w.end_object()
+        }
+        w.end_array()
+        w.key("rules")
+        w.begin_array()
+        for r in c.rules {
+            w.str("${r.description} (${r.condition()} => ${std.text.join(r.require_slots, ", ")})")
+        }
+        w.end_array()
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("nodes")
+    w.begin_array()
+    for n in eng.store.nodes {
+        w.begin_object()
+        w.field_str("id", n.id)
+        w.field_str("class", n.cls)
+        w.field_str("label", node_label_with_disc(eng.ontology, n))
+        let title_s: str = if n.props.get_view("title") is .Some(tv) {
+            tv.as_text()
+        } else if n.props.get_view("name") is .Some(nv) {
+            nv.as_text()
+        } else {
+            n.id.clone()
+        }
+        w.field_str("title", title_s)
+        let status_s: str = if n.props.get_view("status") is .Some(sv) { sv.as_text() } else { "" }
+        w.field_str("status", status_s)
+        let updated_s: str = if n.props.get_view("updated_at") is .Some(uv) { uv.as_text() } else { "" }
+        w.field_str("updated_at", updated_s)
+        let actor_s: str = if n.props.get_view("updated_by") is .Some(av) { av.as_text() } else { "" }
+        w.field_str("updated_by", actor_s)
+        w.key("data")
+        write_node_json(mut w, eng.ontology, n)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("edges")
+    w.begin_array()
+    for e in eng.store.edges {
+        let slot_name: str = eng.ontology.slot_for_rel(e.rel) ?? e.rel.clone()
+        w.begin_object()
+        w.field_str("from", e.src)
+        w.field_str("to", e.dst)
+        w.field_str("rel", e.rel)
+        w.field_str("slot", slot_name)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+    // Escape `</` so inline `<script>` embedding is 100% XSS/tag-break safe
+    let raw = std.json.Writer.finish(move w)
+    raw.replace("</", "<\\/")
+}
+
+pub fn render_explorer_html(eng: OntologyEngine) -> str {
+    let data_json = build_ui_bundle_json(eng)
+    let html: str = r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Florque Memory Studio (Blood Edition)</title>
+<style>
+  :root {
+    --bg: #0b0d12; --panel: #131722; --border: #232a3b; --text: #e6eaf2;
+    --muted: #8b95ab; --accent: #6ee7b7; --accent2: #60a5fa; --warn: #fbbf24;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Inter", monospace; height: 100vh; display: grid; grid-template-columns: 280px 1fr 340px; grid-template-rows: 48px 1fr; overflow: hidden; }
+  header { grid-column: 1 / -1; background: var(--panel); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
+  header h1 { font-size: 14px; font-weight: 600; letter-spacing: 0.02em; display: flex; align-items: center; gap: 10px; }
+  .pill { background: #1c2333; border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 11px; color: var(--accent); }
+  aside, .inspector { background: var(--panel); overflow-y: auto; padding: 14px; }
+  aside { border-right: 1px solid var(--border); }
+  .inspector { border-left: 1px solid var(--border); }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 12px 0 8px; }
+  h2:first-child { margin-top: 0; }
+  input[type="search"] { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 7px 10px; border-radius: 6px; margin-bottom: 10px; }
+  .cls-btn { display: flex; justify-content: space-between; width: 100%; background: transparent; border: 1px solid transparent; color: var(--text); padding: 6px 8px; border-radius: 6px; cursor: pointer; text-align: left; font-size: 12px; }
+  .cls-btn:hover, .cls-btn.active { background: #1c2333; border-color: var(--border); }
+  .stage { position: relative; background: radial-gradient(circle at center, #121724 0%, #090b10 100%); overflow: hidden; }
+  canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  .kv { margin-bottom: 8px; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; word-break: break-word; }
+  .kv .k { color: var(--muted); font-size: 11px; }
+  .feed-item { padding: 7px 8px; border-bottom: 1px solid var(--border); font-size: 12px; cursor: pointer; }
+  .feed-item:hover { background: #1c2333; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="ont-title">Florque Memory</span> <span class="pill" id="stats-pill"></span></h1>
+  <div style="color:var(--muted);font-size:12px;">Zero-Docker Static/Live Graph Studio · Generated by Blood v0.0.26</div>
+</header>
+<aside>
+  <input type="search" id="q" placeholder="Filter nodes or properties...">
+  <h2>Ontology Classes</h2>
+  <div id="class-list"></div>
+  <h2>Recent Agent Activity</h2>
+  <div id="activity-feed"></div>
+</aside>
+<div class="stage"><canvas id="graph"></canvas></div>
+<div class="inspector">
+  <h2>Inspector</h2>
+  <div id="detail"><div class="kv">Click any node on the canvas to inspect its properties, containment chain, and ontology rules.</div></div>
+</div>
+<script>
+const DATA = __FLORQUE_DATA_JSON__;
+document.getElementById('ont-title').textContent = DATA.title + ' (' + DATA.ontology + ')';
+document.getElementById('stats-pill').textContent = DATA.nodes.length + ' nodes · ' + DATA.edges.length + ' edges';
+const PALETTE = ['#6ee7b7','#60a5fa','#f472b6','#fbbf24','#a78bfa','#34d399','#fb7185','#38bdf8'];
+const clsColor = {};
+DATA.classes.forEach((c, i) => clsColor[c.name] = PALETTE[i % PALETTE.length]);
+let activeClass = null, query = '', selectedId = DATA.nodes[0]?.id || null;
+
+const nodes = DATA.nodes.map((n, i) => {
+  const ang = (2 * Math.PI * i) / Math.max(1, DATA.nodes.length);
+  const rad = 140 + (i % 3) * 55;
+  return Object.assign({}, n, { x: Math.cos(ang) * rad, y: Math.sin(ang) * rad, vx: 0, vy: 0 });
+});
+const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+
+function renderSidebar() {
+  const cl = document.getElementById('class-list');
+  cl.innerHTML = '';
+  const allBtn = document.createElement('button');
+  allBtn.className = 'cls-btn' + (!activeClass ? ' active' : '');
+  allBtn.innerHTML = '<span>All classes</span><span>' + nodes.length + '</span>';
+  allBtn.onclick = () => { activeClass = null; renderSidebar(); };
+  cl.appendChild(allBtn);
+  DATA.classes.forEach(c => {
+    const cnt = nodes.filter(n => n.class === c.name).length;
+    const b = document.createElement('button');
+    b.className = 'cls-btn' + (activeClass === c.name ? ' active' : '');
+    b.innerHTML = '<span><span style="color:' + clsColor[c.name] + '">●</span> ' + c.name + '</span><span>' + cnt + '</span>';
+    b.onclick = () => { activeClass = activeClass === c.name ? null : c.name; renderSidebar(); };
+    cl.appendChild(b);
+  });
+  const feed = document.getElementById('activity-feed');
+  feed.innerHTML = '';
+  [...nodes].sort((a,b) => (b.updated_at||'').localeCompare(a.updated_at||'')).slice(0, 15).forEach(n => {
+    const d = document.createElement('div');
+    d.className = 'feed-item';
+    d.innerHTML = '<strong>' + n.title + '</strong><br><span style="color:var(--muted)">' + n.label + (n.updated_by ? ' · by ' + n.updated_by : '') + '</span>';
+    d.onclick = () => { selectedId = n.id; renderInspector(); };
+    feed.appendChild(d);
+  });
+}
+
+function renderInspector() {
+  const box = document.getElementById('detail');
+  const n = byId[selectedId];
+  if (!n) return;
+  const cls = DATA.classes.find(c => c.name === n.class);
+  let html = '<div class="kv"><div class="k">' + n.label + '</div><strong>' + n.title + '</strong><div class="k">id: ' + n.id + '</div></div>';
+  Object.entries(n.data).forEach(([k, v]) => {
+    if (k === 'class' || k === 'id') return;
+    html += '<div class="kv"><div class="k">' + k + '</div><div>' + (typeof v === 'object' ? JSON.stringify(v) : String(v)) + '</div></div>';
+  });
+  const outE = DATA.edges.filter(e => e.from === n.id);
+  const inE = DATA.edges.filter(e => e.to === n.id);
+  if (outE.length || inE.length) {
+    html += '<h2>Edges</h2>';
+    outE.forEach(e => html += '<div class="kv"><span style="color:var(--accent)">→ ' + e.slot + '</span>: ' + e.to + '</div>');
+    inE.forEach(e => html += '<div class="kv"><span style="color:var(--accent2)">← ' + e.slot + '</span>: ' + e.from + '</div>');
+  }
+  if (cls && cls.rules.length) {
+    html += '<h2>Class Rules</h2>';
+    cls.rules.forEach(r => html += '<div class="kv" style="border-color:#3b2f13;color:var(--warn)">' + r + '</div>');
+  }
+  box.innerHTML = html;
+}
+
+const canvas = document.getElementById('graph'), ctx = canvas.getContext('2d');
+let camX = 0, camY = 0, dragging = null, panStart = null;
+function visible(n) {
+  if (activeClass && n.class !== activeClass) return false;
+  if (query && !JSON.stringify(n.data).toLowerCase().includes(query)) return false;
+  return true;
+}
+function step() {
+  const w = canvas.width = canvas.clientWidth * devicePixelRatio;
+  const h = canvas.height = canvas.clientHeight * devicePixelRatio;
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      const a = nodes[i], b = nodes[j];
+      let dx = b.x - a.x, dy = b.y - a.y, d2 = dx*dx + dy*dy + 1;
+      let f = 2200 / d2;
+      a.vx -= dx * f * 0.02; a.vy -= dy * f * 0.02;
+      b.vx += dx * f * 0.02; b.vy += dy * f * 0.02;
+    }
+  }
+  DATA.edges.forEach(e => {
+    const a = byId[e.from], b = byId[e.to];
+    if (!a || !b) return;
+    let dx = b.x - a.x, dy = b.y - a.y;
+    a.vx += dx * 0.004; a.vy += dy * 0.004;
+    b.vx -= dx * 0.004; b.vy -= dy * 0.004;
+  });
+  nodes.forEach(n => {
+    if (n === dragging) return;
+    n.vx = (n.vx - n.x * 0.0015) * 0.82;
+    n.vy = (n.vy - n.y * 0.0015) * 0.82;
+    n.x += n.vx; n.y += n.vy;
+  });
+  ctx.save();
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  ctx.translate(canvas.clientWidth / 2 + camX, canvas.clientHeight / 2 + camY);
+  ctx.strokeStyle = '#283248'; ctx.lineWidth = 1.2;
+  DATA.edges.forEach(e => {
+    const a = byId[e.from], b = byId[e.to];
+    if (!a || !b || !visible(a) || !visible(b)) return;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  });
+  nodes.filter(visible).forEach(n => {
+    ctx.beginPath();
+    const r = n.id === selectedId ? 13 : 9;
+    ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = clsColor[n.class] || '#60a5fa';
+    ctx.fill();
+    if (n.id === selectedId) { ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+    ctx.fillStyle = '#dce2f0'; ctx.font = '11px -apple-system, sans-serif';
+    ctx.fillText(n.title.slice(0, 28), n.x + r + 5, n.y + 4);
+  });
+  ctx.restore();
+  requestAnimationFrame(step);
+}
+canvas.onmousedown = e => {
+  const mx = e.offsetX - canvas.clientWidth / 2 - camX, my = e.offsetY - canvas.clientHeight / 2 - camY;
+  const hit = nodes.filter(visible).find(n => Math.hypot(n.x - mx, n.y - my) < 14);
+  if (hit) { dragging = hit; selectedId = hit.id; renderInspector(); }
+  else { panStart = { x: e.clientX - camX, y: e.clientY - camY }; }
+};
+window.onmousemove = e => {
+  if (dragging) {
+    const rect = canvas.getBoundingClientRect();
+    dragging.x = e.clientX - rect.left - canvas.clientWidth / 2 - camX;
+    dragging.y = e.clientY - rect.top - canvas.clientHeight / 2 - camY;
+  } else if (panStart) { camX = e.clientX - panStart.x; camY = e.clientY - panStart.y; }
+};
+window.onmouseup = () => { dragging = null; panStart = null; };
+document.getElementById('q').oninput = e => { query = e.target.value.trim().toLowerCase(); };
+renderSidebar(); renderInspector(); requestAnimationFrame(step);
+</script>
+</body>
+</html>
+"#
+    html.replace("__FLORQUE_DATA_JSON__", data_json)
+}

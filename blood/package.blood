@@ -1,0 +1,6 @@
+Package {
+    name: "florque_memory"
+    version: "0.1.0"
+    entry: "florque_memory.main"
+    deps: [Dep { name: "yaml", source: .Blood }]
+}

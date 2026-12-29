@@ -1,0 +1,240 @@
+/// Error types, JSON envelopes, and shared string helpers for the Blood port of florque-memory.
+namespace florque_memory
+
+@derive(Copy, Eq, Show)
+pub enum ErrorCode {
+    OntologyError
+    ValidationError
+    NotFound
+    DatabaseError
+    DatabaseUnavailable
+    OntologyMismatch
+    QueryFailed
+    UnknownTool
+}
+
+pub fn ErrorCode.wire_name(c: ErrorCode) -> str {
+    match c {
+        .OntologyError => "ontology_error",
+        .ValidationError => "validation_error",
+        .NotFound => "not_found",
+        .DatabaseError => "database_error",
+        .DatabaseUnavailable => "database_unavailable",
+        .OntologyMismatch => "ontology_mismatch",
+        .QueryFailed => "query_failed",
+        .UnknownTool => "unknown_tool",
+    }
+}
+
+pub fn ErrorCode.exit_status(c: ErrorCode) -> u8 {
+    match c {
+        .DatabaseError | .DatabaseUnavailable | .OntologyMismatch => 2u8,
+        .OntologyError | .ValidationError | .NotFound | .QueryFailed | .UnknownTool => 1u8,
+    }
+}
+
+@derive(Eq, Show)
+pub struct EngineError {
+    pub code: ErrorCode
+    pub message: str
+    pub issues: Vec<str> = []
+}
+
+pub fn ont_err(msg: str) -> EngineError {
+    EngineError { code: .OntologyError, message: msg.clone(), issues: [] }
+}
+
+pub fn ont_err_issues(msg: str, move issues: Vec<str>) -> EngineError {
+    EngineError { code: .OntologyError, message: msg.clone(), issues }
+}
+
+pub fn val_err(msg: str) -> EngineError {
+    EngineError { code: .ValidationError, message: msg.clone(), issues: [] }
+}
+
+pub fn val_err_issues(msg: str, move issues: Vec<str>) -> EngineError {
+    EngineError { code: .ValidationError, message: msg.clone(), issues }
+}
+
+pub fn not_found_err(msg: str) -> EngineError {
+    EngineError { code: .NotFound, message: msg.clone(), issues: [] }
+}
+
+pub fn db_err(msg: str) -> EngineError {
+    EngineError { code: .DatabaseError, message: msg.clone(), issues: [] }
+}
+
+pub fn db_unavail_err(msg: str) -> EngineError {
+    EngineError { code: .DatabaseUnavailable, message: msg.clone(), issues: [] }
+}
+
+pub fn mismatch_err(msg: str, move issues: Vec<str>) -> EngineError {
+    EngineError { code: .OntologyMismatch, message: msg.clone(), issues }
+}
+
+pub fn unknown_tool_err(msg: str) -> EngineError {
+    EngineError { code: .UnknownTool, message: msg.clone(), issues: [] }
+}
+
+// ── String & collection helpers ───────────────────────────────────────────────────────────────
+
+pub fn ascii_lower(s: str) -> str {
+    let bytes: [u8] = s
+    let out: Vec<u8> = Vec.with_capacity(bytes.len())
+    for b in bytes {
+        if b >= 'A' && b <= 'Z' {
+            out.push(b + 32u8)
+        } else {
+            out.push(b)
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+pub fn ascii_upper(s: str) -> str {
+    let bytes: [u8] = s
+    let out: Vec<u8> = Vec.with_capacity(bytes.len())
+    for b in bytes {
+        if b >= 'a' && b <= 'z' {
+            out.push(b - 32u8)
+        } else {
+            out.push(b)
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Normalizes enum tokens like Python `re.sub(r"[\s-]+", "_", text.strip().lower())`.
+pub fn norm_enum_token(s: str) -> str {
+    let trimmed = s.trim()
+    let bytes: [u8] = trimmed
+    let out: Vec<u8> = Vec.with_capacity(bytes.len())
+    let in_sep = false
+    for b in bytes {
+        let is_sep = b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '-'
+        if is_sep {
+            if !in_sep {
+                out.push('_')
+                in_sep = true
+            }
+        } else {
+            in_sep = false
+            if b >= 'A' && b <= 'Z' {
+                out.push(b + 32u8)
+            } else {
+                out.push(b)
+            }
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Collapses runs of whitespace into single spaces, matching `" ".join(str(v).split())`.
+pub fn collapse_ws(s: str) -> str {
+    let words = std.text.split_whitespace(s)
+    std.text.join(words, " ")
+}
+
+/// Splits comma-separated items, trimming each and dropping empty entries.
+pub fn split_csv(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.trim().is_empty() { return out }
+    let parts = s.split(",")
+    for p in parts {
+        let t = p.trim()
+        if !t.is_empty() {
+            out.push(t)
+        }
+    }
+    out
+}
+
+pub fn vec_contains_str(xs: Vec<str>, needle: str) -> bool {
+    for x in xs {
+        if x == needle { return true }
+    }
+    false
+}
+
+pub fn push_unique_str(mut xs: Vec<str>, val: str) {
+    if !vec_contains_str(xs, val) {
+        xs.push(val.clone())
+    }
+}
+
+pub fn is_ident_ascii(s: str) -> bool {
+    let bytes: [u8] = s
+    if bytes.len() == 0 { return false }
+    let b0 = bytes[0]
+    let ok0 = (b0 >= 'a' && b0 <= 'z') || (b0 >= 'A' && b0 <= 'Z') || b0 == '_'
+    if !ok0 { return false }
+    for i in 1..bytes.len() {
+        let b = bytes[i]
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+        if !ok { return false }
+    }
+    true
+}
+
+pub fn is_lower_snake(s: str) -> bool {
+    let bytes: [u8] = s
+    if bytes.len() == 0 { return false }
+    let b0 = bytes[0]
+    if !(b0 >= 'a' && b0 <= 'z') { return false }
+    for i in 1..bytes.len() {
+        let b = bytes[i]
+        let ok = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_'
+        if !ok { return false }
+    }
+    true
+}
+
+pub fn is_alnum_prefix(s: str) -> bool {
+    let bytes: [u8] = s
+    if bytes.len() == 0 { return false }
+    let b0 = bytes[0]
+    let ok0 = (b0 >= 'a' && b0 <= 'z') || (b0 >= 'A' && b0 <= 'Z')
+    if !ok0 { return false }
+    for i in 1..bytes.len() {
+        let b = bytes[i]
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+        if !ok { return false }
+    }
+    true
+}
+
+pub fn pretty_json(compact: str) -> str {
+    std.json.format_pretty(compact) ?? compact.clone()
+}
+
+pub fn error_envelope_json(err: EngineError) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "error")
+    w.field_str("error", err.code.wire_name())
+    w.field_str("message", err.message)
+    if !err.issues.is_empty() {
+        w.key("issues")
+        w.begin_array()
+        for issue in err.issues {
+            w.str(issue)
+        }
+        w.end_array()
+    }
+    if err.code is .UnknownTool {
+        w.key("tools")
+        w.begin_array()
+        w.str("remember_entity")
+        w.str("link_entities")
+        w.str("unlink_entities")
+        w.str("recall_context")
+        w.str("search_memory")
+        w.str("get_entity")
+        w.str("get_context")
+        w.str("validate_memory")
+        w.end_array()
+    }
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    pretty_json(raw)
+}

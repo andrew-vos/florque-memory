@@ -1,0 +1,400 @@
+/// Property value representation and LinkML type/enum casting rules (port of core/casting.py).
+namespace florque_memory
+
+@derive(Eq, Show)
+pub struct CastError {
+    pub detail: str
+}
+
+pub fn cast_err(detail: str) -> CastError {
+    CastError { detail: detail.clone() }
+}
+
+/// Typed property value stored on nodes and edges.
+@derive(Eq, Show)
+pub enum PropVal {
+    Null
+    Str { value: str }
+    Int { value: i64 }
+    Float { text: str }
+    Bool { value: bool }
+    List { items: Vec<PropVal> }
+}
+
+pub fn PropVal.is_empty_val(v: PropVal) -> bool {
+    match v {
+        .Null => true,
+        .Str { value } => value.is_empty(),
+        .List { items } => items.is_empty(),
+        .Int { .. } | .Float { .. } | .Bool { .. } => false,
+    }
+}
+
+pub fn PropVal.as_text(v: PropVal) -> str {
+    match v {
+        .Null => "",
+        .Str { value } => value.clone(),
+        .Int { value } => {
+            let s: str = ""
+            std.text.push_i64(mut s, value)
+            s
+        },
+        .Float { text } => text.clone(),
+        .Bool { value } => if value { "true" } else { "false" },
+        .List { items } => {
+            let parts: Vec<str> = []
+            for it in items {
+                parts.push(it.as_text())
+            }
+            std.text.join(parts, ", ")
+        },
+    }
+}
+
+pub fn PropVal.from_json_value(v: std.json.Value) -> PropVal {
+    match v {
+        .Null => .Null,
+        .Bool { value } => .Bool { value },
+        .Str { value } => .Str { value: value.clone() },
+        .Number { value } => {
+            let parsed_int: Option<i64> = try {
+                .Some(std.num.parse_i64(value.text)?)
+            } catch {
+                std.Malformed { .. } | std.Overflow { .. } => .None,
+            }
+            if parsed_int is .Some(n) {
+                .Int { value: n }
+            } else {
+                .Float { text: value.text.clone() }
+            }
+        },
+        .List { items } => {
+            let out: Vec<PropVal> = Vec.with_capacity(items.len())
+            for i in 0..items.len() {
+                out.push(PropVal.from_json_value(items.get(i)))
+            }
+            .List { items: out }
+        },
+        .Object { .. } => .Str { value: v.encode() },
+    }
+}
+
+pub fn write_prop_val(mut w: std.json.Writer, v: PropVal) {
+    match v {
+        .Null => w.null(),
+        .Str { value } => w.str(value),
+        .Int { value } => w.i64(value),
+        .Float { text } => {
+            let f: Option<f64> = try {
+                .Some(std.num.parse_f64(text)?)
+            } catch {
+                std.Malformed { .. } => .None,
+            }
+            if f is .Some(num) {
+                w.f64(num)
+            } else {
+                w.str(text)
+            }
+        },
+        .Bool { value } => w.bool(value),
+        .List { items } => {
+            w.begin_array()
+            for it in items {
+                write_prop_val(mut w, it)
+            }
+            w.end_array()
+        },
+    }
+}
+
+/// Maps LinkML builtin range names to canonical casting kinds, or `""` when unknown.
+pub fn builtin_type_kind(range_name: str) -> str {
+    if range_name == "string" || range_name == "str" || range_name == "uri"
+        || range_name == "uriorcurie" || range_name == "curie" || range_name == "ncname" {
+        "string"
+    } else if range_name == "integer" {
+        "integer"
+    } else if range_name == "float" || range_name == "double" || range_name == "decimal" {
+        "float"
+    } else if range_name == "boolean" {
+        "boolean"
+    } else if range_name == "date" {
+        "date"
+    } else if range_name == "datetime" {
+        "datetime"
+    } else {
+        ""
+    }
+}
+
+priv fn ensure_scalar_json(v: std.json.Value) fails { CastError } {
+    if v is .List { .. } | .Object { .. } | .Null {
+        fail cast_err("expected a single scalar value")
+    }
+}
+
+priv fn strip_underscores(s: str) -> str {
+    s.replace("_", "")
+}
+
+priv fn cast_to_string(v: std.json.Value) -> PropVal fails { CastError } {
+    ensure_scalar_json(v)?
+    match v {
+        .Str { value } => .Str { value: value.clone() },
+        .Bool { value } => .Str { value: if value { "true" } else { "false" } },
+        .Number { value } => .Str { value: value.text.clone() },
+        _ => fail cast_err("expected a string"),
+    }
+}
+
+priv fn parse_int_str(raw: str) -> i64 fails { CastError } {
+    let clean = strip_underscores(raw.trim())
+    if clean.is_empty() {
+        fail cast_err("expected an integer, got '${raw}'")
+    }
+    let trimmed = if clean.starts_with("+") { clean[1..clean.len()].clone() } else { clean.clone() }
+    let direct: Option<i64> = try {
+        .Some(std.num.parse_i64(trimmed)?)
+    } catch {
+        std.Malformed { .. } | std.Overflow { .. } => .None,
+    }
+    if direct is .Some(n) { return n }
+    // Handle whole float strings like "42.0" or "42.00"
+    let dot_opt: Option<u64> = try { .Some(trimmed.find(".")?) } catch { NotFound { .. } => .None }
+    if dot_opt is .Some(dot) {
+        let head = trimmed[0..dot].clone()
+        let tail = trimmed[dot + 1..trimmed.len()].clone()
+        let all_zeros = true
+        let tb: [u8] = tail
+        for b in tb {
+            if b != '0' { all_zeros = false }
+        }
+        if all_zeros && !head.is_empty() {
+            let h_int: Option<i64> = try {
+                .Some(std.num.parse_i64(head)?)
+            } catch {
+                std.Malformed { .. } | std.Overflow { .. } => .None,
+            }
+            if h_int is .Some(n) { return n }
+        }
+    }
+    fail cast_err("expected an integer, got '${raw}'")
+}
+
+priv fn cast_to_integer(v: std.json.Value) -> PropVal fails { CastError } {
+    ensure_scalar_json(v)?
+    match v {
+        .Bool { .. } => fail cast_err("expected an integer, got a boolean"),
+        .Number { value } => .Int { value: parse_int_str(value.text)? },
+        .Str { value } => .Int { value: parse_int_str(value)? },
+        _ => fail cast_err("expected an integer"),
+    }
+}
+
+priv fn cast_to_float(v: std.json.Value) -> PropVal fails { CastError } {
+    ensure_scalar_json(v)?
+    match v {
+        .Bool { .. } => fail cast_err("expected a number, got a boolean"),
+        .Number { value } => {
+            let _: f64 = std.num.parse_f64(value.text) catch {
+                std.Malformed { .. } => fail cast_err("expected a number, got '${value.text}'")
+            }
+            .Float { text: value.text.clone() }
+        },
+        .Str { value } => {
+            let clean = strip_underscores(value.trim())
+            let f: f64 = std.num.parse_f64(clean) catch {
+                std.Malformed { .. } => fail cast_err("expected a number, got '${value}'")
+            }
+            .Float { text: std.json.encode(f) }
+        },
+        _ => fail cast_err("expected a number"),
+    }
+}
+
+priv fn cast_to_boolean(v: std.json.Value) -> PropVal fails { CastError } {
+    ensure_scalar_json(v)?
+    match v {
+        .Bool { value } => .Bool { value },
+        .Number { value } => {
+            if value.text == "1" { .Bool { value: true } }
+            else if value.text == "0" { .Bool { value: false } }
+            else { fail cast_err("expected true or false, got '${value.text}'") }
+        },
+        .Str { value } => {
+            let low = ascii_lower(value.trim())
+            if low == "true" || low == "yes" || low == "y" || low == "1" || low == "on" {
+                .Bool { value: true }
+            } else if low == "false" || low == "no" || low == "n" || low == "0" || low == "off" {
+                .Bool { value: false }
+            } else {
+                fail cast_err("expected true or false, got '${value}'")
+            }
+        },
+        _ => fail cast_err("expected true or false"),
+    }
+}
+
+priv fn normalize_rfc3339_candidate(raw: str) -> str {
+    let t = raw.trim().replace(" ", "T")
+    if t.len() == 10u64 {
+        "${t}T00:00:00Z"
+    } else if t.ends_with("Z") || t.ends_with("z") {
+        t
+    } else if t.len() > 10u64 {
+        let tail = t[10..t.len()].clone()
+        if tail.contains("+") || tail.contains("-") {
+            t
+        } else {
+            "${t}Z"
+        }
+    } else {
+        t
+    }
+}
+
+priv fn cast_to_date(v: std.json.Value) -> PropVal fails { CastError } {
+    ensure_scalar_json(v)?
+    let text = match v {
+        .Str { value } => value.trim(),
+        _ => fail cast_err("expected an ISO date like 2026-03-31"),
+    }
+    let ok_date: bool = try {
+        let _: std.time.Date = std.time.parse_date(text)?
+        true
+    } catch {
+        std.Malformed { .. } => false,
+    }
+    if ok_date {
+        return .Str { value: text }
+    }
+    let cand = normalize_rfc3339_candidate(text)
+    let ts: std.time.Timestamp = std.time.parse_rfc3339(cand) catch {
+        std.Malformed { .. } => fail cast_err("expected an ISO date like 2026-03-31, got '${text}'")
+    }
+    let utc_str = std.time.format_datetime_utc(std.time.utc(ts))
+    .Str { value: utc_str[0..10].clone() }
+}
+
+priv fn cast_to_datetime(v: std.json.Value) -> PropVal fails { CastError } {
+    ensure_scalar_json(v)?
+    let text = match v {
+        .Str { value } => value.trim(),
+        _ => fail cast_err("expected an ISO datetime like 2026-03-31T12:00:00Z"),
+    }
+    let cand = normalize_rfc3339_candidate(text)
+    let ts: std.time.Timestamp = std.time.parse_rfc3339(cand) catch {
+        std.Malformed { .. } => fail cast_err("expected an ISO datetime like 2026-03-31T12:00:00Z, got '${text}'")
+    }
+    .Str { value: std.time.format_datetime_utc(std.time.utc(ts)) }
+}
+
+pub fn cast_enum_json(v: std.json.Value, enum_def: EnumDef) -> PropVal fails { CastError } {
+    ensure_scalar_json(v)?
+    let text = match v {
+        .Str { value } => value.trim(),
+        .Bool { value } => if value { "true" } else { "false" },
+        .Number { value } => value.text.clone(),
+        _ => fail cast_err("expected a value for ${enum_def.name}"),
+    }
+    for pv in enum_def.values {
+        if pv.name == text {
+            return .Str { value: pv.name.clone() }
+        }
+    }
+    let norm = norm_enum_token(text)
+    for pv in enum_def.values {
+        if norm_enum_token(pv.name) == norm {
+            return .Str { value: pv.name.clone() }
+        }
+    }
+    let allowed: Vec<str> = []
+    for pv in enum_def.values {
+        allowed.push(pv.name.clone())
+    }
+    fail cast_err("`${text}` is not a valid ${enum_def.name}; allowed: ${std.text.join(allowed, ", ")}")
+}
+
+pub fn cast_single_range(v: std.json.Value, range_name: str, ont: Ontology) -> PropVal fails { CastError } {
+    if ont.find_enum(range_name) is .Some(ed) {
+        return cast_enum_json(v, ed)?
+    }
+    let kind = builtin_type_kind(range_name)
+    if kind == "string" {
+        cast_to_string(v)?
+    } else if kind == "integer" {
+        cast_to_integer(v)?
+    } else if kind == "float" {
+        cast_to_float(v)?
+    } else if kind == "boolean" {
+        cast_to_boolean(v)?
+    } else if kind == "date" {
+        cast_to_date(v)?
+    } else if kind == "datetime" {
+        cast_to_datetime(v)?
+    } else {
+        fail cast_err("cannot cast to unknown range `${range_name}`")
+    }
+}
+
+pub fn cast_any_ranges(v: std.json.Value, ranges: Vec<str>, ont: Ontology) -> PropVal fails { CastError } {
+    if ranges.is_empty() {
+        return cast_to_string(v)?
+    }
+    let errs: Vec<str> = []
+    for rng in ranges {
+        let attempt = try cast_single_range(v, rng, ont)
+        match move attempt {
+            .Ok(val) => return val,
+            .Err(e) => errs.push(e.detail),
+        }
+    }
+    fail cast_err(std.text.join(errs, "; "))
+}
+
+pub fn cast_slot_json(slot: Slot, v: std.json.Value, ont: Ontology) -> PropVal fails { CastError } {
+    let ranges = slot.ranges()
+    if slot.multivalued {
+        match v {
+            .List { items } => {
+                let out: Vec<PropVal> = Vec.with_capacity(items.len())
+                for i in 0..items.len() {
+                    out.push(cast_any_ranges(items.get(i), ranges, ont)?)
+                }
+                .List { items: out }
+            },
+            _ => {
+                let single = cast_any_ranges(v, ranges, ont)?
+                .List { items: [single] }
+            },
+        }
+    } else {
+        cast_any_ranges(v, ranges, ont)?
+    }
+}
+
+pub fn cast_filter_json(slot: Slot, v: std.json.Value, ont: Ontology) -> PropVal fails { CastError } {
+    cast_any_ranges(v, slot.ranges(), ont)?
+}
+
+pub fn cast_prop_val_against_slot(slot: Slot, pv: PropVal, ont: Ontology) -> PropVal fails { CastError } {
+    let w = std.json.Writer.new()
+    write_prop_val(mut w, pv)
+    let encoded = move w.finish()
+    let jv = std.json.Value.parse(encoded) catch {
+        std.json.Bad { .. } => fail cast_err("invalid stored JSON value")
+    }
+    cast_slot_json(slot, jv, ont)?
+}
+
+pub fn is_text_slot(slot: Slot) -> bool {
+    if slot.is_edge { return false }
+    let ranges = slot.ranges()
+    if ranges.is_empty() { return false }
+    for r in ranges {
+        if builtin_type_kind(r) != "string" {
+            return false
+        }
+    }
+    true
+}

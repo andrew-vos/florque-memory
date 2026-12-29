@@ -1,0 +1,588 @@
+/// CLI & agent tool surface for the Blood port of `florque-memory` (`mem`).
+/// Matches Python `cli.py` and `tools.py` JSON envelopes and exit codes (0 = ok, 1 = rejected, 2 = db error),
+/// plus `export-ui` for zero-Docker interactive graph visualization.
+namespace florque_memory
+
+pub const VERSION: str = "0.1.0-blood"
+
+pub struct CliConfig {
+    pub ontology_arg: Option<str> = .None
+    pub project_arg: Option<str> = .None
+    pub db_arg: Option<str> = .None
+    pub actor_arg: Option<str> = .None
+    pub cmd: str = ""
+    pub rest: Vec<str> = []
+    pub help: bool = false
+    pub version: bool = false
+}
+
+pub fn usage_text() -> str {
+    r#"florque-memory (Blood port v0.1.0-blood) — Ontology-governed graph memory for coding agents.
+
+Usage:
+  florque-memory [--ontology NAME|FILE | --project MANIFEST] [--db FILE] [--actor ID] <command> [args]
+
+Commands:
+  init                                    Create or verify the ontology graph database & identity stamp
+  describe [--class CLS] [--format md|json] Explain ontology classes, properties, edges, enums & rules
+  remember CLASS [-j JSON] [-p k=v ...]   Create or update a validated node and its outgoing edges
+  link FROM_ID SLOT TO_ID [-p k=v ...]    Add a validated edge between two nodes
+  unlink FROM_ID SLOT TO_ID               Remove an edge unless required by the ontology
+  recall CLASS [-w k=v ...] [--limit N] [--include-archived]
+  search TEXT [--class CLS] [--limit N] [--include-archived]
+  get ID [--depth 0..3]                   Node + multi-hop neighbourhood
+  context ID [--include-archived]         Ancestors, children, and inherited/direct non-containment links
+  validate                                Audit every stored node, edge, rule, and containment chain
+  call TOOL [JSON]                        Invoke an agent tool by name (remember_entity, get_context, ...)
+  tools                                   List available agent tools and parameter schemas as JSON
+  db-path                                 Show resolved database path and ontology identity stamp
+  export-ui [--out FILE]                  Generate a zero-Docker interactive HTML5 Graph Studio
+"#
+}
+
+pub fn parse_global_cli(args: Vec<str>) -> CliConfig fails { EngineError } {
+    let cfg = CliConfig {}
+    let i: u64 = 0
+    while i < args.len() && cfg.cmd.is_empty() {
+        let a = args[i].clone()
+        if a == "-h" || a == "--help" {
+            cfg.help = true
+            i += 1
+        } else if a == "-V" || a == "--version" {
+            cfg.version = true
+            i += 1
+        } else if a == "--ontology" {
+            if i + 1u64 >= args.len() { fail val_err("--ontology requires a value") }
+            cfg.ontology_arg = .Some(args[i + 1u64].clone())
+            i += 2
+        } else if a == "--project" {
+            if i + 1u64 >= args.len() { fail val_err("--project requires a value") }
+            cfg.project_arg = .Some(args[i + 1u64].clone())
+            i += 2
+        } else if a == "--db" {
+            if i + 1u64 >= args.len() { fail val_err("--db requires a value") }
+            cfg.db_arg = .Some(args[i + 1u64].clone())
+            i += 2
+        } else if a == "--actor" {
+            if i + 1u64 >= args.len() { fail val_err("--actor requires a value") }
+            cfg.actor_arg = .Some(args[i + 1u64].clone())
+            i += 2
+        } else if a.starts_with("-") {
+            fail val_err("Unknown global option `${a}`")
+        } else {
+            cfg.cmd = a
+            i += 1
+        }
+    }
+    while i < args.len() {
+        cfg.rest.push(args[i].clone())
+        i += 1
+    }
+    if cfg.ontology_arg.is_some() && cfg.project_arg.is_some() {
+        fail val_err("--ontology and --project are mutually exclusive")
+    }
+    cfg
+}
+
+/// Parses `key=value` CLI pairs into a `std.json.Value.Object`; repeated keys become JSON arrays,
+/// and values starting with `[` or `{` or equal to `null` are parsed as JSON (matching `cli.py`).
+pub fn parse_kv_pairs_to_json(pairs: Vec<str>) -> std.json.Value fails { EngineError } {
+    let grouped_keys: Vec<str> = []
+    let grouped_vals: Map<str, Vec<std.json.Value>> = Map.new()
+
+    for pair in pairs {
+        let eq_opt: Option<u64> = try { .Some(pair.find("=")?) } catch { NotFound { .. } => .None }
+        let .Some(eq_at) = eq_opt else {
+            fail val_err("expected key=value, got `${pair}`")
+        }
+        let key = pair[0..eq_at].trim()
+        if key.is_empty() {
+            fail val_err("expected key=value, got `${pair}`")
+        }
+        let raw = pair[eq_at + 1u64..pair.len()].clone()
+        let trimmed = raw.trim()
+        let val: std.json.Value = if trimmed.starts_with("[") || trimmed.starts_with("{") || trimmed == "null" {
+            std.json.Value.parse(trimmed) catch {
+                std.json.Bad { .. } => fail val_err("`${key}`: invalid JSON value `${raw}`"),
+            }
+        } else {
+            .Str { value: raw }
+        }
+        push_unique_str(mut grouped_keys, key)
+        let cur = grouped_vals.get_cloned(key) ?? []
+        cur.push(val)
+        grouped_vals.insert(key, move cur)
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    for k in grouped_keys {
+        let vs = grouped_vals.get_cloned(k) ?? []
+        w.key(k)
+        if vs.len() == 1u64 {
+            w.value(vs[0].clone())
+        } else {
+            w.begin_array()
+            for item in vs {
+                w.value(item)
+            }
+            w.end_array()
+        }
+    }
+    w.end_object()
+    let encoded = std.json.Writer.finish(move w)
+    std.json.Value.parse(encoded) catch {
+        std.json.Bad { .. } => fail val_err("failed to build key=value payload"),
+    }
+}
+
+pub fn merge_json_objects(base: std.json.Value, overrides: std.json.Value) -> std.json.Value fails { EngineError } {
+    if !base.is_object() || !overrides.is_object() {
+        fail val_err("JSON payload must be an object")
+    }
+    let keys_order: Vec<str> = []
+    let merged: Map<str, std.json.Value> = Map.new()
+    match base {
+        .Object { keys, values } => {
+            let n = std.num.min<u64>(keys.len(), values.len())
+            for i in 0..n {
+                let k = keys.get(i).clone()
+                push_unique_str(mut keys_order, k)
+                merged.insert(move k, values.get(i).clone())
+            }
+        },
+        _ => (),
+    }
+    match overrides {
+        .Object { keys, values } => {
+            let n = std.num.min<u64>(keys.len(), values.len())
+            for i in 0..n {
+                let k = keys.get(i).clone()
+                push_unique_str(mut keys_order, k)
+                merged.insert(move k, values.get(i).clone())
+            }
+        },
+        _ => (),
+    }
+    let w = std.json.Writer.new()
+    w.begin_object()
+    for k in keys_order {
+        if merged.get_view(k) is .Some(v) {
+            w.key(k)
+            w.value(v.to_owned())
+        }
+    }
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    std.json.Value.parse(raw) catch {
+        std.json.Bad { .. } => fail val_err("failed to merge JSON payloads"),
+    }
+}
+
+priv fn parse_json_arg(raw_opt: Option<str>) -> std.json.Value needs { std.sys.Stdio } fails { EngineError } {
+    let .Some(raw) = raw_opt else {
+        let empty = std.json.Value.parse("{}") catch { std.json.Bad { .. } => .Null }
+        return empty
+    }
+    let text: str = if raw == "-" {
+        let bytes = std.sys.Stdio.read_all_bytes(16_777_216u64) catch {
+            std.sys.IoError { .. } => fail val_err("Failed reading JSON from stdin"),
+        }
+        bytes.to_str() catch {
+            std.Malformed { .. } => fail val_err("Stdin is not valid UTF-8"),
+        }
+    } else {
+        raw.clone()
+    }
+    let parsed = std.json.Value.parse(text) catch {
+        std.json.Bad { .. } => fail val_err("invalid JSON payload"),
+    }
+    if !parsed.is_object() {
+        fail val_err("JSON payload must be an object")
+    }
+    parsed
+}
+
+pub fn tools_catalog_json() -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.key("tools")
+    w.begin_array()
+
+    let defs: Vec<(str, str)> = [
+        ("remember_entity", "Create or update a node, with its properties and outgoing edges, in one validated write."),
+        ("link_entities", "Add an edge between two existing nodes."),
+        ("unlink_entities", "Remove an edge, unless the source node requires it."),
+        ("recall_context", "List nodes of a class matching exact filters (property values, or edge slot -> target id)."),
+        ("search_memory", "Case-insensitive text search over ids and free-text properties."),
+        ("get_entity", "A node with its neighbours up to `depth` hops."),
+        ("get_context", "Everything to know before working on a node: ancestors, children, goals, owners, documents, signals."),
+        ("validate_memory", "Check the whole graph against the ontology."),
+    ]
+    for d in defs {
+        w.begin_object()
+        w.field_str("name", d.0)
+        w.field_str("description", d.1)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    pretty_json(raw)
+}
+
+priv fn json_subobject_or_empty(args_obj: std.json.Value, key: str) -> std.json.Value {
+    if args_obj.get_view(key) is .Some(pv) {
+        return pv.to_owned()
+    }
+    std.json.Value.parse("{}") ?? .Null
+}
+
+pub fn dispatch_tool_call(
+    mut eng: OntologyEngine,
+    tool_name: str,
+    args_obj: std.json.Value,
+) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+    if tool_name == "remember_entity" {
+        let .Some(et_v) = args_obj.get_view("entity_type") else { fail val_err("Missing argument `entity_type`") }
+        let et = et_v.as_str() ?? ""
+        let .Some(props_v) = args_obj.get_view("properties") else { fail val_err("Missing argument `properties`") }
+        eng.remember_json(et, props_v.clone())?
+    } else if tool_name == "link_entities" {
+        let .Some(f_v) = args_obj.get_view("from_id") else { fail val_err("Missing argument `from_id`") }
+        let .Some(r_v) = args_obj.get_view("relation_type") else { fail val_err("Missing argument `relation_type`") }
+        let .Some(t_v) = args_obj.get_view("to_id") else { fail val_err("Missing argument `to_id`") }
+        let p_v = json_subobject_or_empty(args_obj, "properties")
+        eng.link_json(f_v.as_str() ?? "", r_v.as_str() ?? "", t_v.as_str() ?? "", p_v)?
+    } else if tool_name == "unlink_entities" {
+        let .Some(f_v) = args_obj.get_view("from_id") else { fail val_err("Missing argument `from_id`") }
+        let .Some(r_v) = args_obj.get_view("relation_type") else { fail val_err("Missing argument `relation_type`") }
+        let .Some(t_v) = args_obj.get_view("to_id") else { fail val_err("Missing argument `to_id`") }
+        eng.unlink_json(f_v.as_str() ?? "", r_v.as_str() ?? "", t_v.as_str() ?? "")?
+    } else if tool_name == "recall_context" {
+        let .Some(et_v) = args_obj.get_view("entity_type") else { fail val_err("Missing argument `entity_type`") }
+        let f_v = json_subobject_or_empty(args_obj, "filters")
+        let lim: u64 = if args_obj.get_view("limit") is .Some(lv) { lv.as_u64() ?? 25u64 } else { 25u64 }
+        let inc: bool = if args_obj.get_view("include_archived") is .Some(iv) { iv.as_bool() ?? false } else { false }
+        eng.recall_json(et_v.as_str() ?? "", f_v, lim, inc)?
+    } else if tool_name == "search_memory" {
+        let .Some(tx_v) = args_obj.get_view("text") else { fail val_err("Missing argument `text`") }
+        let cls_opt: Option<str> = if args_obj.get_view("entity_type") is .Some(ev) { ev.as_str() } else { .None }
+        let lim: u64 = if args_obj.get_view("limit") is .Some(lv) { lv.as_u64() ?? 25u64 } else { 25u64 }
+        let inc: bool = if args_obj.get_view("include_archived") is .Some(iv) { iv.as_bool() ?? false } else { false }
+        eng.search_json(tx_v.as_str() ?? "", cls_opt, lim, inc)?
+    } else if tool_name == "get_entity" {
+        let .Some(id_v) = args_obj.get_view("id") else { fail val_err("Missing argument `id`") }
+        let dep: u64 = if args_obj.get_view("depth") is .Some(dv) { dv.as_u64() ?? 1u64 } else { 1u64 }
+        eng.get_json(id_v.as_str() ?? "", dep)?
+    } else if tool_name == "get_context" {
+        let .Some(id_v) = args_obj.get_view("id") else { fail val_err("Missing argument `id`") }
+        let inc: bool = if args_obj.get_view("include_archived") is .Some(iv) { iv.as_bool() ?? false } else { false }
+        eng.context_json(id_v.as_str() ?? "", inc)?
+    } else if tool_name == "validate_memory" {
+        eng.validate_json()
+    } else {
+        fail unknown_tool_err("Unknown memory tool: ${tool_name}")
+    }
+}
+
+priv fn load_configured_ontology(cfg: CliConfig) -> (Ontology, str, Option<str>) needs { std.sys.Fs, std.sys.Env } fails { EngineError } {
+    let proj_opt: Option<str> = match cfg.project_arg {
+        .Some(p) => .Some(p.clone()),
+        .None => std.sys.Env.var("MEMORY_PROJECT"),
+    }
+    let ont_opt: Option<str> = match cfg.ontology_arg {
+        .Some(o) => .Some(o.clone()),
+        .None => std.sys.Env.var("MEMORY_ONTOLOGY"),
+    }
+    let actor_opt: Option<str> = match cfg.actor_arg {
+        .Some(a) => .Some(a.clone()),
+        .None => std.sys.Env.var("MEMORY_ACTOR"),
+    }
+
+    let (ont, manifest_db): (Ontology, Option<str>) = if proj_opt is .Some(pfile) {
+        load_project_file(pfile)?
+    } else {
+        let spec = ont_opt ?? "workgraph"
+        let resolved = resolve_ontology_path(spec, "ontologies")?
+        (load_ontology_file(resolved)?, .None)
+    }
+
+    let db_path: str = match cfg.db_arg {
+        .Some(d) => d.clone(),
+        .None => match std.sys.Env.var("MEMORY_DB_PATH") {
+            .Some(ed) => ed,
+            .None => match manifest_db {
+                .Some(mdb) => "${mdb}.json",
+                .None => ".agents/memory/${ont.name}.mem.json",
+            },
+        },
+    }
+    (ont, db_path, actor_opt)
+}
+
+priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { EngineError } {
+    let cfg = parse_global_cli(args)?
+    if cfg.version {
+        return "florque-memory ${VERSION}"
+    }
+    if cfg.help || cfg.cmd.is_empty() {
+        return usage_text()
+    }
+    if cfg.cmd == "tools" {
+        return tools_catalog_json()
+    }
+
+    let (ont, db_path, actor) = load_configured_ontology(cfg)?
+
+    if cfg.cmd == "db-path" {
+        let exists = db_path != ":memory:" && (std.sys.Fs.exists(db_path) ?? false)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("status", "success")
+        w.field_str("ontology", ont.name)
+        w.field_str("backend", "blood-json")
+        w.field_str("path", db_path)
+        w.field_bool("exists", exists)
+        w.field_str("blood_version", "0.0.26")
+        w.key("identity")
+        write_identity_json(mut w, identity_of(ont))
+        w.end_object()
+        let raw = std.json.Writer.finish(move w)
+        return pretty_json(raw)
+    }
+
+    if cfg.cmd == "describe" {
+        let cls_opt: Option<str> = .None
+        let fmt: str = "md"
+        let i: u64 = 0
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--class" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--class requires a value") }
+                cls_opt = .Some(cfg.rest[i + 1u64].clone())
+                i += 2
+            } else if a == "--format" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--format requires md or json") }
+                fmt = cfg.rest[i + 1u64].clone()
+                i += 2
+            } else {
+                fail val_err("Unexpected argument `${a}` for describe")
+            }
+        }
+        if fmt == "json" {
+            return render_describe_json(ont, cls_opt)?
+        } else if fmt == "md" {
+            return render_describe_markdown(ont, cls_opt)?
+        } else {
+            fail val_err("--format must be `md` or `json`")
+        }
+    }
+
+    let read_only = cfg.cmd == "validate"
+    let store = GraphStore.open(db_path, ont, read_only)?
+    let eng = OntologyEngine { ontology: ont, store, actor }
+
+    if cfg.cmd == "init" {
+        return eng.init_json()?
+    }
+    if cfg.cmd == "validate" {
+        return eng.validate_json()
+    }
+    if cfg.cmd == "export-ui" {
+        let out_path: str = if cfg.rest.len() >= 2u64 && cfg.rest[0] == "--out" {
+            cfg.rest[1].clone()
+        } else {
+            "${eng.store.path}.html"
+        }
+        let html = render_explorer_html(eng)
+        std.sys.write_text(out_path, html) catch {
+            std.sys.IoError { .. } => fail db_err("Cannot write UI HTML to ${out_path}"),
+        }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("status", "success")
+        w.field_str("ui_html", out_path)
+        w.end_object()
+        let raw = std.json.Writer.finish(move w)
+        return pretty_json(raw)
+    }
+
+    if cfg.cmd == "remember" {
+        if cfg.rest.is_empty() { fail val_err("remember requires CLASS") }
+        let cls_name = cfg.rest[0].clone()
+        let raw_json: Option<str> = .None
+        let pairs: Vec<str> = []
+        let i: u64 = 1
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "-j" || a == "--json" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--json requires a JSON object") }
+                raw_json = .Some(cfg.rest[i + 1u64].clone())
+                i += 2
+            } else if a == "-p" || a == "--prop" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--prop requires key=value") }
+                pairs.push(cfg.rest[i + 1u64].clone())
+                i += 2
+            } else {
+                fail val_err("Unexpected argument `${a}` for remember")
+            }
+        }
+        let base_json = parse_json_arg(raw_json)?
+        let pair_json = parse_kv_pairs_to_json(pairs)?
+        let payload = merge_json_objects(base_json, pair_json)?
+        return eng.remember_json(cls_name, payload)?
+    }
+
+    if cfg.cmd == "link" {
+        if cfg.rest.len() < 3u64 { fail val_err("link requires FROM_ID SLOT TO_ID") }
+        let from_id = cfg.rest[0].clone()
+        let slot = cfg.rest[1].clone()
+        let to_id = cfg.rest[2].clone()
+        let pairs: Vec<str> = []
+        let i: u64 = 3
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "-p" || a == "--prop" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--prop requires key=value") }
+                pairs.push(cfg.rest[i + 1u64].clone())
+                i += 2
+            } else {
+                fail val_err("Unexpected argument `${a}` for link")
+            }
+        }
+        let eprops = parse_kv_pairs_to_json(pairs)?
+        return eng.link_json(from_id, slot, to_id, eprops)?
+    }
+
+    if cfg.cmd == "unlink" {
+        if cfg.rest.len() != 3u64 { fail val_err("unlink requires FROM_ID SLOT TO_ID") }
+        return eng.unlink_json(cfg.rest[0], cfg.rest[1], cfg.rest[2])?
+    }
+
+    if cfg.cmd == "recall" {
+        if cfg.rest.is_empty() { fail val_err("recall requires CLASS") }
+        let cls_name = cfg.rest[0].clone()
+        let pairs: Vec<str> = []
+        let limit: u64 = 25
+        let inc_arch = false
+        let i: u64 = 1
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "-w" || a == "--where" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--where requires slot=value") }
+                pairs.push(cfg.rest[i + 1u64].clone())
+                i += 2
+            } else if a == "--limit" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--limit requires an integer") }
+                limit = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("--limit must be a non-negative integer"),
+                }
+                i += 2
+            } else if a == "--include-archived" {
+                inc_arch = true
+                i += 1
+            } else {
+                fail val_err("Unexpected argument `${a}` for recall")
+            }
+        }
+        let filters = parse_kv_pairs_to_json(pairs)?
+        return eng.recall_json(cls_name, filters, limit, inc_arch)?
+    }
+
+    if cfg.cmd == "search" {
+        if cfg.rest.is_empty() { fail val_err("search requires TEXT") }
+        let query_text = cfg.rest[0].clone()
+        let cls_opt: Option<str> = .None
+        let limit: u64 = 25
+        let inc_arch = false
+        let i: u64 = 1
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--class" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--class requires CLASS") }
+                cls_opt = .Some(cfg.rest[i + 1u64].clone())
+                i += 2
+            } else if a == "--limit" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--limit requires an integer") }
+                limit = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("--limit must be a non-negative integer"),
+                }
+                i += 2
+            } else if a == "--include-archived" {
+                inc_arch = true
+                i += 1
+            } else {
+                fail val_err("Unexpected argument `${a}` for search")
+            }
+        }
+        return eng.search_json(query_text, cls_opt, limit, inc_arch)?
+    }
+
+    if cfg.cmd == "get" {
+        if cfg.rest.is_empty() { fail val_err("get requires ID") }
+        let nid = cfg.rest[0].clone()
+        let depth: u64 = 1
+        let i: u64 = 1
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--depth" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--depth requires 0..3") }
+                depth = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("--depth must be 0..3"),
+                }
+                if depth > 3u64 { fail val_err("--depth must be between 0 and 3") }
+                i += 2
+            } else {
+                fail val_err("Unexpected argument `${a}` for get")
+            }
+        }
+        return eng.get_json(nid, depth)?
+    }
+
+    if cfg.cmd == "context" {
+        if cfg.rest.is_empty() { fail val_err("context requires ID") }
+        let nid = cfg.rest[0].clone()
+        let inc_arch = false
+        let i: u64 = 1
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--include-archived" {
+                inc_arch = true
+                i += 1
+            } else {
+                fail val_err("Unexpected argument `${a}` for context")
+            }
+        }
+        return eng.context_json(nid, inc_arch)?
+    }
+
+    if cfg.cmd == "call" {
+        if cfg.rest.is_empty() { fail val_err("call requires TOOL [JSON]") }
+        let tool_name = cfg.rest[0].clone()
+        let raw_arg: Option<str> = if cfg.rest.len() >= 2u64 { .Some(cfg.rest[1].clone()) } else { .None }
+        let parsed_args = parse_json_arg(raw_arg)?
+        return dispatch_tool_call(mut eng, tool_name, parsed_args)?
+    }
+
+    fail val_err("Unknown subcommand `${cfg.cmd}`")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        match try run_cli(args) {
+            .Ok(out) => {
+                let tail: str = if out.ends_with("\n") { "" } else { "\n" }
+                std.sys.Stdio.write_out("${out}${tail}") ?? ()
+                0u8
+            },
+            .Err(err) => {
+                let env_str = error_envelope_json(err.clone())
+                std.sys.Stdio.write_out("${env_str}\n") ?? ()
+                err.code.exit_status()
+            },
+        }
+    }
+}
