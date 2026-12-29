@@ -1,0 +1,69 @@
+# Friendly zero-LinkML workgraph schema (Types, Fields, Links, Rules).
+# Allows low-ceremony 1-call tasks directly under a Project while preserving proof-of-work on `done`.
+name: workgraph_lite
+version: "2.0"
+title: Lightweight Work Graph
+description: >-
+  Low-ceremony structured work memory for coding agents. Tasks and bugs can attach directly to a
+  Project or nest inside an Initiative, while marking work `done` still requires a Deliverable.
+
+enums:
+  Status: [proposed, active, done, cancelled, archived]
+  WorkKind: [initiative, epic, task, bug]
+  DeliverableKind: [commit, pull_request, document, other]
+
+types:
+  Project:
+    description: Root container for one product, repo, or effort.
+    branch: root
+    use_when: Starting memory for a repository or product.
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+
+  Goal:
+    description: Outcome or measurable target that explains why work exists.
+    branch: goals
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      target: {description: "Measurable target condition"}
+    links:
+      part_of: {to: [Project, Goal], required: true}
+
+  Deliverable:
+    description: Concrete proof-of-work artifact (commit SHA, PR URL, or doc path).
+    branch: execution
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      kind: {type: DeliverableKind, required: true}
+      uri: {required: true, description: "Commit SHA, PR link, or file path"}
+    links:
+      part_of: {to: Project, required: true}
+
+  WorkItem:
+    description: Planned or active unit of work (task, bug, epic, or initiative).
+    branch: execution
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      kind: {type: WorkKind, required: true}
+      acceptance_criteria: {}
+    links:
+      part_of: {to: [Project, WorkItem], required: true}
+      serves: {to: Goal, many: true}
+      depends_on: {to: WorkItem, many: true}
+      produces: {to: Deliverable, many: true}
+    rules:
+      - description: A completed work item must link at least one Deliverable as proof of work.
+        when: {status: done}
+        require: [produces]

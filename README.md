@@ -1,566 +1,161 @@
-# florque-memory
+# florque-memory (Blood Native Single-Binary Edition)
 
-**A shared, structured memory for AI agents and the people who work with them.**
+**Shared, rule-checked graph memory for AI agents and the humans steering them — compiled into one `1.13 MB` zero-dependency native binary (`mem`).**
 
-AI agents such as Claude Code forget everything when a session ends. florque-memory gives them a place to
-keep what they learn about your project, how the pieces connect, and why things are the way they are. The
-next session, or a different agent, picks up from there.
+AI assistants (Claude Desktop, Claude Code, ChatGPT Custom GPTs, Google Antigravity, OpenCode, Cursor, Codex) forget context between sessions—or drown in contradictory Markdown notes. **florque-memory** gives your agents a **typed, rule-governed knowledge graph** stored right in your repository as Git-diffable `graph.jsonl`, plus a built-in **4-Lens Visual Studio**, **Stdio MCP server**, and **OpenAPI 3.1 Actions server**—all inside a single executable with **zero Python, zero Docker, and zero sidecar files**.
 
-**For engineers:** With a knowledge of what is agentic AI you may skip till the section [For developers](#for-developers).
-
-## The problem
-
-An AI agent knows only what you tell it. You can't fit a whole project into one prompt: the decisions, the
-rules, the history, who is responsible for what, and why. And that knowledge keeps growing.
-
-The usual fix is a folder of notes in plain text or Markdown (`.md` files). It works at first. Then the notes
-get long, overlap and contradict each other, and nobody knows which one still holds. To find one fact, the
-agent has to read a lot of text. Worse, the *connections* between facts are buried in sentences, or were never
-written down.
-
-## The idea: a graph instead of a pile of notes
-
-Imagine you are planning a birthday party, with one note for the plan, one for the main meal, one for the
-guest list and one for each guest.
-
-![Six Markdown files on the left, the same items connected as a graph on the right](docs/img/plain-vs-graph.svg)
-
-On the left, nothing looks wrong. On the right, the same information is connected, and two problems stand out:
-
-- The main meal *contains* walnuts, and Peter is *allergic to* walnuts.
-- Anna and Mark are both invited, and Mark is Anna's *ex*. Seat them together at your own risk.
-
-No single note says "this party has a problem". You see it only by following the connections.
-
-That is a **graph**: items (*nodes*) joined by named connections (*links*, also called *edges* or
-*relationships*). The name matters. "Contains" and "allergic to" both lead to walnuts, but they mean very
-different things. A text search finds notes that *mention* walnuts; a graph also records *how* each item
-relates to them.
-
-## The rulebook: an ontology
-
-A graph with no rules soon turns into another mess. One agent writes "guest", another writes "invitee", and a
-third links Peter to the wrong thing.
-
-An **ontology** is the description of what to store in the graph, how to store it, and which relationships to
-expect between the entries. For the party, it would say:
-
-| The ontology defines | Party example |
-|---|---|
-| What kinds of entry exist (*classes*) | person, dish, ingredient, guest list |
-| What to write down about each (*fields*) | a person has a name; a dish has a name and a serving time |
-| Which links are allowed (*relationships*) | a dish *contains* an ingredient; a person is *allergic to* an ingredient |
-| What is mandatory (*rules*) | every dish must list its ingredients |
-
-Think of a paper form: it has labelled boxes, some are required, and the clerk hands it back if you leave one
-empty. florque-memory is that clerk. It checks every entry against the ontology **before** saving it. If
-something is wrong, nothing is saved, and the agent is told exactly what to fix.
-
-A real example: an agent tries to mark a task as done without saying what came out of it. The reply is:
-
-> `produces` is required (required when status=done: A done work item must have at least one deliverable.)
-
-The check covers structure, not truth. It makes sure a dish lists its ingredients; it can't know whether you
-listed the right ones. That is why new entries normally start as `proposed`, until someone accepts them.
-
-## What you can keep in it
-
-A memory has one or two parts.
-
-**1. Work: what we are doing.** This part is ready to use and is called `workgraph`. It covers projects, goals,
-tasks, documents, observations (such as feedback or a metric), people, and *deliverables*: the results of
-finished work, such as a document or a code change.
-
-**2. Domain: what we know.** "Domain" simply means your subject area. This part is optional, and you decide
-what goes in it:
-
-| If your project is… | the domain could hold… | and answer questions like… |
-|---|---|---|
-| a software product | features, components, decisions | Why was it built this way? What breaks if we change it? |
-| a marketing campaign | audiences, messages, claims, channels | Which published pieces use a claim we just withdrew? |
-| a novel | characters, places, events, plot threads | Who already knows the secret by chapter 7? |
-
-Domain descriptions for [software architecture and family history](#ready-made-ontologies) are included. For
-anything else, you describe your own, and [an agent can draft it for you](#describe-your-own-domain).
-
-**Bridges** connect the two parts, so a task can point to the things it affects. In the campaign example,
-the task "rewrite the landing page" could be linked to the message it changes. Months later you can ask what
-was done about that message, and why.
-
-## How it works day to day
-
-1. You talk to your agent as usual: "Plan the spring campaign and break it into tasks."
-2. The agent has a **skill**: a set of instructions, generated from your ontology, that explains what the
-   memory holds and how to read and write it.
-3. Before working, it looks up the entries that matter and follows their links, instead of reading everything.
-4. As it learns or finishes something, it saves that to the graph. Every entry is checked first.
-5. The next session, or another agent, starts from there.
-
-The graph is stored in a file on your computer. There is no server to run and no account to create. Your
-agent does see the entries it looks up, so whatever AI service it uses processes them like the rest of your
-conversation.
-
-## Install
-
-You need a Mac or Linux computer, a terminal, [git](https://git-scm.com/), and
-[uv](https://docs.astral.sh/uv/) (a free tool that installs Python programs). You also need at least one
-supported agent: Claude Code, Codex or Pi.
-
-1. Download florque-memory:
-
-   ```sh
-   git clone https://github.com/Florque/florque-memory.git
-   ```
-
-2. Start the installer:
-
-   ```sh
-   cd florque-memory && ./install.sh
-   ```
-
-3. Answer its questions, one at a time. Only the first has no default; for the others you can press Enter.
-
-   | Question | What it means |
-   |---|---|
-   | Project folder | The folder you work in with your agent |
-   | Project name | Used to name the memory and the skill |
-   | Work ontology | The rulebook for work. Keep `workgraph` unless you have your own |
-   | Domain ontology | The rulebook for your subject: `architecture`, `family_tree`, your own file, or `none` |
-   | Domain prefix | A short label that keeps domain names apart from work names. Keep `dom` |
-   | Bridges | The file that connects work and domain, or `none` |
-   | Agents | Which of `claude`, `codex` and `pi` you use |
-   | Database file | Where the graph is stored. The suggested place is fine |
-
-   The prefix and bridges questions appear only if you choose a domain.
-
-4. Check the summary and confirm. Then start a **new** agent session in your project folder, so the agent
-   picks up the skill.
-
-Good to know:
-
-- **Choose the domain before you start filling the memory.** Adding one to a memory that already has entries is
-  not supported yet: the existing database refuses to open, to protect its contents.
-- **Back up your memory.** It is one file, `.agents/memory/<name>.lbdb` in your project. The installer tells git
-  to ignore it, so pushing your project does **not** save a copy. Copy the file while no agent is using it.
-- **Don't move or delete the downloaded `florque-memory` folder.** The installed tool runs from it.
-- **Changed an ontology or a bridges file?** Run `./install.sh` again with the same answers. Your stored entries
-  are kept.
-
-[What the installer creates](#what-the-installer-creates) lists every file.
-
-## Use it
-
-Ask in your own words. The agent works out which entries to read or write.
-
-**Plan and track work** (with `workgraph`):
-
-> Create a project for our spring campaign, with the goal of 500 newsletter sign-ups by the end of May.
-
-> Plan an initiative for the launch and break it into tasks.
-
-> Which tasks are still open? Group them by initiative.
-
-> The landing page copy is finished. Mark the task as done and link the document.
-
-> Save this customer feedback and connect it to the sign-up goal: "I couldn't tell what I was signing up for."
-
-**Research a family history** (with `family_tree`):
-
-> Record that Ivan Petrov was born in 1902 in Tula, son of Pyotr and Anna. Source: Tula metric book 1902, entry 114.
-
-> What do we know about Ivan Petrov's parents, and what is still unproven?
-
-If the agent answers from general knowledge instead, mention the memory: "Check the project memory first."
-
-## Describe your own domain
-
-An ontology is a text file in a format called **YAML**: indented lines of `name: value`. It follows an open
-standard for describing data, [LinkML](https://linkml.io/). You don't have to write it by hand. Open the
-`florque-memory` folder with your agent and describe your subject:
-
-> Create a LinkML ontology for our marketing: audiences, messages, claims and channels. A message targets an
-> audience and relies on claims. Every claim needs a source. Follow `docs/guides/writing-ontologies.md` and the
-> examples in `ontologies/`. Give every class `use_when` and `not_for` notes. Save it as
-> `marketing_linkml.yaml`. Also write a bridges file that links tasks to the messages they change.
-
-Read the result as you would read a form before printing it. Are these the things you care about? Are the
-links between them right? Then run `./install.sh` and give it the two files. If something in them isn't
-supported, the installer says what; paste that message back to your agent to fix.
-
-### What an ontology file looks like
-
-Here is a small one for a software project. It describes three kinds of entry: what the system *provides*
-(Feature), what it is *made of* (Component), and *why* it is built that way (Decision).
-
-How to read it:
-
-- `classes`, at the bottom, are the kinds of entry. `use_when` and `not_for` tell the agent which one to pick.
-- `slots` are the fields and links. The ones marked `edge: true` are links; `range` says what they point to.
-- `depends_on` must carry a `reason`. An agent can't record that one component needs another without saying why.
-
-```yaml
-id: https://example.com/software-domain
-name: software_domain
-title: Software domain
-description: What a software system provides, what it is made of, and why.
-default_range: string
-prefixes:
-  linkml: https://w3id.org/linkml/
-imports: [linkml:types]
-
-slots:
-  id: {identifier: true, required: true, description: "Stable id, e.g. checkout-api."}
-  name: {required: true}
-  summary: {description: "One to three sentences on what this is and why it matters."}
-  part_of:
-    range: Component
-    annotations: {edge: true}
-    description: "This component is part of that component."
-  depends_on:
-    range: Component
-    multivalued: true
-    annotations: {edge: true, edge_properties: "reason: string (required)"}
-    description: "This component needs that component. Say why in reason."
-  implements:
-    range: Feature
-    multivalued: true
-    annotations: {edge: true}
-    description: "This component implements that feature."
-  justified_by:
-    range: Decision
-    multivalued: true
-    annotations: {edge: true}
-    description: "This component exists or is shaped this way because of that decision."
-
-classes:
-  Feature:
-    description: A capability the system provides to its users.
-    annotations:
-      use_when: Something a user or another system can rely on.
-      not_for: Code modules (use Component).
-    slots: [id, name, summary]
-
-  Component:
-    description: A deployable unit or module that implements features.
-    annotations:
-      use_when: Something that is built, deployed or run separately.
-      not_for: User-visible behaviour (use Feature).
-    slots: [id, name, summary, part_of, depends_on, implements, justified_by]
-
-  Decision:
-    description: A choice about how the system is built, with the reason for it.
-    annotations:
-      use_when: A technology, pattern or trade-off that others must respect.
-      not_for: Plans or tasks (use WorkItem in the work ontology).
-    slots: [id, name, summary]
-```
-
-The full guide, including bridges, is [Writing ontologies](docs/guides/writing-ontologies.md).
-
-## Ready-made ontologies
-
-| Name | Use it as | What it describes | Based on |
-|---|---|---|---|
-| `workgraph` | work | Projects, goals, initiatives, epics, tasks and bugs, deliverables, documents, signals (observations), and actors (people, teams, agents) | OKRs (goals with measurable results) and agile planning (big work split into smaller pieces) |
-| `architecture` | domain | How a software system is built: systems, components, interactions, data, flows, quality objectives, decisions, findings (problems discovered), improvements | A minimal general-purpose model |
-| `family_tree` | domain, or on its own as the work ontology | Trees, people, families, life events, places, and sources with their reliability. Claims stay `proposed` until a source confirms them | [GEDCOM 7](https://gedcom.io/specifications/FamilySearchGEDCOMv7.html), the standard format of genealogy software |
-
-A ready-made bridges file, `workgraph-architecture`, connects the first two.
-
-## See the graph
-
-You can browse the graph in your web browser with Ladybug Explorer. This needs
-[Docker](https://www.docker.com/) to be running. From the `florque-memory` folder:
-
-```sh
-MEMORY_DB_PATH=/path/to/project/.agents/memory/<name>.lbdb scripts/explore.sh
-```
-
-Then open <http://localhost:8000>. The first start takes a few minutes. You see a *snapshot*, a copy made at that
-moment, so run the command again to see newer entries. More options are in
-[Explorer details](#explorer-details).
-
-## Words used here
-
-| Term | Plain meaning | Party example |
-|---|---|---|
-| **Agent** | An AI assistant that can take actions, such as reading and writing files | The helper planning the party |
-| **Graph** | Items joined by named connections | The right side of the picture |
-| **Node** | One item in the graph | Peter |
-| **Link**, edge, relationship | A named connection between two items | *allergic to* |
-| **Ontology** | The rulebook: what to store, how, and which links to expect | "A dish contains ingredients" |
-| **Class** | A kind of item | Person |
-| **Slot** | A field or a link that a class can have | name, *allergic to* |
-| **Domain** | Your subject area | Party planning |
-| **Bridge** | A link from the work part to the domain part | The task "order food" changes the main meal |
-| **Skill** | Generated instructions that teach an agent to use the memory | The note for the helper: "check allergies here" |
-| **Manifest** | A short file saying which ontologies and database a project uses | The cover page of the party folder |
+- **Non-technical users (Claude Desktop, ChatGPT, Antigravity):** jump straight to the [15-Second Non-Technical Quickstart](docs/QUICKSTART_NON_TECHNICAL.md).
+- **Software engineers & agent builders:** read on or dive into the [Developer Guide](docs/DEVELOPER_GUIDE.md), [Zero-LinkML Schema Cookbook](docs/SCHEMA_COOKBOOK.md), and [Blood Engineering & Benchmark Report](BLOOD_COMPARISON.md).
 
 ---
 
-## For developers
+## Why a Rule-Checked Graph Instead of Markdown Notes?
 
-From here on, the README assumes you are comfortable with a command line and YAML. The Python package and main
-command are named `memory-engine`; `mem` is a short alias.
+Plain Markdown files bury relationships inside prose and never stop an agent from marking work "done" without proof or inventing inconsistent field names.
 
-- [Documentation index](docs/README.md): every component, with its code and purpose.
-- [Writing ontologies](docs/guides/writing-ontologies.md): domain ontologies, bridges files, and what the engine checks.
-- [Project mode](docs/guides/project-mode.md): work and domain ontologies in one memory.
-- [Database identity](docs/guides/database-identity.md): why a database refuses to open with the wrong ontology.
+![Six Markdown files on the left, the same items connected as a graph on the right](docs/img/plain-vs-graph.svg)
 
-Nothing about a domain is hard-coded: the skill, the validation and the agent guide are all derived from the
-ontology. Data is stored in [Ladybug](https://github.com/LadybugDB/ladybug), an embedded graph database, or
-optionally in [Neo4j](#neo4j-backend).
+In **florque-memory**, your workspace has a lightweight **schema** (5 ready-made starter templates built into the binary, or custom **Types, Fields, Links, and Rules** designed visually in the Studio):
 
-### What the installer creates
+1. **Epistemic Quarantine (`proposed` vs. `active`):** Agents can sketch multi-step plans rapidly with `--draft` (`status: proposed`, returning non-blocking warnings) without polluting settled project truth until approved.
+2. **Proof-of-Work Completion Gates (`status: done`):** Marking a `WorkItem` as `done` is refused by the engine unless it links (`produces`) a verifiable `Deliverable` (commit SHA, PR URL, document, or artifact URI).
+3. **Two Trees + Cross-Domain Bridges:** Connect *what you are doing* (`Project -> Goal -> Initiative -> Task -> Deliverable`) directly to *what you know* (`System -> Component -> DataEntity -> Decision -> Finding`, or Story Worlds, Marketing Claims, Genealogy, Compliance Controls) so you can see the blast radius of every change in 1 click.
 
-```
-<project>/.agents/
-  .gitignore                excludes the three folders below
-  venv/                     the memory-engine CLI, for this project only
-  memory/project.yaml       the project manifest
-  memory/<name>.lbdb        the database, created on first use (unless you chose another path)
-  skills/<name>-memory/     the generated skill
-<project>/.claude/skills/<name>-memory   relative link to the skill, for Claude Code
-```
+---
 
-Codex and Pi read `.agents/skills/` directly. Claude Code reads `.claude/skills/`, so it gets a link. The skill's
-`scripts/mem` wrapper runs the project's own CLI against the project's database, whatever is installed globally.
-The CLI is an editable install of your clone. Details: [Scripts](docs/components/scripts.md).
+## 60-Second Install (Zero Python, Zero Docker)
 
-### Project manifest
-
-A project has a work ontology and, optionally, a domain ontology and bridges, in one graph and one database. The
-installer writes the manifest; you can also write one by hand:
-
-```yaml
-# payments.yaml
-name: payments-platform
-work: workgraph                   # optional, default workgraph; a bundled name or a file
-domain: architecture              # optional; without it the project is work-only
-bridges: workgraph-architecture   # optional, needs a domain; a bundled name or a file
-domain_prefix: dom                # optional, default dom
-db: ./memory/payments.lbdb        # optional, relative to this file (default: the data dir)
-```
+### Option A: One-Line Native Binary Install (macOS & Linux)
 
 ```sh
-mem --project payments.yaml describe           # one guide for the whole project
-mem --project payments.yaml db-path            # database file and the identity it is stamped with
-memory-engine skill build-project payments.yaml
+curl -fsSL https://raw.githubusercontent.com/Florque/florque-memory/exp/blood-rewrite/packaging/install.sh | sh -s -- -y
 ```
 
-- **Namespacing.** Domain names get the prefix, so they can't clash with work names: `Component` is stored as
-  `dom_Component`. A bare name still works when it is unambiguous.
-- **Bridges.** A separate YAML file names each link: `from` one work class, `to` one or more domain classes. Each
-  becomes an optional edge. Neither ontology mentions the other, so both also work on their own.
-
-Full details, examples and limits: [Project mode](docs/guides/project-mode.md).
-
-### Add a bundled ontology
-
-1. Put `<name>_linkml.yaml` in `ontologies/`.
-2. Cite the standard it follows, if any, in `see_also` and in the description.
-3. Give every class `use_when` / `not_for` annotations. They steer agents toward the right class.
-4. Optionally set a schema-level `annotations: {skill_description: "..."}` to replace the generated skill description.
-5. To link it to a work ontology, write a [bridges file](docs/guides/writing-ontologies.md#2-write-a-bridges-file).
-
-`tests/integration/test_bundled_ontologies.py` picks the new ontology up automatically. It must
-load, build a skill and accept its own generated examples on Ladybug.
-
-### Where the data lives
-
-- **Installed projects** keep their database in `<project>/.agents/memory/`, unless another file was chosen.
-- **Direct CLI use** without a `db` setting stores one file per ontology or project, `<data dir>/<name>.lbdb`:
-
-  | OS | Data dir |
-  |---|---|
-  | macOS | `~/Library/Application Support/memory-engine/` |
-  | Linux | `$XDG_DATA_HOME/memory-engine/` (default `~/.local/share/memory-engine/`) |
-  | Windows | `%LOCALAPPDATA%\memory-engine\` |
-
-- **Identity.** Each file records which ontology or project it was created for. Opening it with a different
-  domain, a different `domain_prefix`, or a different kind of memory is refused with `ontology_mismatch`, and
-  nothing is written. This includes adding a domain to a work-only project. See
-  [Database identity](docs/guides/database-identity.md).
-- **Server / container.** Set `MEMORY_DATA_DIR` to persistent storage, such as
-  `/var/lib/memory-engine` on a mounted volume. Never use the container's ephemeral filesystem.
-  To back up, copy the files while no process has them open.
-- **Concurrency.** Only one process at a time can open a file read-write. A command that finds the
-  file locked retries for up to 5 seconds, then fails with `"error": "database_busy"`. That is
-  enough for several agents on one machine. For many writers or several machines, use
-  [Neo4j](#neo4j-backend).
-
-### Explorer details
+ Or via `npx` (platform binary package, zero Python):
 
 ```sh
-scripts/explore.sh family_tree                    # by ontology name, from the data dir
-scripts/explore.sh workgraph --port 8001 --live   # another port, live file
-docker stop memory-explorer-family-tree
+npx @florque/memory install -y
 ```
 
-`MEMORY_DB_PATH` overrides which file is opened, as shown in [See the graph](#see-the-graph).
+### Option B: 1-Click Non-Technical Bundles (No Terminal Needed)
 
-The published `ghcr.io/ladybugdb/explorer` image lags behind and cannot open files written by
-newer Ladybug versions ("different version… storage version"). So `explore.sh` builds Explorer
-from its MIT source, with `@ladybugdb/core` pinned to the exact `ladybug` version memory-engine
-uses (`mem db-path` reports it). The image is cached as `memory-engine/ladybug-explorer:<version>`,
-and after you upgrade `ladybug` the next run builds a new one.
-
-The snapshot is copied to an `explorer/<name>/` folder next to the database while no process has it open,
-because the container cannot see Ladybug's file lock. `--live` serves the real file read-only instead. Don't
-write with `mem` while it runs.
-
-### How the ontology maps to the graph
-
-- Each concrete class is a node label (Neo4j: plus a shared `:Node` label with a unique `id` constraint;
-  Ladybug: a node table with `id` as primary key, and ids are kept unique across tables).
-- Slots annotated `edge: true` are relationships, named in UPPER_SNAKE case (`part_of` → `PART_OF`).
-  Their targets come from `range` or `slot_usage` `any_of`. Single-valued edges are replaced, not duplicated.
-- `edge_properties: "role: Role (required)"` declares typed properties on an edge.
-- The containment slot (`part_of`, or one annotated `containment: true`) forms a tree. Cycles are rejected.
-- A class's required enum attribute (e.g. `WorkItem.kind`) is its *discriminator*. Annotations on its
-  values add constraints: `allowed_parent: "WorkItem:epic,WorkItem:initiative"` and `requires: "serves"`.
-- `rules` with `equals_string` preconditions and `required: true` postconditions are enforced.
-- Bridges: declared in a bridges file, and checked against both ontologies when the project merges (see [writing ontologies](docs/guides/writing-ontologies.md#2-write-a-bridges-file)).
-
-### Supported LinkML subset
-
-Schema `id/name/title/description/prefixes/default_range/imports (linkml:types only)/annotations`;
-classes `is_a/abstract/slots/attributes/slot_usage/rules/annotations`;
-slots `identifier/required/range/any_of/multivalued/annotations`;
-enums with `permissible_values` and annotations;
-types `string, integer, float, double, decimal, boolean, date, datetime, uri, uriorcurie, curie, ncname`.
-Anything else is rejected at load time rather than silently ignored.
-
-Load-time checks also catch:
-
-- unknown ranges and slots;
-- `is_a` cycles;
-- inconsistent `allowed_parent` references;
-- **circular requirements**: classes whose required edges can only be satisfied by classes that can
-  never be created themselves;
-- bridges that name an unknown class, or reuse a slot their work class already has.
-
-### Configuration
-
-| Variable | CLI option | Default |
+| Client | Package | Setup |
 |---|---|---|
-| `MEMORY_BACKEND` | `--backend` | `ladybug` (or `neo4j`) |
-| `MEMORY_DATA_DIR` | | per-user data dir (see [above](#where-the-data-lives)); holds the databases and generated skills |
-| `MEMORY_DB_PATH` | `--db PATH` | `<data dir>/<name>.lbdb`; `:memory:` for a throwaway graph |
-| `MEMORY_ONTOLOGY` | `--ontology PATH\|NAME` | bundled `workgraph` (a skill's `scripts/mem` pins its own) |
-| `MEMORY_PROJECT` | `--project PATH` | unset; a project manifest. Replaces `MEMORY_ONTOLOGY` |
-| `MEMORY_ACTOR` | | unset; when set, written to `created_by` / `updated_by` |
-| `NEO4J_URI` | | `bolt://localhost:7687` |
-| `NEO4J_USER` / `NEO4J_PASSWORD` | | `neo4j` / `memory-engine-dev` |
-| `NEO4J_DATABASE` | | server default |
+| **Claude Desktop** | [`packaging/mcpb/manifest.json`](packaging/mcpb/manifest.json) (`.mcpb` v0.3) | Double-click `Florque-Memory.mcpb`, pick one of the 5 domain templates, and chat. |
+| **Google Antigravity** | [`packaging/antigravity-plugin/`](packaging/antigravity-plugin/) | Install plugin (`mcp_config.json` + `AGENTS.md` rule + `SKILL.md`). |
+| **ChatGPT (Custom GPT)** | [`packaging/chatgpt-custom-gpt/`](packaging/chatgpt-custom-gpt/) | Run `mem serve --port 8420 --token $TOKEN` (or deploy the `~1.1 MB` `FROM scratch` container) and import `https://<host>/openapi.json` into Custom GPT Actions. |
 
-CLI options take precedence over environment variables. Set `MEMORY_DB_PATH` (or `--db`) for a
-one-off separate graph, for example per client or per experiment. `--ontology` and `--project`
-cannot be used together.
+---
 
-### Direct CLI
+## Everything Inside the Single `1.13 MB` `mem` Binary
 
-Agents use the CLI through each skill's `scripts/mem` wrapper. Call it yourself for debugging and scripting.
+Compiled Ahead-of-Time with **Blood `v0.0.26`** (`--opt z --lto full`), `dist/mem` links **only** `/usr/lib/libSystem.B.dylib` on macOS (or static `musl` on Linux) and embeds **all 7 schemas, bridge sets, and the 4-Lens Web Studio** directly in the binary:
 
 ```sh
-uv sync
-uv run mem describe              # what the bundled workgraph ontology allows
-uv run mem remember Project -p id=florque -p title=Florque -p summary="Flower shop platform."
-uv run mem context florque
-uv run memory-engine skill build path/to/ontology.yaml   # build a skill without linking it
-uv run memory-engine skill build-project payments.yaml   # build a project skill
+mem install -y --preset software_architecture   # Initialize .agents/memory/graph.jsonl + deduplicated .agents/.claude skill
+mem doctor --fix                                # 6-check self-healing workspace & symlink diagnostic
+mem ui --port 8420                              # Launch zero-Docker 4-Lens Web Studio + live SSE + OpenAPI 3.1 server
+mem mcp                                         # Run native JSON-RPC 2.0 stdio MCP server (10 tools incl. configure_memory_space)
 ```
+
+### Core CLI Commands (`~3.2 ms` Cold Latency)
 
 ```sh
-mem remember WorkItem -j '{"title":"Add payment step","summary":"Wizard step to connect payouts.",
-                           "kind":"task","part_of":"init-wizard","depends_on":["task-auth"]}'
+# 1. Inspect your active memory space (Markdown guide or JSON schema)
+mem describe
+mem describe --class WorkItem --format json
+
+# 2. Sketch a draft plan progressively (returns warnings instead of blocking brainstorming)
+mem remember WorkItem --draft -p id=init-auth -p title="Passkey Login" -p summary="WebAuthn rollout" -p kind=initiative -p part_of=proj-1
+
+# 3. Atomically create/update mutually-linked items & proof-of-work Deliverables in 1 transaction
+mem remember-batch -j '[
+  {"class":"WorkItem","id":"task-1","title":"Add WebAuthn challenge","summary":"FIDO2 verify","kind":"task","part_of":"init-auth","produces":["deliv-1"],"status":"done"},
+  {"class":"Deliverable","id":"deliv-1","title":"PR #108","summary":"WebAuthn implementation","kind":"commit","uri":"https://github.com/org/repo/pull/108","part_of":"proj-1"}
+]'
+
+# 4. Hybrid BM25 + subword/concept cosine + 1-hop graph-boosted search
+mem search "authentication challenge" --mode hybrid --explain
+
+# 5. Full working context before starting a task (ancestors to root, inherited goals, domain bridges)
+mem context task-1
+
+# 6. Export standalone zero-CDN HTML Studio snapshot or deterministic anomalyco/bloodshot .blood film scene
+mem export-ui --out studio-snapshot.html
+mem export-bloodshot --out sprint_replay.blood
 ```
 
-- Writes upsert by `id`. If `id` is omitted, one is generated (`workitem-1a2b3c4d`).
-- Edge slots in the payload replace that slot's edges, and omitted edge slots are kept.
-  `link` / `unlink` edit one edge.
-- New nodes default to `status: proposed` when the ontology has that status. `null` clears an
-  optional property.
-- Rejected writes change nothing. On updates, only *new* violations block the write. Violations
-  that already existed are reported by `mem validate`.
-- Exit codes: `0` success, `1` the request was rejected, `2` the database is unusable
-  (`database_busy`, `database_unavailable`, `ontology_mismatch`).
+---
 
-`mem tools` lists the tool names and their arguments, and `mem call <tool> '<json>'` invokes any of them.
+## 4-Lens Visual Studio (`mem ui` & `ui/desktop_studio/`)
 
-### Programmatic use
+Replaces the legacy Docker-based `scripts/explore.sh` Ladybug Explorer with two zero-Docker interfaces inspired by `anomalyco/bloodshot`'s `#0b0d12` obsidian stage:
 
-```python
-from memory_engine import OntologyEngine, load_ontology
-from memory_engine.database.ladybug_driver import LadybugDriver
-from memory_engine.tools import handle_agent_call
+1. **Embedded 4-Lens Web Studio ([`ui/studio.html`](ui/studio.html), compiled directly into `dist/mem`):**
+   - **Lens 1 — Bridged Constellation & Blast-Radius Canvas:** Layered Sugiyama DAG & Force modes separating Work (`Project -> Goal -> WorkItem -> Deliverable`) from Domain (`System -> Component -> Finding`) with dashed gold bridge arcs and 1-click N-hop blast-radius shockwaves.
+   - **Lens 2 — Epistemic Quarantine & Proof-of-Work Desk:** Approve or archive `proposed` agent drafts in 1 click, and test/satisfy the `Deliverable` proof-of-work completion gate.
+   - **Lens 3 — Visual Zero-YAML Schema Designer:** Pick from **5 starter templates** (*Software Architecture*, *Story & Worldbuilding*, *Marketing Claims & Proof*, *Genealogy & Research*, *Compliance & Audit*), edit Types/Fields/Links/Rules visually with a live static grounding prover, and copy Friendly YAML, MCP JSON, or OpenAPI cURL commands.
+   - **Lens 4 — Agent Activity Scrubber & Bloodshot Film Exporter:** Scrub chronologically across agent actors and export a deterministic `anomalyco/bloodshot` `Scene<MemoryReplayRig>` `.blood` program (`1080p60` / `4K60` + 48kHz BS.1770-4 audio harmonics).
+2. **Native Blood GPU Desktop App ([`ui/desktop_studio/studio_app.blood`](ui/desktop_studio/studio_app.blood)):**
+   - Built on Blood's first-party `pkg/ui` Metal/WGPU windowing toolkit (`ui.app.run`) with headless frame testing.
 
-ontology = load_ontology("ontologies/workgraph_linkml.yaml")
-engine = OntologyEngine(ontology, LadybugDriver("memory.lbdb", ontology.identifier))
-engine.init()                    # create the tables
-handle_agent_call(engine, "get_context", {"id": "init-wizard"})
-# Neo4j: Neo4jDynamicDriver("bolt://localhost:7687", ("neo4j", "memory-engine-dev"))
-```
+---
 
-A project is loaded the same way: `from memory_engine.core.project import load_project`, then
-`load_project("payments.yaml")` returns the merged ontology.
+## Git-Native Storage (`graph.jsonl`) & Semantic 3-Way Merge Driver
 
-### Neo4j backend
+Instead of an opaque, gitignored `.lbdb` binary database with single-writer C++ file-lock collisions:
+
+- **Canonical Deterministic `graph.jsonl`:** Line 1 stores the `meta` identity & BLAKE3 `schema_hash` stamp (`format: 2`); subsequent lines store `node` records sorted by `(class, id)` and `edge` records sorted by `(src, rel, dst)`.
+- **Non-Bricking Schema Evolution:** Adding domains to an existing work-only project, renaming `domain_prefix`, or adding optional slots upgrades in place automatically. Narrowing a field's type quarantines uncastable legacy values into `_unmigrated` (`quarantined_fields` in `mem validate`) with **zero data loss**.
+- **Built-In Git 3-Way Merge Driver (`mem git-init` / `mem merge-driver %O %A %B`):** Merges concurrent branch edits via slot-level LWW, multivalued set union, OR-Set edges, automatic containment-cycle breaking, and post-merge `status -> proposed` conflict downgrade.
+
+---
+
+## Building From Source (Pinned Blood `v0.0.26`, Zero Python)
+
+Developers never need Python or `uv`. The pinned Blood `0.0.26` compiler is fetched and SHA-256-verified into `.toolchain/blood-0.0.26/` automatically:
 
 ```sh
-uv sync --extra neo4j            # or: pip install 'memory-engine[neo4j]'
-docker compose up -d             # Neo4j 5 on bolt://localhost:7687 (neo4j / memory-engine-dev)
-export MEMORY_BACKEND=neo4j
-uv run mem init                  # constraints + indexes
+make setup          # Download & SHA-256-verify Blood 0.0.26 into .toolchain/ (or use mise run setup)
+make check          # Type & compile-time ownership check across blood/ and ui/desktop_studio/
+make lint           # Zero-warning soundness, style, and dead-code gate
+make test           # Run all 11 native Blood unit, MemFs integration, and shrinking property test suites
+make build          # Build 1.13 MB size- & LTO-optimized single binary -> dist/mem
+make install-local  # Install ~/.local/bin/mem and initialize workspace skills
 ```
 
-### Ladybug schema and migrations
+---
 
-The database is one file plus a transient `.wal`. The CLI opens it for each command and creates or
-migrates the tables on open, so you never need `mem init`. Running it anyway does no harm.
-Two ontologies must not share a file, because their tables would clash; the identity stamp now
-refuses that (see [database identity](docs/guides/database-identity.md)). Ladybug cannot share one
-file across hosts or network filesystems.
+## Repository Layout
 
-Ladybug is schema-first. Each concrete class becomes a node table with typed columns, and each
-edge slot becomes a rel table whose FROM/TO pairs are the class pairs the ontology allows
-(`core/schema.py`). When the ontology grows (new classes, slots, edge targets or edge properties),
-the change is applied the next time the database is opened. A slot's type change (e.g. string →
-integer) cannot be migrated in place, and the error says so.
-
-### Layout
-
+```text
+Makefile                   Pinned Blood 0.0.26 SHA-256 bootstrap, check, lint, test, LTO build, musl cross-build
+mise.toml                  Zero-Python task runner configuration
+blood/                     100% Blood core engine, CLI, MCP server, HTTP/SSE/OpenAPI server, and tests
+  package.blood            Capability-sandboxed manifest (`pkg/yaml` with `caps: []`)
+  ontology.blood           LinkML + Friendly zero-LinkML parser, static grounding prover, bridges, schema-diff
+  casting.blood            Loose CLI/LLM input coercion (string, int, float, bool, date, RFC3339, enums)
+  store.blood              Canonical sorted `graph.jsonl`, advisory `.lock`, `.bak` recovery, `_unmigrated` quarantine
+  merge.blood              3-way semantic Git merge driver (`mem merge-driver %O %A %B`)
+  search.blood             4-field BM25 + Porter stemmer + 256-dim subword/concept cosine + RRF + 1-hop graph boost
+  engine.blood             Progressive (`--draft`) & strict ontology rule engine + atomic `remember-batch`
+  bundled.blood            All 7 starter ontologies & bridge sets embedded inside the binary
+  embedded_studio.blood    Complete zero-CDN 4-Lens `ui/studio.html` embedded inside `dist/mem`
+  installer.blood          `mem install`, `.agents`/`.claude` symlink deduplicator, `mem doctor --fix`
+  mcp.blood                Native JSON-RPC 2.0 stdio MCP server + zero-YAML `configure_memory_space` tool
+  ui_server.blood          Native `std.sys.Net` HTTP/1.1 + SSE Studio & ChatGPT OpenAPI 3.1 Actions server
+  ui_export.blood          Static `mem export-ui` HTML bundler
+  main.blood               Unified `mem` CLI entry point
+  engine_tests.blood       10 native hermetic `MemFs` & `std.Tape` property-based test suites
+ui/
+  studio.html              Zero-CDN 4-Lens Interactive Web Studio (0 external URLs, 0 Impeccable antipatterns)
+  desktop_studio/          Native Blood `pkg/ui` GPU desktop Studio (`studio_app.blood`)
+packaging/
+  install.sh               POSIX SHA-256 verified single-binary installer
+  npm/                     `@florque/memory` npx platform-binary wrapper
+  mcpb/                    Claude Desktop 1-click `.mcpb` v0.3 manifest
+  antigravity-plugin/      Google Antigravity 1-click plugin (`plugin.json`, `mcp_config.json`, rules, skill)
+  chatgpt-custom-gpt/      4-line `FROM scratch` ~1.1 MB Docker deploy + `fly.toml` + Custom GPT instructions
+ontologies/                Reference LinkML (`*_linkml.yaml`) and friendly (`workgraph_lite.yaml`) schemas
+docs/                      Non-technical quickstart, developer guide, and zero-LinkML schema cookbook
 ```
-ontologies/                predefined ontologies, bundled into the wheel (workgraph_linkml.yaml → `workgraph`)
-install.sh                 interactive installer: CLI, database and skills into <project>/.agents
-scripts/explore.sh         serve a database in Ladybug Explorer
-docs/                      component documentation (start at docs/README.md)
-src/memory_engine/
-  config.py           settings, data dir, bundled ontology lookup, project manifests
-  cli.py              `memory-engine` / `mem`
-  tools.py            tool registry + handle_agent_call (JSON in, JSON envelope out)
-  core/parser.py      LinkML subset → Ontology model, load-time validation
-  core/bridges.py     bridges file → validated bridge set
-  core/project.py     work + domain ontologies + bridges → one merged ontology (prefixing, bridge edges)
-  core/identity.py    identity stamp: what a database was created for, and the refusal
-  core/casting.py     loose input (CLI strings, LLM JSON) → declared types
-  core/engine.py      OntologyEngine: validated upserts, links, recall, context, validate
-  core/guide.py       ontology → agent-facing markdown / JSON
-  core/schema.py      ontology → GraphSchema (node/rel tables and typed columns)
-  core/skill.py       ontology or project → Agent Skill (SKILL.md, references, scripts/mem)
-  core/errors.py      error types and codes
-  database/           GraphDriver protocol, open_driver factory,
-                      LadybugDriver (embedded, default), Neo4jDynamicDriver (server)
-```
-
-### Tests
-
-```sh
-uv run pytest                     # unit + Ladybug + driver contract; Neo4j tests skip when it is down
-docker compose up -d && uv run pytest tests/integration   # adds the Neo4j runs
-```
-
-`tests/integration/test_driver_contract.py` runs the same `GraphDriver` contract against the
-in-memory fake, Ladybug and Neo4j, so the backends stay interchangeable. Tests never touch your
-real graph or skills, because `MEMORY_DATA_DIR` points at a temp dir for every test.

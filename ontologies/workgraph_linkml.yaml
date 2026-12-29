@@ -58,11 +58,11 @@ enums:
       task:
         description: "Smallest unit one actor can finish. The default."
         annotations:
-          allowed_parent: "WorkItem:epic,WorkItem:initiative"
+          allowed_parent: "Project,WorkItem:epic,WorkItem:initiative"
       bug:
         description: "Something that was supposed to work and does not."
         annotations:
-          allowed_parent: "WorkItem:epic,WorkItem:initiative"
+          allowed_parent: "Project,WorkItem:epic,WorkItem:initiative"
 
   DocKind:
     permissible_values:

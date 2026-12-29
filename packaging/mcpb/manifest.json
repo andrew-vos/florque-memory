@@ -1,0 +1,71 @@
+{
+  "manifest_version": "0.3",
+  "name": "florque-memory",
+  "display_name": "Florque Structured Memory",
+  "version": "0.2.0",
+  "description": "Zero-Python, fact-checked graph memory for your projects, software architecture, novels, research, or family history.",
+  "long_description": "Gives Claude persistent, rule-checked graph memory powered by a single <1.5 MB native Blood binary. Ideas suggested by AI start in a safe Proposed inbox until you approve them, finished work links to real proof, and you can browse or customize your schema visually without ever touching a terminal or YAML.",
+  "author": {
+    "name": "Florque",
+    "url": "https://github.com/Florque/florque-memory"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Florque/florque-memory.git"
+  },
+  "homepage": "https://github.com/Florque/florque-memory",
+  "license": "MIT",
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "bin/mem",
+    "mcp_config": {
+      "command": "${__dirname}/bin/mem",
+      "args": [
+        "mcp",
+        "--space",
+        "${user_config.memory_name}",
+        "--preset",
+        "${user_config.starter_template}"
+      ],
+      "env": {
+        "MEMORY_VALIDATION": "${user_config.validation_mode}"
+      },
+      "platforms": {
+        "win32": {
+          "command": "${__dirname}/bin/mem.exe"
+        }
+      }
+    }
+  },
+  "user_config": {
+    "memory_name": {
+      "type": "string",
+      "title": "Memory Space Name",
+      "description": "A short name for this memory space (for example: My Novel, Payment Platform, Sidorov Family Tree).",
+      "default": "My Memory",
+      "required": true
+    },
+    "starter_template": {
+      "type": "string",
+      "title": "Starter Template",
+      "description": "Pick a starting structure (`software_architecture`, `story_worldbuilding`, `marketing_claims`, `genealogy_sources`, or `compliance_audit`). You can customize it anytime in plain English.",
+      "default": "software_architecture",
+      "required": true
+    },
+    "validation_mode": {
+      "type": "string",
+      "title": "Validation Mode",
+      "description": "Use `progressive` so quick drafts save immediately as Proposed with helpful hints, while Active/Done items enforce full proof rules.",
+      "default": "progressive",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ]
+  }
+}

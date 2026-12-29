@@ -1,0 +1,3880 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Florque Memory Studio — Bridged Graph, Quarantine &amp; Schema Designer</title>
+<style>
+  :root,
+  [data-theme="dark"] {
+    --stage-bg: #0b0d12;
+    --stage-Glow: #111624;
+    --panel-bg: #121620;
+    --panel-elev: rgba(18, 22, 32, 0.92);
+    --surface-bg: #181d2a;
+    --surface-hover: #202738;
+    --surface-active: #253049;
+    --border: rgba(236, 242, 255, 0.11);
+    --border-strong: rgba(236, 242, 255, 0.22);
+    --ink: #f3f5fa;
+    --ink-secondary: #a7b2c7;
+    --ink-muted: #8693ab;
+    --crimson: #ef4444;
+    --crimson-ink: #fecaca;
+    --crimson-soft: rgba(239, 68, 68, 0.18);
+    --amber: #fbbf24;
+    --amber-ink: #fde68a;
+    --amber-soft: rgba(245, 158, 11, 0.16);
+    --sky: #60a5fa;
+    --sky-ink: #bfdbfe;
+    --sky-soft: rgba(59, 130, 246, 0.18);
+    --emerald: #34d399;
+    --emerald-ink: #a7f3d0;
+    --emerald-soft: rgba(16, 185, 129, 0.16);
+    --violet: #a78bfa;
+    --violet-ink: #ddd6fe;
+    --violet-soft: rgba(167, 139, 250, 0.18);
+    --rose: #fb7185;
+    --rose-ink: #fecdd3;
+    --rose-soft: rgba(244, 63, 94, 0.18);
+    --focus-ring: #60a5fa;
+    --scroll-thumb: rgba(167, 178, 199, 0.26);
+    --canvas-grid: rgba(167, 178, 199, 0.055);
+    --canvas-wire: rgba(167, 178, 199, 0.28);
+    --canvas-label: #edf1f9;
+    --canvas-sublabel: #96a3ba;
+    --hud-shadow: 0 14px 32px rgba(0, 0, 0, 0.42);
+  }
+
+  [data-theme="light"] {
+    --stage-bg: #f3f1eb;
+    --stage-Glow: #ebe7dd;
+    --panel-bg: #faf9f5;
+    --panel-elev: rgba(250, 249, 245, 0.94);
+    --surface-bg: #ffffff;
+    --surface-hover: #efece4;
+    --surface-active: #e4e9f5;
+    --border: rgba(21, 25, 36, 0.12);
+    --border-strong: rgba(21, 25, 36, 0.24);
+    --ink: #151924;
+    --ink-secondary: #424b5e;
+    --ink-muted: #5a6478;
+    --crimson: #dc2626;
+    --crimson-ink: #991b1b;
+    --crimson-soft: rgba(220, 38, 38, 0.10);
+    --amber: #b45309;
+    --amber-ink: #92400e;
+    --amber-soft: rgba(180, 83, 9, 0.10);
+    --sky: #1d4ed8;
+    --sky-ink: #1e40af;
+    --sky-soft: rgba(29, 78, 216, 0.10);
+    --emerald: #047857;
+    --emerald-ink: #065f46;
+    --emerald-soft: rgba(4, 120, 87, 0.10);
+    --violet: #6d28d9;
+    --violet-ink: #5b21b6;
+    --violet-soft: rgba(109, 40, 217, 0.10);
+    --rose: #be123c;
+    --rose-ink: #9f1239;
+    --rose-soft: rgba(190, 18, 60, 0.10);
+    --focus-ring: #1d4ed8;
+    --scroll-thumb: rgba(66, 75, 94, 0.28);
+    --canvas-grid: rgba(21, 25, 36, 0.06);
+    --canvas-wire: rgba(66, 75, 94, 0.30);
+    --canvas-label: #151924;
+    --canvas-sublabel: #515b70;
+    --hud-shadow: 0 12px 28px rgba(21, 25, 36, 0.12);
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  ::selection {
+    background: rgba(239, 68, 68, 0.28);
+    color: var(--ink);
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--stage-bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 13.5px;
+    line-height: 1.48;
+    caret-color: var(--crimson);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  button, input, select, textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mono {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 12px;
+  }
+
+  .app-shell {
+    display: grid;
+    grid-template-rows: 54px 1fr 48px;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* Top HUD Chrome */
+  .top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 0 16px;
+    background: var(--panel-bg);
+    border-bottom: 1px solid var(--border);
+    z-index: 20;
+  }
+
+  .brand-cluster {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .crimson-aperture {
+    width: 11px;
+    height: 11px;
+    border-radius: 999px;
+    background: var(--crimson);
+    flex-shrink: 0;
+  }
+
+  .brand-title {
+    font-size: 14.5px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+
+  .conn-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 550;
+    background: var(--surface-bg);
+    border: 1px solid var(--border);
+    color: var(--ink-secondary);
+    white-space: nowrap;
+  }
+
+  .conn-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--emerald);
+  }
+  .conn-dot.offline {
+    background: var(--amber);
+  }
+
+  .lens-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px;
+    background: var(--surface-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .lens-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--ink-secondary);
+    font-size: 12.5px;
+    font-weight: 560;
+    cursor: pointer;
+    transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1), color 140ms cubic-bezier(0.16, 1, 0.3, 1);
+    white-space: nowrap;
+  }
+  .lens-tab:hover {
+    color: var(--ink);
+    background: var(--surface-hover);
+  }
+  .lens-tab[aria-selected="true"] {
+    background: var(--surface-active);
+    color: var(--ink);
+  }
+
+  .count-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 19px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    background: var(--amber-soft);
+    color: var(--amber-ink);
+  }
+
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .search-wrap svg {
+    position: absolute;
+    left: 9px;
+    color: var(--ink-muted);
+    pointer-events: none;
+  }
+  .search-input {
+    width: 205px;
+    height: 32px;
+    padding: 0 10px 0 30px;
+    background: var(--surface-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 12.5px;
+    color: var(--ink);
+  }
+  .search-input::placeholder {
+    color: var(--ink-muted);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-bg);
+    color: var(--ink);
+    font-size: 12.5px;
+    font-weight: 550;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1), border-color 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+  .btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+  .btn-sm {
+    height: 27px;
+    padding: 0 9px;
+    font-size: 11.8px;
+    border-radius: 7px;
+  }
+  .btn-active {
+    background: var(--sky-soft);
+    border-color: var(--sky);
+    color: var(--sky-ink);
+  }
+  .btn-shockwave[aria-pressed="true"] {
+    background: var(--crimson-soft);
+    border-color: var(--crimson);
+    color: var(--crimson-ink);
+  }
+  .btn-amber {
+    background: var(--amber-soft);
+    border-color: var(--amber);
+    color: var(--amber-ink);
+  }
+  .btn-emerald {
+    background: var(--emerald-soft);
+    border-color: var(--emerald);
+    color: var(--emerald-ink);
+  }
+
+  /* Main Lens Viewport */
+  .lens-stage {
+    position: relative;
+    overflow: hidden;
+    height: 100%;
+  }
+
+  .lens-panel {
+    display: none;
+    height: 100%;
+    width: 100%;
+  }
+  .lens-panel.active {
+    display: grid;
+  }
+
+  /* Lens 1: Constellation & Bridged Architecture DAG */
+  #lens-1.active {
+    grid-template-columns: 296px 1fr 352px;
+  }
+
+  .side-rail {
+    background: var(--panel-bg);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .right-rail {
+    background: var(--panel-bg);
+    border-left: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .rail-heading {
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 4px;
+  }
+
+  .filter-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-bg);
+    color: var(--ink-secondary);
+    font-size: 11.5px;
+    font-weight: 540;
+    cursor: pointer;
+  }
+  .chip:hover {
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+  .chip.selected {
+    background: var(--surface-active);
+    border-color: var(--sky);
+    color: var(--ink);
+  }
+
+  .tree-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .tree-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+  .tree-item:hover {
+    background: var(--surface-hover);
+  }
+  .tree-item.selected {
+    background: var(--surface-active);
+    border-color: var(--border-strong);
+  }
+  .tree-item.dimmed {
+    opacity: 0.38;
+  }
+
+  .tree-item-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .node-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  .tree-item-title {
+    font-size: 12.5px;
+    font-weight: 540;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .status-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .st-proposed { background: var(--amber-soft); color: var(--amber-ink); }
+  .st-active, .st-planned, .st-in_progress { background: var(--sky-soft); color: var(--sky-ink); }
+  .st-done, .st-accepted, .st-resolved, .st-confirmed, .st-canon, .st-verified, .st-passing { background: var(--emerald-soft); color: var(--emerald-ink); }
+  .st-open, .st-critical, .st-disputed { background: var(--rose-soft); color: var(--rose-ink); }
+
+  /* Center Canvas Stage */
+  .canvas-viewport {
+    position: relative;
+    background: radial-gradient(circle at 50% 44%, var(--stage-Glow) 0%, var(--stage-bg) 76%);
+    overflow: hidden;
+    user-select: none;
+  }
+
+  #constellation-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+  }
+  #constellation-canvas:active {
+    cursor: grabbing;
+  }
+
+  .floating-toolbar {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    right: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    pointer-events: none;
+  }
+
+  .hud-capsule {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 12px;
+    background: var(--panel-elev);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: var(--hud-shadow);
+  }
+
+  .blast-banner {
+    position: absolute;
+    bottom: 14px;
+    left: 14px;
+    right: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 14px;
+    border-radius: 12px;
+    background: var(--panel-elev);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: var(--hud-shadow);
+    font-size: 12px;
+  }
+
+  .blast-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .metric-pair {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--ink-secondary);
+  }
+  .metric-pair strong {
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Surface Cards (1px border only, no ghost-card shadow) */
+  .card {
+    background: var(--surface-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .card-title {
+    font-size: 14.5px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    line-height: 1.32;
+  }
+
+  .card-subtitle {
+    font-size: 12.5px;
+    color: var(--ink-secondary);
+  }
+
+  .breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    color: var(--ink-secondary);
+  }
+  .breadcrumb button {
+    border: none;
+    background: var(--panel-bg);
+    padding: 2px 7px;
+    border-radius: 6px;
+    color: var(--ink);
+    cursor: pointer;
+    font-size: 11.5px;
+  }
+  .breadcrumb button:hover {
+    background: var(--surface-hover);
+  }
+
+  .kv-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .kv-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: var(--panel-bg);
+    font-size: 12px;
+  }
+  .kv-key {
+    color: var(--ink-muted);
+    flex-shrink: 0;
+  }
+  .kv-val {
+    color: var(--ink);
+    text-align: right;
+    word-break: break-word;
+  }
+
+  .edge-pill-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .edge-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    background: var(--panel-bg);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    font-size: 12px;
+    text-align: left;
+  }
+  .edge-row:hover {
+    background: var(--surface-hover);
+  }
+  .edge-rel {
+    font-weight: 600;
+    color: var(--sky);
+  }
+  .edge-rel.bridge {
+    color: var(--amber);
+  }
+
+  .rule-alert {
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--panel-bg);
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .rule-alert.violation {
+    background: var(--rose-soft);
+    border-color: var(--rose);
+  }
+  .rule-alert.ok {
+    background: var(--emerald-soft);
+    border-color: var(--emerald);
+  }
+
+  /* Lens 2: Epistemic Quarantine & Proof-of-Work Desk */
+  #lens-2.active {
+    grid-template-columns: 1fr 1fr 380px;
+    gap: 0;
+  }
+
+  .desk-column {
+    padding: 18px;
+    overflow-y: auto;
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    background: var(--stage-bg);
+  }
+
+  .desk-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .desk-header h2 {
+    font-size: 16.5px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+
+  .desk-lead {
+    font-size: 12.8px;
+    color: var(--ink-secondary);
+    max-width: 65ch;
+  }
+
+  .proposal-card {
+    background: var(--surface-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .proposal-card.focused {
+    border-color: var(--sky);
+  }
+
+  .proposal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .proof-drawer {
+    padding: 11px;
+    border-radius: 10px;
+    background: var(--panel-bg);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .field-row {
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+
+  .input, .select, .textarea {
+    width: 100%;
+    padding: 6px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-bg);
+    color: var(--ink);
+    font-size: 12.5px;
+  }
+  .textarea {
+    min-height: 64px;
+    resize: vertical;
+  }
+
+  /* Lens 3: Visual Zero-YAML Schema Designer */
+  #lens-3.active {
+    grid-template-columns: 270px 1fr 440px;
+  }
+
+  .template-btn {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    width: 100%;
+    padding: 10px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-bg);
+    text-align: left;
+    cursor: pointer;
+  }
+  .template-btn:hover {
+    background: var(--surface-hover);
+  }
+  .template-btn.selected {
+    background: var(--surface-active);
+    border-color: var(--sky);
+  }
+  .template-btn strong {
+    font-size: 13px;
+  }
+  .template-btn span {
+    font-size: 11.5px;
+    color: var(--ink-secondary);
+  }
+
+  .designer-center {
+    padding: 18px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    background: var(--stage-bg);
+  }
+
+  .type-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .builder-table {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .builder-row {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr auto auto;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: var(--panel-bg);
+    border: 1px solid var(--border);
+  }
+
+  .code-pane {
+    background: var(--panel-bg);
+    border-left: 1px solid var(--border);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow: hidden;
+  }
+
+  .code-box {
+    flex: 1;
+    overflow: auto;
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--stage-bg);
+    border: 1px solid var(--border);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11.8px;
+    line-height: 1.52;
+    white-space: pre;
+    color: var(--ink);
+  }
+
+  /* Lens 4: Agent Activity Scrubber & Bloodshot Film Exporter */
+  #lens-4.active {
+    grid-template-columns: 400px 1fr;
+  }
+
+  .timeline-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .timeline-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-bg);
+    text-align: left;
+    cursor: pointer;
+  }
+  .timeline-row:hover {
+    background: var(--surface-hover);
+  }
+  .timeline-row.active-step {
+    border-color: var(--crimson);
+    background: var(--surface-active);
+  }
+
+  /* Persistent Bottom Transport Scrubber (bloodshot.viewer transport style) */
+  .bottom-scrubber {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 0 16px;
+    background: var(--panel-bg);
+    border-top: 1px solid var(--border);
+    z-index: 20;
+  }
+
+  .scrubber-track-wrap {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 640px;
+  }
+
+  input[type="range"].scrub-range {
+    flex: 1;
+    accent-color: var(--crimson);
+    cursor: pointer;
+  }
+
+  .actor-filters {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  /* Toast & OpenAPI Drawer */
+  .toast {
+    position: fixed;
+    bottom: 62px;
+    right: 18px;
+    padding: 9px 14px;
+    border-radius: 10px;
+    background: var(--panel-elev);
+    color: var(--ink);
+    box-shadow: var(--hud-shadow);
+    font-size: 12.5px;
+    z-index: 80;
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .toast.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 7, 11, 0.56);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 70;
+    padding: 20px;
+  }
+  .drawer-backdrop.open {
+    display: flex;
+  }
+  .drawer-sheet {
+    width: min(760px, 100%);
+    max-height: 84vh;
+    background: var(--panel-bg);
+    border-radius: 14px;
+    box-shadow: var(--hud-shadow);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+  }
+
+  @media (max-width: 1120px) {
+    #lens-1.active { grid-template-columns: 240px 1fr 300px; }
+    #lens-2.active { grid-template-columns: 1fr 1fr; }
+    #lens-3.active { grid-template-columns: 220px 1fr; }
+    .search-input { width: 150px; }
+  }
+
+  @media (max-width: 820px) {
+    .app-shell { grid-template-rows: auto 1fr auto; }
+    .top-bar { flex-wrap: wrap; padding: 8px 12px; }
+    #lens-1.active, #lens-2.active, #lens-3.active, #lens-4.active {
+      grid-template-columns: 1fr;
+      overflow-y: auto;
+    }
+    .canvas-viewport { min-height: 420px; }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <!-- Top HUD Chrome -->
+  <header class="top-bar">
+    <div class="brand-cluster">
+      <span class="crimson-aperture" aria-hidden="true"></span>
+      <h1 class="brand-title" id="studio-project-title">Florque Memory Studio</h1>
+      <span class="conn-badge num" id="conn-badge" title="Works live against mem ui HTTP/SSE or standalone offline">
+        <span class="conn-dot offline" id="conn-dot"></span>
+        <span id="conn-text">Standalone Studio</span>
+      </span>
+    </div>
+
+    <nav class="lens-nav" role="tablist" aria-label="Studio Lenses">
+      <button type="button" class="lens-tab" role="tab" id="tab-lens-1" aria-selected="true" data-lens="1">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="10" r="2.2"/><circle cx="15" cy="5" r="2.2"/><circle cx="15" cy="15" r="2.2"/><path d="M7 9l6-3M7 11l6 3"/></svg>
+        <span>Constellation &amp; DAG</span>
+      </button>
+      <button type="button" class="lens-tab" role="tab" id="tab-lens-2" aria-selected="false" data-lens="2">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5l6 2.7v4.6c0 4.1-2.6 6.8-6 7.7-3.4-.9-6-3.6-6-7.7V5.2l6-2.7z"/><path d="M7.5 10.2l1.8 1.8 3.4-3.6"/></svg>
+        <span>Quarantine &amp; Proof</span>
+        <span class="count-pill" id="quarantine-pill">0</span>
+      </button>
+      <button type="button" class="lens-tab" role="tab" id="tab-lens-3" aria-selected="false" data-lens="3">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1.4"/><rect x="11" y="3" width="6" height="6" rx="1.4"/><rect x="7" y="11" width="6" height="6" rx="1.4"/><path d="M6 9v3h1M14 9v3h-1"/></svg>
+        <span>Schema Designer</span>
+      </button>
+      <button type="button" class="lens-tab" role="tab" id="tab-lens-4" aria-selected="false" data-lens="4">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="M8.5 7.5l4.5 2.5-4.5 2.5V7.5z"/></svg>
+        <span>Timeline &amp; Bloodshot</span>
+      </button>
+    </nav>
+
+    <div class="top-actions">
+      <div class="search-wrap">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
+        <input type="search" id="global-search" class="search-input" placeholder="Search nodes, rules, IDs ( / )" aria-label="Search memory graph">
+      </div>
+      <button type="button" class="btn" id="btn-openapi-drawer" title="Connect ChatGPT Custom GPT Actions via built-in /openapi.json">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3a7 7 0 1 0 7 7"/><path d="M13 3h4v4M17 3l-6.5 6.5"/></svg>
+        <span>Custom GPT API</span>
+      </button>
+      <button type="button" class="btn" id="btn-theme-toggle" aria-label="Toggle dark obsidian or light editorial theme">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg>
+        <span id="theme-label">Light Mode</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 4-Lens Stage -->
+  <main class="lens-stage">
+    <!-- LENS 1: Constellation & Bridged Architecture DAG -->
+    <section class="lens-panel active" id="lens-1" role="tabpanel" aria-labelledby="tab-lens-1">
+      <aside class="side-rail" aria-label="Work and Domain Hierarchy">
+        <div>
+          <div class="rail-heading">
+            <span>Hemisphere &amp; Type Filter</span>
+            <span class="num mono" id="rail-visible-count">0/0</span>
+          </div>
+          <div class="filter-pills" id="class-filter-bar" style="margin-top:8px;"></div>
+        </div>
+
+        <div>
+          <h2 class="rail-heading">
+            <span>Work Graph</span>
+            <span class="num mono" id="work-tree-count">0</span>
+          </h2>
+          <div class="tree-group" id="work-tree-list" style="margin-top:6px;"></div>
+        </div>
+
+        <div>
+          <h2 class="rail-heading">
+            <span>Domain Graph</span>
+            <span class="num mono" id="domain-tree-count">0</span>
+          </h2>
+          <div class="tree-group" id="domain-tree-list" style="margin-top:6px;"></div>
+        </div>
+      </aside>
+
+      <div class="canvas-viewport" id="canvas-container">
+        <canvas id="constellation-canvas"></canvas>
+
+        <div class="floating-toolbar">
+          <div class="hud-capsule">
+            <button type="button" class="btn btn-sm btn-active" id="btn-layout-dag">Layered Sugiyama DAG</button>
+            <button type="button" class="btn btn-sm" id="btn-layout-force">Force Constellation</button>
+          </div>
+
+          <div class="hud-capsule">
+            <button type="button" class="btn btn-sm btn-shockwave" id="btn-blast-toggle" aria-pressed="true">
+              <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="2.5"/><circle cx="10" cy="10" r="6"/><path d="M10 1.5v2M10 16.5v2M1.5 10h2M16.5 10h2"/></svg>
+              <span>Blast-Radius Shockwave</span>
+            </button>
+            <select id="blast-hops" class="select" style="width:auto;height:27px;padding:0 8px;font-size:11.8px;" aria-label="Blast-radius hop depth">
+              <option value="1">1-Hop</option>
+              <option value="2">2-Hop</option>
+              <option value="99" selected>Transitive</option>
+            </select>
+            <button type="button" class="btn btn-sm" id="btn-pin-mode" aria-pressed="false" title="Drop spatial review annotations onto the stage">Pin Note</button>
+            <button type="button" class="btn btn-sm" id="btn-zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" class="btn btn-sm" id="btn-zoom-out" aria-label="Zoom out">-</button>
+            <button type="button" class="btn btn-sm" id="btn-zoom-fit">Fit</button>
+          </div>
+        </div>
+
+        <div class="blast-banner" id="blast-banner">
+          <div class="blast-metrics" id="blast-metrics"></div>
+          <span class="mono" style="color:var(--ink-muted);">Dashed gold arcs = Work &harr; Domain bridges</span>
+        </div>
+      </div>
+
+      <aside class="right-rail" id="lens1-inspector" aria-label="Node Context and Rule Inspector"></aside>
+    </section>
+
+    <!-- LENS 2: Epistemic Quarantine & Proof-of-Work Desk -->
+    <section class="lens-panel" id="lens-2" role="tabpanel" aria-labelledby="tab-lens-2">
+      <div class="desk-column">
+        <div class="desk-header">
+          <div>
+            <h2>Epistemic Quarantine Inbox</h2>
+            <p class="desk-lead">Agent-suggested entities land in <code>proposed</code> with progressive validation warnings. Nothing enters active agent context as settled truth until approved.</p>
+          </div>
+          <button type="button" class="btn btn-sm btn-amber" id="btn-approve-all">Approve All Ready</button>
+        </div>
+
+        <div class="card">
+          <h3 class="rail-heading">Submit Progressive Draft Proposal</h3>
+          <div class="field-row">
+            <label for="draft-class">Type</label>
+            <select id="draft-class" class="select">
+              <option value="WorkItem">WorkItem (task)</option>
+              <option value="dom_Finding">Finding (architecture risk)</option>
+              <option value="dom_Decision">Decision (ADR)</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label for="draft-title">Title</label>
+            <input id="draft-title" class="input" placeholder="e.g. Add circuit breaker to Stripe webhook worker">
+          </div>
+          <div class="field-row">
+            <label for="draft-target">Bridge Target</label>
+            <select id="draft-target" class="select"></select>
+          </div>
+          <div style="display:flex;justify-content:flex-end;">
+            <button type="button" class="btn btn-sm btn-amber" id="btn-create-draft">Save as Proposed Draft</button>
+          </div>
+        </div>
+
+        <div id="quarantine-list" style="display:flex;flex-direction:column;gap:10px;"></div>
+      </div>
+
+      <div class="desk-column">
+        <div class="desk-header">
+          <div>
+            <h2>Proof-of-Work Completion Desk</h2>
+            <p class="desk-lead">Active <code>WorkItem</code> tasks cannot transition to <code>done</code> without a linked <code>Deliverable</code> carrying a verifiable commit SHA, PR link, or artifact URI.</p>
+          </div>
+        </div>
+        <div id="proof-desk-list" style="display:flex;flex-direction:column;gap:10px;"></div>
+      </div>
+
+      <aside class="right-rail" id="lens2-inspector" aria-label="Selected Governance Context"></aside>
+    </section>
+
+    <!-- LENS 3: Visual Zero-YAML Schema Designer -->
+    <section class="lens-panel" id="lens-3" role="tabpanel" aria-labelledby="tab-lens-3">
+      <aside class="side-rail" aria-label="Starter Schema Templates">
+        <h2 class="rail-heading">5 Starter Templates</h2>
+        <p class="card-subtitle">Pick a domain template, customize Types, Fields, Links, and Rules visually, or load it directly into the Constellation.</p>
+        <div id="template-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </aside>
+
+      <div class="designer-center">
+        <div class="desk-header">
+          <div>
+            <h2 id="schema-space-heading">Visual Schema Designer</h2>
+            <p class="desk-lead" id="schema-space-desc"></p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-sm btn-emerald" id="btn-apply-schema-live">Load Domain Into Studio</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="rail-heading">
+            <span>Types in This Memory Space</span>
+            <button type="button" class="btn btn-sm" id="btn-add-type">+ Add Type</button>
+          </div>
+          <div class="type-tabs" id="designer-type-tabs"></div>
+        </div>
+
+        <div id="designer-type-editor" style="display:flex;flex-direction:column;gap:12px;"></div>
+      </div>
+
+      <aside class="code-pane" aria-label="Generated Schema Output">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div style="display:flex;gap:5px;">
+            <button type="button" class="btn btn-sm btn-active" id="btn-out-yaml">Friendly YAML</button>
+            <button type="button" class="btn btn-sm" id="btn-out-mcp">MCP JSON</button>
+            <button type="button" class="btn btn-sm" id="btn-out-openapi">Custom GPT cURL</button>
+          </div>
+          <div style="display:flex;gap:5px;">
+            <button type="button" class="btn btn-sm" id="btn-copy-schema">Copy</button>
+            <button type="button" class="btn btn-sm" id="btn-download-schema">Download</button>
+          </div>
+        </div>
+        <div id="grounding-prover-badge" class="rule-alert ok"></div>
+        <pre class="code-box" id="schema-output-code"></pre>
+      </aside>
+    </section>
+
+    <!-- LENS 4: Agent Activity Scrubber & Bloodshot Film Scene Exporter -->
+    <section class="lens-panel" id="lens-4" role="tabpanel" aria-labelledby="tab-lens-4">
+      <aside class="side-rail" aria-label="Chronological Agent Activity">
+        <div class="rail-heading">
+          <h2>Agent Mutation Timeline</h2>
+          <span class="num mono" id="timeline-count-label">0 events</span>
+        </div>
+        <p class="card-subtitle">Scrub across every graph mutation by timestamp and actor. Click any event to jump the graph state to that beat.</p>
+        <div class="timeline-list" id="timeline-event-list"></div>
+      </aside>
+
+      <div class="designer-center">
+        <div class="desk-header">
+          <div>
+            <h2>Export Deterministic Bloodshot Film Scene (<code>.blood</code>)</h2>
+            <p class="desk-lead">Compiles the active filtered graph constellation, chronological beats, bridge pulses, and proof-of-work locks into a standalone <code>anomalyco/bloodshot</code> program (<code>Scene&lt;MemoryReplayRig&gt;</code> pure function <code>t_ns: u64 -&gt; Frame</code>).</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-sm" id="btn-copy-bloodshot">Copy .blood</button>
+            <button type="button" class="btn btn-sm btn-amber" id="btn-download-bloodshot">Export .blood Scene</button>
+          </div>
+        </div>
+
+        <div class="card" style="flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <label for="film-bpm" class="card-subtitle">BeatGrid Tempo</label>
+            <select id="film-bpm" class="select" style="width:auto;">
+              <option value="96.0">96 BPM (Calm Architectural Walk)</option>
+              <option value="120.0" selected>120 BPM (Standard Sprint Review)</option>
+              <option value="144.0">144 BPM (Rapid Swarm Replay)</option>
+            </select>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <label for="film-spec" class="card-subtitle">CanvasSpec</label>
+            <select id="film-spec" class="select" style="width:auto;">
+              <option value="hd1080p60" selected>1080p60 (8x Shutter Motion Blur)</option>
+              <option value="uhd4k60">4K60 Master Plate</option>
+            </select>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;cursor:pointer;">
+            <input type="checkbox" id="film-audio" checked>
+            <span>Synthesize 48kHz BS.1770-4 Proof-Lock Harmonics</span>
+          </label>
+        </div>
+
+        <pre class="code-box" id="bloodshot-scene-code" style="min-height:420px;"></pre>
+      </div>
+    </section>
+  </main>
+
+  <!-- Persistent Bottom Transport Capsule -->
+  <footer class="bottom-scrubber" aria-label="Agent Activity Timeline Transport">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <button type="button" class="btn btn-sm" id="btn-play-timeline" aria-label="Play chronological graph replay">
+        <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path id="play-icon-path" d="M6 4.5l10 5.5-10 5.5V4.5z"/></svg>
+        <span id="play-label">Replay</span>
+      </button>
+      <span class="mono num" id="scrub-timecode" style="color:var(--ink-secondary);">Step 22 / 22</span>
+    </div>
+
+    <div class="scrubber-track-wrap">
+      <span class="mono" style="color:var(--ink-muted);font-size:11px;">t0</span>
+      <input type="range" id="timeline-slider" class="scrub-range" min="1" max="22" value="22" aria-label="Scrub graph state by timestamp">
+      <span class="mono num" id="scrub-timestamp" style="color:var(--ink-secondary);font-size:11.5px;">2026-12-29T23:20Z</span>
+    </div>
+
+    <div class="actor-filters" id="actor-filter-bar" aria-label="Filter by agent actor"></div>
+  </footer>
+</div>
+
+<!-- ChatGPT Custom GPT / OpenAPI Modal Sheet -->
+<div class="drawer-backdrop" id="openapi-backdrop" role="dialog" aria-modal="true" aria-labelledby="openapi-sheet-title">
+  <div class="drawer-sheet">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+      <h2 id="openapi-sheet-title" style="font-size:16px;font-weight:650;">Single-Binary ChatGPT Custom GPT &amp; MCP Endpoints</h2>
+      <button type="button" class="btn btn-sm" id="btn-close-openapi">Close</button>
+    </div>
+    <p class="desk-lead">The standalone <code>&lt;1.5 MB</code> native <code>mem</code> binary serves this 4-Lens Studio, <code>mem mcp</code> (Stdio), and dynamic OpenAPI 3.1 Actions (<code>GET /openapi.json</code> + <code>POST /v1/tools/&lt;tool&gt;</code>) with zero external files.</p>
+    <div class="kv-grid">
+      <div class="kv-row"><span class="kv-key">OpenAPI 3.1 Schema URL</span><span class="kv-val mono" id="openapi-url-display">http://127.0.0.1:8420/openapi.json</span></div>
+      <div class="kv-row"><span class="kv-key">Live SSE Stream</span><span class="kv-val mono">GET /api/events (text/event-stream)</span></div>
+      <div class="kv-row"><span class="kv-key">Claude Desktop 1-Click</span><span class="kv-val mono">Florque-Memory.mcpb (manifest v0.3 + bin/mem)</span></div>
+      <div class="kv-row"><span class="kv-key">Cloud Deploy Image</span><span class="kv-val mono">FROM scratch + COPY dist/mem /mem (~1 MB)</span></div>
+    </div>
+    <pre class="code-box" id="openapi-preview-box" style="max-height:280px;"></pre>
+  </div>
+</div>
+
+<div class="toast" id="studio-toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------
+   * 1. PRELOADED BRIDGED WORKGRAPH + ARCHITECTURE DATASET
+   *    Works 100% offline or hydrates live from /api/ontology + /api/graph
+   * ------------------------------------------------------------------ */
+  const DEFAULT_BUNDLE = {
+    ontology: 'florque',
+    title: 'Florque Memory (Workgraph + Architecture)',
+    description: 'Two typed trees (Work & System Architecture) joined by deterministic Work <-> Domain bridges.',
+    identifier: 'id',
+    containment: 'part_of',
+    root: 'Project',
+    bridges: [
+      { name: 'scope', from: 'WorkItem', to: ['dom_System'], description: 'Initiative covers that system.' },
+      { name: 'targets', from: 'WorkItem', to: ['dom_Component'], description: 'Work modifies that component.' },
+      { name: 'addresses', from: 'WorkItem', to: ['dom_Finding'], description: 'Work resolves that finding.' },
+      { name: 'changes', from: 'WorkItem', to: ['dom_DataEntity'], description: 'Work alters that dataset.' },
+      { name: 'implements', from: 'WorkItem', to: ['dom_Decision'], description: 'Work carries out that ADR.' },
+      { name: 'measures', from: 'Signal', to: ['dom_Component', 'dom_System'], description: 'Observation measures that component.' },
+      { name: 'realizes', from: 'Deliverable', to: ['dom_Component', 'dom_DataEntity'], description: 'Deliverable ships into that component.' }
+    ],
+    classes: [
+      { name: 'Project', branch: 'root', rules: [] },
+      { name: 'Goal', branch: 'goals', rules: ['Key result requires measurable target (level=key_result => target)'] },
+      { name: 'WorkItem', branch: 'execution', rules: [
+        'An initiative must serve at least one Goal (kind=initiative => serves)',
+        'A done WorkItem must link at least one proof-of-work Deliverable (status=done => produces)'
+      ]},
+      { name: 'Deliverable', branch: 'execution', rules: ['Deliverable carries verifiable commit SHA, PR URL, or artifact URI'] },
+      { name: 'Document', branch: 'knowledge', rules: [] },
+      { name: 'Signal', branch: 'evidence', rules: [] },
+      { name: 'dom_System', branch: 'domain', rules: [] },
+      { name: 'dom_Component', branch: 'domain', rules: [] },
+      { name: 'dom_Interaction', branch: 'domain', rules: ['Directed coupling edge (source -> target) with failure_behavior'] },
+      { name: 'dom_DataEntity', branch: 'domain', rules: [] },
+      { name: 'dom_Decision', branch: 'domain', rules: [] },
+      { name: 'dom_Finding', branch: 'domain', rules: ['Finding must specify severity and affected components'] }
+    ],
+    nodes: [
+      { id: 'proj-florque', class: 'Project', label: 'Project', title: 'Florque Memory v0.2 (All-In Blood)', status: 'active', updated_by: 'human', updated_at: '2026-12-29T20:00:00Z', data: { summary: 'Compile ontology-governed graph memory, MCP server, and 4-Lens Bloodshot Studio into one <1.5 MB static binary.' } },
+      { id: 'goal-zero-runtime', class: 'Goal', label: 'Goal:objective', title: 'Zero-Python Single-Binary Distribution', status: 'active', updated_by: 'human', updated_at: '2026-12-29T20:06:00Z', data: { level: 'objective', summary: 'Eliminate Python 3.15 CMake crashes, OpenSSL dylib leaks, and Docker Explorer setup forever.' } },
+      { id: 'kr-sub-5ms', class: 'Goal', label: 'Goal:key_result', title: 'Cold CLI & MCP Validation Under 5 ms', status: 'active', updated_by: 'human', updated_at: '2026-12-29T20:10:00Z', data: { level: 'key_result', target: '<= 5 ms cold validate & < 1.5 MB binary size', summary: 'Verified 3.21 ms cold validate and 636 KB LTO binary on macOS arm64.' } },
+      { id: 'wi-init-blood', class: 'WorkItem', label: 'WorkItem:initiative', title: 'Native Blood Engine + Git JSONL Core', status: 'active', updated_by: 'claude-code', updated_at: '2026-12-29T20:18:00Z', data: { kind: 'initiative', summary: 'Port LinkML parser, grounding prover, 3-way JSONL merge driver, FTS5 RRF search, and live Studio.' } },
+      { id: 'wi-epic-storage', class: 'WorkItem', label: 'WorkItem:epic', title: 'Canonical Sorted graph.jsonl & 3-Way Merge', status: 'done', updated_by: 'claude-code', updated_at: '2026-12-29T20:45:00Z', data: { kind: 'epic', summary: 'Replace binary .lbdb lock bottleneck with deterministic Git-tracked JSONL + disposable FTS5 cache.' } },
+      { id: 'wi-task-merge', class: 'WorkItem', label: 'WorkItem:task', title: '3-Way Semantic Git Merge Driver (OR-Set Edges)', status: 'active', updated_by: 'opencode', updated_at: '2026-12-29T21:15:00Z', data: { kind: 'task', acceptance_criteria: 'Slot LWW + multivalued union + cycle guard + proposed downgrade on rule clash', summary: 'Handles concurrent branch edits to graph.jsonl without merge conflicts.' } },
+      { id: 'wi-task-studio', class: 'WorkItem', label: 'WorkItem:task', title: '4-Lens Obsidian Web & pkg/ui GPU Studio', status: 'active', updated_by: 'antigravity', updated_at: '2026-12-29T21:40:00Z', data: { kind: 'task', acceptance_criteria: '0 syntax errors, 0 impeccable findings, blood check passing', summary: 'Replaces Docker scripts/explore.sh with embedded HTTP/SSE + offline Studio.' } },
+      { id: 'wi-prop-webhook', class: 'WorkItem', label: 'WorkItem:task', title: 'Add Idempotency Replay Guard on OpenAPI Actions', status: 'proposed', updated_by: 'claude-code', updated_at: '2026-12-29T22:12:00Z', data: { kind: 'task', summary: 'Deduplicate retried POST /v1/tools/remember_batch requests from mobile ChatGPT Actions using X-Request-Id.', warnings: ['Awaiting human approval before entering active sprint scope'] } },
+      { id: 'wi-prop-fts-syn', class: 'WorkItem', label: 'WorkItem:task', title: 'Index Custom Enum Aliases in Hybrid BM25 Corpus', status: 'proposed', updated_by: 'opencode', updated_at: '2026-12-29T22:28:00Z', data: { kind: 'task', summary: 'Expand humanized enum tokens inside 4-field search document so natural-language queries match status & severity.', warnings: ['Draft created with --draft; confirm target component link'] } },
+      { id: 'deliv-blood-core', class: 'Deliverable', label: 'Deliverable:commit', title: 'Commit 66913f3: Pure-Blood Ontology & Store', status: 'done', updated_by: 'claude-code', updated_at: '2026-12-29T20:42:00Z', data: { kind: 'commit', uri: 'commit://66913f3708c3df6dcb335ee4', summary: '5,704 LOC passing blood check --all-errors, 0 lint, 5/5 native property tests.' } },
+      { id: 'doc-merge-spec', class: 'Document', label: 'Document:spec', title: 'Canonical graph.jsonl v2 Format Specification', status: 'active', updated_by: 'human', updated_at: '2026-12-29T20:30:00Z', data: { kind: 'spec', uri: 'docs/DEVELOPER_GUIDE.md', summary: 'Defines meta header line 1, lexicographical node/edge sorting, and _unmigrated field quarantine.' } },
+      { id: 'sig-bench-cold', class: 'Signal', label: 'Signal:metric', title: 'Benchmark: 3.21 ms Cold Validate (46x Faster)', status: 'active', updated_by: 'antigravity', updated_at: '2026-12-29T21:05:00Z', data: { kind: 'metric', value: '3.21 ms (Blood) vs 147.70 ms (Python .venv)', source: 'Apple M-Series arm64 10-run warmup benchmark', summary: 'Proves single-binary CLI and MCP calls add negligible latency.' } },
+      { id: 'sys-florque', class: 'dom_System', label: 'System', title: 'Florque Single-Binary Memory Platform', status: 'active', updated_by: 'human', updated_at: '2026-12-29T20:04:00Z', data: { summary: 'Zero-sidecar native Blood runtime bundling ontologies, JSONL store, hybrid search, MCP, and Studio.' } },
+      { id: 'comp-parser', class: 'dom_Component', label: 'Component:library', title: 'Ontology Normalizer & Grounding Prover', status: 'active', updated_by: 'claude-code', updated_at: '2026-12-29T20:22:00Z', data: { kind: 'library', technology: 'Blood v0.0.26 + pkg/yaml (caps: [])', criticality: 'critical', summary: 'Normalizes friendly types/fields/links/rules YAML and proves zero circular required-edge deadlocks.' } },
+      { id: 'comp-jsonl', class: 'dom_Component', label: 'Component:datastore', title: 'Canonical JSONL Store & 3-Way Merger', status: 'active', updated_by: 'opencode', updated_at: '2026-12-29T20:50:00Z', data: { kind: 'datastore', technology: 'Sorted UTF-8 JSONL + flock atomic rename', criticality: 'critical', summary: 'Primary Git-tracked persistence layer with non-destructive _unmigrated schema evolution.' } },
+      { id: 'comp-search', class: 'dom_Component', label: 'Component:service', title: 'Hybrid BM25 + Subword RRF Search Index', status: 'active', updated_by: 'opencode', updated_at: '2026-12-29T21:24:00Z', data: { kind: 'service', technology: 'pkg/bsqlite FTS5 + Trigram Cosine + RRF (k=60)', criticality: 'high', summary: 'Combines lexical stemming, subword vectors, and degree-damped 1-hop graph boost.' } },
+      { id: 'comp-http-mcp', class: 'dom_Component', label: 'Component:gateway', title: 'Unified Stdio MCP + SSE UI + OpenAPI Server', status: 'active', updated_by: 'antigravity', updated_at: '2026-12-29T21:52:00Z', data: { kind: 'gateway', technology: 'Blood pkg/mcp + HTTP/SSE + OpenAPI 3.1', criticality: 'high', summary: 'Serves Claude/Antigravity MCP, live 4-Lens Web Studio, and ChatGPT Custom GPT /openapi.json.' } },
+      { id: 'data-graph-jsonl', class: 'dom_DataEntity', label: 'DataEntity', title: 'graph.jsonl Canonical State Log', status: 'active', updated_by: 'human', updated_at: '2026-12-29T20:36:00Z', data: { sensitivity: 'internal', consistency: 'Deterministic sorted lines + atomic temp-file swap', summary: 'Single Git-diffable source of truth committed alongside application code.' } },
+      { id: 'int-http-store', class: 'dom_Interaction', label: 'Interaction', title: 'Lock-Free Snapshot Read & Validated Upsert', status: 'active', updated_by: 'antigravity', updated_at: '2026-12-29T21:58:00Z', data: { protocol: 'In-process capability call (std.sys.Fs)', failure_behavior: 'Atomic rollback; SSE clients keep last valid revision', criticality: 'critical', summary: 'Couples HTTP/MCP gateway to JSONL store without blocking concurrent readers.' } },
+      { id: 'dec-single-bin', class: 'dom_Decision', label: 'Decision:accepted', title: 'ADR-01: Embed All Ontologies & UI Inside Single Binary', status: 'accepted', updated_by: 'human', updated_at: '2026-12-29T21:10:00Z', data: { rationale: 'Pinning Blood v0.0.26 at build time shields end users from compiler churn and ships one <1.5 MB executable.', summary: 'Compile bundled schemas and studio.html directly into dist/mem.' } },
+      { id: 'find-lbdb-crash', class: 'dom_Finding', label: 'Finding:critical', title: 'Legacy Python cp315 CMake & OpenSSL Dylib Failure', status: 'resolved', updated_by: 'claude-code', updated_at: '2026-12-29T20:55:00Z', data: { category: 'single_point_of_failure', severity: 'critical', summary: 'Eliminated by replacing Python + Ladybug C++ wheels with native Mach-O/ELF Blood binary.' } },
+      { id: 'find-openapi-idem', class: 'dom_Finding', label: 'Finding:medium', title: 'Mobile ChatGPT Retries May Replay Batch Writes', status: 'proposed', updated_by: 'claude-code', updated_at: '2026-12-29T22:10:00Z', data: { category: 'resilience', severity: 'medium', summary: 'Proposed idempotency token cache on POST /v1/tools/remember_batch for flaky cellular links.' } }
+    ],
+    edges: [
+      { from: 'goal-zero-runtime', to: 'proj-florque', slot: 'part_of' },
+      { from: 'kr-sub-5ms', to: 'goal-zero-runtime', slot: 'part_of' },
+      { from: 'wi-init-blood', to: 'proj-florque', slot: 'part_of' },
+      { from: 'wi-init-blood', to: 'goal-zero-runtime', slot: 'serves' },
+      { from: 'wi-init-blood', to: 'kr-sub-5ms', slot: 'serves' },
+      { from: 'wi-epic-storage', to: 'wi-init-blood', slot: 'part_of' },
+      { from: 'wi-task-merge', to: 'wi-epic-storage', slot: 'part_of' },
+      { from: 'wi-task-studio', to: 'wi-init-blood', slot: 'part_of' },
+      { from: 'wi-prop-webhook', to: 'wi-init-blood', slot: 'part_of' },
+      { from: 'wi-prop-fts-syn', to: 'wi-init-blood', slot: 'part_of' },
+      { from: 'deliv-blood-core', to: 'proj-florque', slot: 'part_of' },
+      { from: 'wi-epic-storage', to: 'deliv-blood-core', slot: 'produces' },
+      { from: 'doc-merge-spec', to: 'proj-florque', slot: 'part_of' },
+      { from: 'doc-merge-spec', to: 'wi-epic-storage', slot: 'about' },
+      { from: 'sig-bench-cold', to: 'proj-florque', slot: 'part_of' },
+      { from: 'sig-bench-cold', to: 'kr-sub-5ms', slot: 'about' },
+      { from: 'comp-parser', to: 'sys-florque', slot: 'part_of' },
+      { from: 'comp-jsonl', to: 'sys-florque', slot: 'part_of' },
+      { from: 'comp-search', to: 'sys-florque', slot: 'part_of' },
+      { from: 'comp-http-mcp', to: 'sys-florque', slot: 'part_of' },
+      { from: 'comp-jsonl', to: 'data-graph-jsonl', slot: 'owns_data' },
+      { from: 'int-http-store', to: 'comp-http-mcp', slot: 'source' },
+      { from: 'int-http-store', to: 'comp-jsonl', slot: 'target' },
+      { from: 'dec-single-bin', to: 'comp-parser', slot: 'affects' },
+      { from: 'dec-single-bin', to: 'comp-http-mcp', slot: 'affects' },
+      { from: 'find-lbdb-crash', to: 'comp-jsonl', slot: 'affects' },
+      { from: 'find-openapi-idem', to: 'comp-http-mcp', slot: 'affects' },
+      /* Cross-tree Work <-> Domain Bridges */
+      { from: 'wi-init-blood', to: 'sys-florque', slot: 'scope' },
+      { from: 'wi-epic-storage', to: 'comp-jsonl', slot: 'targets' },
+      { from: 'wi-epic-storage', to: 'find-lbdb-crash', slot: 'addresses' },
+      { from: 'wi-task-merge', to: 'comp-jsonl', slot: 'targets' },
+      { from: 'wi-task-merge', to: 'data-graph-jsonl', slot: 'changes' },
+      { from: 'wi-task-studio', to: 'comp-http-mcp', slot: 'targets' },
+      { from: 'wi-task-studio', to: 'dec-single-bin', slot: 'implements' },
+      { from: 'wi-prop-webhook', to: 'comp-http-mcp', slot: 'targets' },
+      { from: 'wi-prop-webhook', to: 'find-openapi-idem', slot: 'addresses' },
+      { from: 'wi-prop-fts-syn', to: 'comp-search', slot: 'targets' },
+      { from: 'sig-bench-cold', to: 'comp-parser', slot: 'measures' },
+      { from: 'deliv-blood-core', to: 'comp-jsonl', slot: 'realizes' }
+    ]
+  };
+
+  /* ------------------------------------------------------------------
+   * 2. FIVE ZERO-YAML STARTER TEMPLATES (LENS 3)
+   * ------------------------------------------------------------------ */
+  const STARTER_TEMPLATES = [
+    {
+      key: 'software_architecture',
+      title: 'Software Architecture',
+      tagline: 'Services, data stores, runtime coupling, ADRs, and reliability blast radius.',
+      description: 'Connect engineering tasks and PR deliverables directly to services, data entities, ADRs, and health findings.',
+      bridges: [
+        { name: 'targets', from: 'WorkItem', to: 'Component' },
+        { name: 'addresses', from: 'WorkItem', to: 'Finding' },
+        { name: 'realizes', from: 'Deliverable', to: 'Component' }
+      ],
+      types: [
+        {
+          name: 'System',
+          description: 'Top-level product or bounded context.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'summary', type: 'string', required: true, list: false },
+            { name: 'slo_target', type: 'string', required: false, list: false }
+          ],
+          links: [],
+          rules: []
+        },
+        {
+          name: 'Component',
+          description: 'Deployable service, queue, gateway, or datastore.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'kind', type: 'choice', choices: 'service,frontend,datastore,queue,gateway', required: true, list: false },
+            { name: 'technology', type: 'string', required: false, list: false },
+            { name: 'criticality', type: 'choice', choices: 'low,medium,high,critical', required: true, list: false }
+          ],
+          links: [
+            { name: 'part_of', to: 'System', many: false, required: true },
+            { name: 'depends_on_component', to: 'Component', many: true, required: false }
+          ],
+          rules: []
+        },
+        {
+          name: 'Finding',
+          description: 'Bottleneck, single point of failure, or security gap.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'severity', type: 'choice', choices: 'low,medium,high,critical', required: true, list: false },
+            { name: 'status', type: 'choice', choices: 'proposed,open,resolved', required: true, list: false },
+            { name: 'postmortem_uri', type: 'string', required: false, list: false }
+          ],
+          links: [
+            { name: 'affects', to: 'Component', many: true, required: true }
+          ],
+          rules: [
+            { whenField: 'status', whenEquals: 'resolved', requireSlot: 'postmortem_uri', description: 'Resolved findings must record postmortem or PR proof.' }
+          ]
+        }
+      ]
+    },
+    {
+      key: 'story_worldbuilding',
+      title: 'Story & Worldbuilding',
+      tagline: 'Canon characters, factions, locations, timeline causality, and continuity rules.',
+      description: 'Keep brainstormed plot twists quarantined as proposed until confirmed in a drafted chapter.',
+      bridges: [
+        { name: 'features_character', from: 'WorkItem', to: 'Character' },
+        { name: 'set_in', from: 'WorkItem', to: 'Location' },
+        { name: 'canonizes', from: 'Deliverable', to: 'PlotEvent' }
+      ],
+      types: [
+        {
+          name: 'StoryWorld',
+          description: 'Series bible or root universe.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'era', type: 'string', required: false, list: false }
+          ],
+          links: [],
+          rules: []
+        },
+        {
+          name: 'Faction',
+          description: 'House, guild, crew, or political order.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'agenda', type: 'string', required: true, list: false }
+          ],
+          links: [
+            { name: 'part_of', to: 'StoryWorld', many: false, required: true }
+          ],
+          rules: []
+        },
+        {
+          name: 'Location',
+          description: 'Star system, city, ship, or chamber.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'sensory_detail', type: 'string', required: false, list: false }
+          ],
+          links: [
+            { name: 'part_of', to: 'StoryWorld', many: false, required: true }
+          ],
+          rules: []
+        },
+        {
+          name: 'Character',
+          description: 'Named character with motivation, secrets, and canon status.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'motivation', type: 'string', required: true, list: false },
+            { name: 'secrets', type: 'string', required: false, list: true },
+            { name: 'status', type: 'choice', choices: 'proposed,canon,retconned', required: true, list: false },
+            { name: 'debut_chapter_uri', type: 'string', required: false, list: false }
+          ],
+          links: [
+            { name: 'part_of', to: 'StoryWorld', many: false, required: true },
+            { name: 'allegiance', to: 'Faction', many: true, required: false },
+            { name: 'last_seen_at', to: 'Location', many: false, required: false }
+          ],
+          rules: [
+            { whenField: 'status', whenEquals: 'canon', requireSlot: 'debut_chapter_uri', description: 'Canon characters must link their debut chapter manuscript.' }
+          ]
+        },
+        {
+          name: 'PlotEvent',
+          description: 'In-universe event anchoring timeline continuity.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'timeline_date', type: 'string', required: true, list: false },
+            { name: 'consequence', type: 'string', required: true, list: false }
+          ],
+          links: [
+            { name: 'takes_place_at', to: 'Location', many: false, required: true },
+            { name: 'involves', to: 'Character', many: true, required: true }
+          ],
+          rules: []
+        }
+      ]
+    },
+    {
+      key: 'marketing_claims',
+      title: 'Marketing Claims & Proof',
+      tagline: 'Audiences, substantiated product claims, benchmark proof, and live copy.',
+      description: 'Guarantee no landing page or ad asserts an unverified benchmark, pricing, or legal claim.',
+      bridges: [
+        { name: 'revises_asset', from: 'WorkItem', to: 'PublishedAsset' },
+        { name: 'substantiates', from: 'Deliverable', to: 'Claim' }
+      ],
+      types: [
+        {
+          name: 'Audience',
+          description: 'Customer segment and core buying objections.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'pain_points', type: 'string', required: false, list: true }
+          ],
+          links: [],
+          rules: []
+        },
+        {
+          name: 'EvidenceSource',
+          description: 'Reproducible lab benchmark, signed customer release, or legal review.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'uri', type: 'string', required: true, list: false },
+            { name: 'verified_on', type: 'date', required: true, list: false }
+          ],
+          links: [],
+          rules: []
+        },
+        {
+          name: 'Claim',
+          description: 'Factual statement about the product requiring proof.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'exact_copy', type: 'string', required: true, list: false },
+            { name: 'state', type: 'choice', choices: 'proposed,verified,withdrawn', required: true, list: false }
+          ],
+          links: [
+            { name: 'backed_by', to: 'EvidenceSource', many: true, required: false }
+          ],
+          rules: [
+            { whenField: 'state', whenEquals: 'verified', requireSlot: 'backed_by', description: 'Verified claims must cite at least one EvidenceSource.' }
+          ]
+        },
+        {
+          name: 'PublishedAsset',
+          description: 'Landing page, deck, or email relying on claims.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'live_url', type: 'string', required: false, list: false }
+          ],
+          links: [
+            { name: 'for_audience', to: 'Audience', many: true, required: false },
+            { name: 'relies_on', to: 'Claim', many: true, required: true }
+          ],
+          rules: []
+        }
+      ]
+    },
+    {
+      key: 'genealogy_sources',
+      title: 'Genealogy & Sources',
+      tagline: 'GEDCOM-aligned people, unions, dated life events, places, and archive citations.',
+      description: 'Separate namesake hypotheses (proposed) from primary-source-proven family history (confirmed).',
+      bridges: [
+        { name: 'investigates_person', from: 'WorkItem', to: 'Person' },
+        { name: 'transcribes_source', from: 'Deliverable', to: 'ArchiveSource' }
+      ],
+      types: [
+        {
+          name: 'FamilyTree',
+          description: 'Root research lineage.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'region_scope', type: 'string', required: false, list: false }
+          ],
+          links: [],
+          rules: []
+        },
+        {
+          name: 'ArchiveSource',
+          description: 'Parish metric book, census revision list, civil register, or passenger roll.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'repository_call_no', type: 'string', required: true, list: false },
+            { name: 'scan_uri', type: 'string', required: false, list: false }
+          ],
+          links: [
+            { name: 'part_of', to: 'FamilyTree', many: false, required: true }
+          ],
+          rules: []
+        },
+        {
+          name: 'Person',
+          description: 'Historical individual with alternate spellings and proof status.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'surname_variants', type: 'string', required: false, list: true },
+            { name: 'status', type: 'choice', choices: 'proposed,confirmed,disputed', required: true, list: false }
+          ],
+          links: [
+            { name: 'part_of', to: 'FamilyTree', many: false, required: true },
+            { name: 'cites', to: 'ArchiveSource', many: true, required: false }
+          ],
+          rules: [
+            { whenField: 'status', whenEquals: 'confirmed', requireSlot: 'cites', description: 'Confirmed individuals must cite an ArchiveSource.' }
+          ]
+        },
+        {
+          name: 'LifeEvent',
+          description: 'Birth, marriage, census appearance, or migration.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'kind', type: 'choice', choices: 'birth,baptism,marriage,census,migration,death', required: true, list: false },
+            { name: 'date_phrase', type: 'string', required: true, list: false }
+          ],
+          links: [
+            { name: 'principals', to: 'Person', many: true, required: true },
+            { name: 'cites', to: 'ArchiveSource', many: true, required: false }
+          ],
+          rules: []
+        }
+      ]
+    },
+    {
+      key: 'compliance_audit',
+      title: 'Compliance & Audit',
+      tagline: 'SOC 2 / ISO 27001 frameworks, controls, scoped systems, and signed evidence.',
+      description: 'Enforce deterministic audit readiness: no control can be marked passing without collected evidence.',
+      bridges: [
+        { name: 'remediates_control', from: 'WorkItem', to: 'Control' },
+        { name: 'attaches_evidence', from: 'Deliverable', to: 'AuditEvidence' }
+      ],
+      types: [
+        {
+          name: 'Framework',
+          description: 'Regulatory or security standard.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'audit_window', type: 'string', required: true, list: false }
+          ],
+          links: [],
+          rules: []
+        },
+        {
+          name: 'AuditEvidence',
+          description: 'Immutable config snapshot, pen-test report, or policy attestation.',
+          fields: [
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'artifact_uri', type: 'string', required: true, list: false },
+            { name: 'collected_on', type: 'date', required: true, list: false }
+          ],
+          links: [
+            { name: 'part_of', to: 'Framework', many: false, required: true }
+          ],
+          rules: []
+        },
+        {
+          name: 'Control',
+          description: 'Auditable safeguard (e.g. CC6.1 Logical Access).',
+          fields: [
+            { name: 'code', type: 'string', required: true, list: false },
+            { name: 'title', type: 'string', required: true, list: false },
+            { name: 'owner_handle', type: 'string', required: true, list: false },
+            { name: 'state', type: 'choice', choices: 'proposed,implemented,passing,exception', required: true, list: false }
+          ],
+          links: [
+            { name: 'part_of', to: 'Framework', many: false, required: true },
+            { name: 'proven_by', to: 'AuditEvidence', many: true, required: false }
+          ],
+          rules: [
+            { whenField: 'state', whenEquals: 'passing', requireSlot: 'proven_by', description: 'Passing controls must link collected AuditEvidence.' }
+          ]
+        }
+      ]
+    }
+  ];
+
+  /* ------------------------------------------------------------------
+   * 3. APPLICATION STATE
+   * ------------------------------------------------------------------ */
+  const BRIDGE_SLOTS = new Set([
+    'scope', 'targets', 'addresses', 'changes', 'implements', 'measures', 'realizes',
+    'features_character', 'set_in', 'canonizes', 'revises_asset', 'substantiates',
+    'investigates_person', 'transcribes_source', 'remediates_control', 'attaches_evidence'
+  ]);
+
+  const EXPORT_INJECTED = null; /*__FLORQUE_DATA_INJECT__*/
+  const preloaded = EXPORT_INJECTED ||
+    ((typeof window !== 'undefined' && window.__FLORQUE_PRELOADED__)
+      ? window.__FLORQUE_PRELOADED__
+      : DEFAULT_BUNDLE);
+
+  const state = {
+    liveConnected: false,
+    bundle: JSON.parse(JSON.stringify(preloaded)),
+    nodes: [],
+    edges: [],
+    byId: {},
+    activeLens: '1',
+    layoutMode: 'dag', // 'dag' | 'force'
+    blastOn: true,
+    blastHops: 99,
+    pinMode: false,
+    pins: [],
+    activeClassFilter: null,
+    searchQuery: '',
+    actorFilter: 'all',
+    timelineStep: 9999,
+    sortedTimeline: [],
+    playingTimer: null,
+    selectedId: null,
+    shockwaveStartMs: 0,
+    camX: 0,
+    camY: 0,
+    zoom: 1.0,
+    /* Lens 2 transient proof rejections */
+    proofGateErrors: {},
+    openProofFormId: null,
+    /* Lens 3 schema designer */
+    activeTemplateKey: 'software_architecture',
+    schemaDraft: JSON.parse(JSON.stringify(STARTER_TEMPLATES[0])),
+    selectedTypeIdx: 1,
+    schemaOutputTab: 'yaml' // 'yaml' | 'mcp' | 'openapi'
+  };
+
+  function isDomainClass(cls) {
+    return cls.indexOf('dom_') === 0 ||
+      ['System', 'Component', 'Interaction', 'DataEntity', 'Decision', 'Finding',
+       'StoryWorld', 'Faction', 'Location', 'Character', 'PlotEvent',
+       'Audience', 'EvidenceSource', 'Claim', 'PublishedAsset',
+       'FamilyTree', 'ArchiveSource', 'Person', 'LifeEvent',
+       'Framework', 'AuditEvidence', 'Control'].indexOf(cls) !== -1;
+  }
+
+  function isBridgeEdge(e) {
+    if (BRIDGE_SLOTS.has(e.slot)) return true;
+    const a = state.byId[e.from];
+    const b = state.byId[e.to];
+    if (!a || !b) return false;
+    return isDomainClass(a.class) !== isDomainClass(b.class);
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById('studio-toast');
+    el.textContent = msg;
+    el.classList.add('visible');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(function () {
+      el.classList.remove('visible');
+    }, 2800);
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function nodeColor(n) {
+    const dark = document.documentElement.getAttribute('data-theme') !== 'light';
+    if (n.status === 'proposed') return dark ? '#fbbf24' : '#d97706';
+    if (n.class.indexOf('Finding') !== -1) return dark ? '#fb7185' : '#e11d48';
+    if (n.class.indexOf('Decision') !== -1 || n.class === 'Goal') return dark ? '#a78bfa' : '#7c3aed';
+    if (n.class === 'Deliverable' || isDomainClass(n.class)) return dark ? '#34d399' : '#059669';
+    return dark ? '#60a5fa' : '#2563eb';
+  }
+
+  /* ------------------------------------------------------------------
+   * 4. GRAPH HYDRATION, LAYERED SUGIYAMA & FORCE COORDINATES
+   * ------------------------------------------------------------------ */
+  function dagRank(n) {
+    const c = n.class;
+    const lbl = n.label || '';
+    if (c === 'Project' || c === 'dom_System' || c === 'StoryWorld' || c === 'FamilyTree' || c === 'Framework') return 0;
+    if (c === 'Goal' || c === 'dom_Decision' || c === 'Audience' || c === 'Faction') return 1;
+    if (lbl.indexOf('initiative') !== -1 || c === 'dom_Component' || c === 'Location' || c === 'ArchiveSource' || c === 'EvidenceSource' || c === 'AuditEvidence') return 2;
+    if (lbl.indexOf('epic') !== -1 || c === 'dom_Interaction' || c === 'dom_DataEntity' || c === 'Character' || c === 'Claim' || c === 'Person' || c === 'Control') return 3;
+    if (c === 'WorkItem' || c === 'dom_Finding' || c === 'PlotEvent' || c === 'PublishedAsset' || c === 'LifeEvent') return 4;
+    return 5;
+  }
+
+  function computeTargets() {
+    const W = 880;
+    const H = 560;
+    if (state.layoutMode === 'dag') {
+      for (let rank = 0; rank <= 5; rank++) {
+        const workRow = [];
+        const domRow = [];
+        state.nodes.forEach(function (n) {
+          if (dagRank(n) === rank) {
+            if (isDomainClass(n.class)) domRow.push(n);
+            else workRow.push(n);
+          }
+        });
+        const y = -H * 0.40 + rank * (H * 0.165);
+        workRow.forEach(function (n, idx) {
+          const span = workRow.length + 1;
+          n.tx = -W * 0.46 + (W * 0.42) * ((idx + 1) / span);
+          n.ty = y;
+        });
+        domRow.forEach(function (n, idx) {
+          const span = domRow.length + 1;
+          n.tx = W * 0.04 + (W * 0.42) * ((idx + 1) / span);
+          n.ty = y;
+        });
+      }
+    }
+  }
+
+  function hydrateBundle(bundle) {
+    state.bundle = bundle;
+    document.getElementById('studio-project-title').textContent = bundle.title || 'Florque Memory Studio';
+    const prevPos = {};
+    state.nodes.forEach(function (n) { prevPos[n.id] = { x: n.x, y: n.y }; });
+
+    state.nodes = (bundle.nodes || []).map(function (n, idx) {
+      const ang = (2 * Math.PI * idx) / Math.max(1, bundle.nodes.length);
+      const rad = isDomainClass(n.class) ? 210 : 145;
+      const old = prevPos[n.id];
+      return {
+        id: n.id,
+        class: n.class,
+        label: n.label || n.class,
+        title: n.title || n.id,
+        status: n.status || 'active',
+        updated_by: n.updated_by || 'agent',
+        updated_at: n.updated_at || '2026-12-29T21:00:00Z',
+        data: n.data || {},
+        x: old ? old.x : Math.cos(ang) * rad,
+        y: old ? old.y : Math.sin(ang) * rad,
+        tx: 0,
+        ty: 0,
+        vx: 0,
+        vy: 0
+      };
+    });
+
+    state.byId = {};
+    state.nodes.forEach(function (n) { state.byId[n.id] = n; });
+
+    state.edges = (bundle.edges || []).map(function (e) {
+      return {
+        from: e.from || e.src,
+        to: e.to || e.dst,
+        slot: e.slot || e.rel || 'related'
+      };
+    });
+
+    state.sortedTimeline = state.nodes.slice().sort(function (a, b) {
+      return (a.updated_at || '').localeCompare(b.updated_at || '');
+    });
+    state.timelineStep = state.sortedTimeline.length;
+
+    const slider = document.getElementById('timeline-slider');
+    slider.max = String(Math.max(1, state.sortedTimeline.length));
+    slider.value = String(Math.max(1, state.sortedTimeline.length));
+
+    if (!state.selectedId || !state.byId[state.selectedId]) {
+      state.selectedId = state.nodes[0] ? state.nodes[0].id : null;
+    }
+
+    computeTargets();
+    if (!Object.keys(prevPos).length && state.layoutMode === 'dag') {
+      state.nodes.forEach(function (n) { n.x = n.tx; n.y = n.ty; });
+    }
+    refreshAllViews();
+  }
+
+  /* ------------------------------------------------------------------
+   * 5. VISIBILITY, ANCESTRY CONTEXT & BLAST-RADIUS ENGINE
+   * ------------------------------------------------------------------ */
+  function activeTimestampCutoff() {
+    if (!state.sortedTimeline.length) return '9999';
+    const idx = Math.min(state.sortedTimeline.length, Math.max(1, state.timelineStep)) - 1;
+    return state.sortedTimeline[idx].updated_at || '9999';
+  }
+
+  function isNodeVisible(n) {
+    const cutoff = activeTimestampCutoff();
+    if ((n.updated_at || '') > cutoff) return false;
+    if (state.actorFilter !== 'all' && n.updated_by !== state.actorFilter) return false;
+    if (state.activeClassFilter) {
+      if (state.activeClassFilter === '__work__' && isDomainClass(n.class)) return false;
+      if (state.activeClassFilter === '__domain__' && !isDomainClass(n.class)) return false;
+      if (state.activeClassFilter !== '__work__' && state.activeClassFilter !== '__domain__' && n.class !== state.activeClassFilter) return false;
+    }
+    if (state.searchQuery) {
+      const hay = (n.id + ' ' + n.title + ' ' + n.class + ' ' + n.status + ' ' + JSON.stringify(n.data)).toLowerCase();
+      if (hay.indexOf(state.searchQuery) === -1) return false;
+    }
+    return true;
+  }
+
+  function computeBlastSet(rootId, maxHops) {
+    const impacted = new Set();
+    if (!rootId || !state.byId[rootId]) return impacted;
+    impacted.add(rootId);
+    let frontier = [rootId];
+    for (let hop = 0; hop < maxHops && frontier.length > 0; hop++) {
+      const next = [];
+      state.edges.forEach(function (e) {
+        if (e.slot === 'part_of') return;
+        if (frontier.indexOf(e.from) !== -1 && !impacted.has(e.to)) {
+          impacted.add(e.to);
+          next.push(e.to);
+        } else if (frontier.indexOf(e.to) !== -1 && !impacted.has(e.from)) {
+          impacted.add(e.from);
+          next.push(e.from);
+        }
+      });
+      frontier = next;
+    }
+    return impacted;
+  }
+
+  function buildNodeContext(nodeId) {
+    const node = state.byId[nodeId];
+    if (!node) return null;
+    const ancestors = [];
+    const seen = new Set([nodeId]);
+    let cur = nodeId;
+    while (cur) {
+      const parentEdge = state.edges.find(function (e) { return e.from === cur && e.slot === 'part_of'; });
+      if (!parentEdge || !state.byId[parentEdge.to] || seen.has(parentEdge.to)) break;
+      seen.add(parentEdge.to);
+      ancestors.unshift(state.byId[parentEdge.to]);
+      cur = parentEdge.to;
+    }
+    const children = state.edges
+      .filter(function (e) { return e.to === nodeId && e.slot === 'part_of' && state.byId[e.from]; })
+      .map(function (e) { return state.byId[e.from]; });
+
+    const chainIds = ancestors.map(function (a) { return a.id; }).concat([nodeId]);
+    const inheritedGoals = [];
+    state.edges.forEach(function (e) {
+      if (e.slot === 'serves' && chainIds.indexOf(e.from) !== -1 && state.byId[e.to]) {
+        inheritedGoals.push({ goal: state.byId[e.to], via: e.from });
+      }
+    });
+
+    const outEdges = state.edges.filter(function (e) { return e.from === nodeId && state.byId[e.to]; });
+    const inEdges = state.edges.filter(function (e) { return e.to === nodeId && state.byId[e.from]; });
+
+    const violations = [];
+    if (node.class === 'WorkItem' && node.status === 'done') {
+      const hasDeliv = outEdges.some(function (e) { return e.slot === 'produces'; });
+      if (!hasDeliv) {
+        violations.push('Rule violation: status=done requires at least one produces -> Deliverable link.');
+      }
+    }
+    if (node.class === 'WorkItem' && (node.data.kind === 'initiative') && node.status !== 'proposed') {
+      const hasServes = outEdges.some(function (e) { return e.slot === 'serves'; });
+      if (!hasServes) {
+        violations.push('Rule violation: WorkItem(kind=initiative) must serve at least one Goal.');
+      }
+    }
+
+    return {
+      node: node,
+      ancestors: ancestors,
+      children: children,
+      inheritedGoals: inheritedGoals,
+      outEdges: outEdges,
+      inEdges: inEdges,
+      violations: violations
+    };
+  }
+
+  function hasDeliverable(nodeId) {
+    return state.edges.some(function (e) {
+      return e.from === nodeId && e.slot === 'produces' && state.byId[e.to];
+    });
+  }
+
+  /* ------------------------------------------------------------------
+   * 6. LIVE HTTP / SSE SYNC + LOCAL MUTATIONS
+   * ------------------------------------------------------------------ */
+  async function tryConnectLiveServer() {
+    if (typeof window === 'undefined' || window.location.protocol === 'file:') {
+      return;
+    }
+    try {
+      const [ontRes, graphRes] = await Promise.all([
+        fetch('/api/ontology', { headers: { 'Accept': 'application/json' } }),
+        fetch('/api/graph', { headers: { 'Accept': 'application/json' } })
+      ]);
+      if (!ontRes.ok || !graphRes.ok) return;
+      const ont = await ontRes.json();
+      const graph = await graphRes.json();
+      state.liveConnected = true;
+      document.getElementById('conn-dot').classList.remove('offline');
+      document.getElementById('conn-text').textContent = 'Live SSE · mem ui';
+      document.getElementById('openapi-url-display').textContent = window.location.origin + '/openapi.json';
+      hydrateBundle(Object.assign({}, state.bundle, ont, {
+        nodes: graph.nodes || ont.nodes || state.bundle.nodes,
+        edges: graph.edges || ont.edges || state.bundle.edges
+      }));
+
+      if (typeof EventSource !== 'undefined') {
+        const es = new EventSource('/api/events');
+        const reloadGraph = async function () {
+          try {
+            const r = await fetch('/api/graph');
+            if (r.ok) {
+              const g = await r.json();
+              hydrateBundle(Object.assign({}, state.bundle, { nodes: g.nodes, edges: g.edges }));
+              showToast('Live update received from mem graph.jsonl');
+            }
+          } catch (_e) {}
+        };
+        es.addEventListener('graph_updated', reloadGraph);
+        es.onmessage = reloadGraph;
+      }
+    } catch (_err) {
+      /* Standalone mode — continue cleanly with rich preloaded dataset */
+    }
+  }
+
+  async function syncMutationToServer(endpoint, payload) {
+    if (!state.liveConnected) return;
+    try {
+      await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    } catch (_e) {}
+  }
+
+  function approveProposal(nodeId) {
+    const n = state.byId[nodeId];
+    if (!n) return;
+    n.status = 'active';
+    n.updated_by = 'human';
+    n.updated_at = new Date().toISOString().slice(0, 19) + 'Z';
+    if (n.data && n.data.warnings) delete n.data.warnings;
+    syncMutationToServer('/api/approve', { id: nodeId, status: 'active', actor: 'human' });
+    syncMutationToServer('/api/remember', { type: n.class, id: nodeId, props: { status: 'active' } });
+    showToast('Approved ' + n.title + ' (proposed -> active)');
+    refreshAllViews();
+  }
+
+  function archiveProposal(nodeId) {
+    const n = state.byId[nodeId];
+    if (!n) return;
+    state.nodes = state.nodes.filter(function (item) { return item.id !== nodeId; });
+    state.edges = state.edges.filter(function (e) { return e.from !== nodeId && e.to !== nodeId; });
+    delete state.byId[nodeId];
+    if (state.selectedId === nodeId) {
+      state.selectedId = state.nodes[0] ? state.nodes[0].id : null;
+    }
+    showToast('Archived rejected proposal ' + nodeId);
+    refreshAllViews();
+  }
+
+  function attemptCompleteWithoutProof(nodeId) {
+    const n = state.byId[nodeId];
+    if (!n) return;
+    if (!hasDeliverable(nodeId)) {
+      state.proofGateErrors[nodeId] = 'Ontology Rule Gate Refused Write: WorkItem "' + n.id + '" cannot enter status="done" without a produces -> Deliverable edge carrying a commit SHA, PR link, or artifact URI.';
+      state.openProofFormId = nodeId;
+      showToast('Proof-of-Work Gate blocked unverified completion');
+      renderLens2();
+      renderInspector('lens1-inspector');
+      return;
+    }
+    n.status = 'done';
+    n.updated_by = 'human';
+    n.updated_at = new Date().toISOString().slice(0, 19) + 'Z';
+    delete state.proofGateErrors[nodeId];
+    syncMutationToServer('/api/approve', { id: nodeId, status: 'done', actor: 'human' });
+    showToast('Marked ' + n.title + ' done (Deliverable verified)');
+    refreshAllViews();
+  }
+
+  function attachDeliverableAndComplete(nodeId, kind, uri, title) {
+    const n = state.byId[nodeId];
+    if (!n) return;
+    const cleanUri = (uri || '').trim();
+    if (!cleanUri) {
+      state.proofGateErrors[nodeId] = 'Deliverable URI / Commit SHA is required to satisfy proof-of-work.';
+      renderLens2();
+      return;
+    }
+    const delivId = 'deliv-' + nodeId.replace(/[^a-z0-9-]/gi, '').slice(-14) + '-' + String(state.nodes.length + 1);
+    const nowIso = new Date().toISOString().slice(0, 19) + 'Z';
+    const delivNode = {
+      id: delivId,
+      class: 'Deliverable',
+      label: 'Deliverable:' + kind,
+      title: (title || '').trim() || ('Proof for ' + n.title),
+      status: 'done',
+      updated_by: 'human',
+      updated_at: nowIso,
+      data: { kind: kind, uri: cleanUri, summary: 'Verified proof-of-work attached in Florque Studio.' },
+      x: n.x + 36,
+      y: n.y + 58,
+      tx: 0,
+      ty: 0,
+      vx: 0,
+      vy: 0
+    };
+    state.nodes.push(delivNode);
+    state.byId[delivId] = delivNode;
+    const rootNode = state.nodes.find(function (x) { return !isDomainClass(x.class); });
+    if (rootNode) {
+      state.edges.push({ from: delivId, to: rootNode.id, slot: 'part_of' });
+    }
+    state.edges.push({ from: nodeId, to: delivId, slot: 'produces' });
+
+    /* Bridge Deliverable -> Component if task targets a Component */
+    state.edges.forEach(function (e) {
+      if (e.from === nodeId && e.slot === 'targets') {
+        state.edges.push({ from: delivId, to: e.to, slot: 'realizes' });
+      }
+    });
+
+    n.status = 'done';
+    n.updated_by = 'human';
+    n.updated_at = nowIso;
+    delete state.proofGateErrors[nodeId];
+    state.openProofFormId = null;
+
+    state.sortedTimeline = state.nodes.slice().sort(function (a, b) {
+      return (a.updated_at || '').localeCompare(b.updated_at || '');
+    });
+    state.timelineStep = state.sortedTimeline.length;
+    const slider = document.getElementById('timeline-slider');
+    slider.max = String(state.sortedTimeline.length);
+    slider.value = String(state.sortedTimeline.length);
+
+    computeTargets();
+    syncMutationToServer('/api/approve', {
+      id: nodeId,
+      status: 'done',
+      deliverable: { id: delivId, kind: kind, uri: cleanUri, title: delivNode.title }
+    });
+    showToast('Linked Deliverable ' + delivId + ' & completed ' + n.id);
+    refreshAllViews();
+  }
+
+  /* ------------------------------------------------------------------
+   * 7. RENDER LENS 1 SIDEBAR, INSPECTOR & BLAST METRICS
+   * ------------------------------------------------------------------ */
+  function selectNode(nodeId, triggerShockwave) {
+    if (!state.byId[nodeId]) return;
+    state.selectedId = nodeId;
+    if (triggerShockwave && state.blastOn) {
+      state.shockwaveStartMs = performance.now();
+    }
+    renderRail();
+    renderBlastBanner();
+    renderInspector('lens1-inspector');
+    renderInspector('lens2-inspector');
+  }
+
+  function renderRail() {
+    const visibleNodes = state.nodes.filter(isNodeVisible);
+    document.getElementById('rail-visible-count').textContent = visibleNodes.length + '/' + state.nodes.length;
+
+    const filterBar = document.getElementById('class-filter-bar');
+    filterBar.innerHTML = '';
+    const pills = [
+      { key: null, label: 'All' },
+      { key: '__work__', label: 'Work' },
+      { key: '__domain__', label: 'Domain' }
+    ];
+    const seenClasses = [];
+    state.nodes.forEach(function (n) {
+      if (seenClasses.indexOf(n.class) === -1) seenClasses.push(n.class);
+    });
+    seenClasses.forEach(function (cls) {
+      pills.push({ key: cls, label: cls.replace(/^dom_/, '') });
+    });
+
+    pills.forEach(function (p) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip' + (state.activeClassFilter === p.key ? ' selected' : '');
+      b.textContent = p.label;
+      b.onclick = function () {
+        state.activeClassFilter = state.activeClassFilter === p.key ? null : p.key;
+        renderRail();
+      };
+      filterBar.appendChild(b);
+    });
+
+    const blastSet = state.blastOn ? computeBlastSet(state.selectedId, state.blastHops) : null;
+    const workList = document.getElementById('work-tree-list');
+    const domList = document.getElementById('domain-tree-list');
+    workList.innerHTML = '';
+    domList.innerHTML = '';
+
+    let workCnt = 0;
+    let domCnt = 0;
+    visibleNodes.forEach(function (n) {
+      const isDom = isDomainClass(n.class);
+      if (isDom) domCnt++; else workCnt++;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const dimmed = blastSet && blastSet.size > 1 && !blastSet.has(n.id);
+      btn.className = 'tree-item' +
+        (n.id === state.selectedId ? ' selected' : '') +
+        (dimmed ? ' dimmed' : '');
+      const stClass = 'st-' + (n.status || 'active');
+      btn.innerHTML =
+        '<span class="tree-item-main">' +
+          '<span class="node-dot" style="background:' + nodeColor(n) + '"></span>' +
+          '<span class="tree-item-title">' + escapeHtml(n.title) + '</span>' +
+        '</span>' +
+        '<span class="status-tag ' + escapeHtml(stClass) + '">' + escapeHtml(n.status) + '</span>';
+      btn.onclick = function () { selectNode(n.id, true); };
+      if (isDom) domList.appendChild(btn);
+      else workList.appendChild(btn);
+    });
+
+    document.getElementById('work-tree-count').textContent = String(workCnt);
+    document.getElementById('domain-tree-count').textContent = String(domCnt);
+
+    const proposedTotal = state.nodes.filter(function (n) { return n.status === 'proposed'; }).length;
+    document.getElementById('quarantine-pill').textContent = String(proposedTotal);
+  }
+
+  function renderBlastBanner() {
+    const box = document.getElementById('blast-metrics');
+    if (!state.blastOn || !state.selectedId || !state.byId[state.selectedId]) {
+      const bridgeCount = state.edges.filter(isBridgeEdge).length;
+      box.innerHTML =
+        '<span class="metric-pair"><strong>' + state.nodes.length + '</strong> nodes</span>' +
+        '<span class="metric-pair"><strong>' + state.edges.length + '</strong> links</span>' +
+        '<span class="metric-pair"><strong>' + bridgeCount + '</strong> Work &harr; Domain bridges</span>';
+      return;
+    }
+    const impacted = Array.from(computeBlastSet(state.selectedId, state.blastHops))
+      .map(function (id) { return state.byId[id]; })
+      .filter(Boolean);
+    const comps = impacted.filter(function (n) { return n.class.indexOf('Component') !== -1 || n.class.indexOf('Interaction') !== -1 || n.class.indexOf('DataEntity') !== -1; }).length;
+    const risks = impacted.filter(function (n) { return n.class.indexOf('Finding') !== -1 || n.class.indexOf('Decision') !== -1; }).length;
+    const tasks = impacted.filter(function (n) { return n.class === 'WorkItem'; }).length;
+    const delivs = impacted.filter(function (n) { return n.class === 'Deliverable'; }).length;
+
+    box.innerHTML =
+      '<span class="metric-pair">Blast Radius from <strong>' + escapeHtml(state.byId[state.selectedId].title.slice(0, 30)) + '</strong>:</span>' +
+      '<span class="metric-pair"><strong>' + impacted.length + '</strong> impacted</span>' +
+      '<span class="metric-pair"><strong>' + comps + '</strong> Components/Data</span>' +
+      '<span class="metric-pair"><strong>' + risks + '</strong> Findings/ADRs</span>' +
+      '<span class="metric-pair"><strong>' + tasks + '</strong> WorkItems</span>' +
+      '<span class="metric-pair"><strong>' + delivs + '</strong> Deliverables</span>';
+  }
+
+  function renderInspector(targetId) {
+    const container = document.getElementById(targetId);
+    if (!container) return;
+    const ctx = buildNodeContext(state.selectedId);
+    if (!ctx) {
+      container.innerHTML = '<div class="card"><p class="card-subtitle">Select any node to inspect its containment ancestry, Work &harr; Domain bridges, and active ontology rules.</p></div>';
+      return;
+    }
+    const n = ctx.node;
+    const stClass = 'st-' + (n.status || 'active');
+
+    let crumbHtml = '';
+    if (ctx.ancestors.length > 0) {
+      crumbHtml = '<div class="breadcrumb">' +
+        ctx.ancestors.map(function (a) {
+          return '<button type="button" data-jump="' + escapeHtml(a.id) + '">' + escapeHtml(a.title.slice(0, 24)) + '</button><span>&rsaquo;</span>';
+        }).join('') +
+        '<span>' + escapeHtml(n.id) + '</span></div>';
+    }
+
+    let actionBtns = '';
+    if (n.status === 'proposed') {
+      actionBtns =
+        '<div style="display:flex;gap:7px;margin-top:4px;">' +
+          '<button type="button" class="btn btn-sm btn-amber" data-approve="' + escapeHtml(n.id) + '">Approve (proposed &rarr; active)</button>' +
+          '<button type="button" class="btn btn-sm" data-archive="' + escapeHtml(n.id) + '">Reject</button>' +
+        '</div>';
+    } else if (n.class === 'WorkItem' && n.status !== 'done') {
+      actionBtns =
+        '<div style="display:flex;flex-wrap:wrap;gap:7px;margin-top:4px;">' +
+          '<button type="button" class="btn btn-sm" data-try-done="' + escapeHtml(n.id) + '">Check Done Gate</button>' +
+          '<button type="button" class="btn btn-sm btn-emerald" data-go-proof="' + escapeHtml(n.id) + '">Attach Deliverable Proof</button>' +
+        '</div>';
+    }
+
+    let kvHtml = '';
+    Object.keys(n.data || {}).forEach(function (k) {
+      if (k === 'warnings') return;
+      const val = n.data[k];
+      const strVal = typeof val === 'object' ? JSON.stringify(val) : String(val);
+      if (k === 'uri' && (strVal.indexOf('http') === 0 || strVal.indexOf('commit://') === 0 || strVal.indexOf('docs/') === 0)) {
+        kvHtml += '<div class="kv-row"><span class="kv-key">' + escapeHtml(k) + '</span><span class="kv-val mono" style="color:var(--emerald);">' + escapeHtml(strVal) + '</span></div>';
+      } else {
+        kvHtml += '<div class="kv-row"><span class="kv-key">' + escapeHtml(k) + '</span><span class="kv-val">' + escapeHtml(strVal) + '</span></div>';
+      }
+    });
+
+    let goalsHtml = '';
+    if (ctx.inheritedGoals.length > 0) {
+      goalsHtml = '<div class="card"><h3 class="rail-heading">Inherited Purpose (serves)</h3>' +
+        ctx.inheritedGoals.map(function (g) {
+          return '<button type="button" class="edge-row" data-jump="' + escapeHtml(g.goal.id) + '">' +
+            '<span class="edge-rel">serves</span>' +
+            '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(g.goal.title) + '</span>' +
+            '<span class="mono" style="color:var(--ink-muted);">via ' + escapeHtml(g.via) + '</span>' +
+          '</button>';
+        }).join('') + '</div>';
+    }
+
+    const allIncident = ctx.outEdges.map(function (e) {
+      return { dir: 'out', slot: e.slot, peer: state.byId[e.to], bridge: isBridgeEdge(e) };
+    }).concat(ctx.inEdges.map(function (e) {
+      return { dir: 'in', slot: e.slot, peer: state.byId[e.from], bridge: isBridgeEdge(e) };
+    }));
+
+    let edgesHtml = '<div class="card"><h3 class="rail-heading"><span>Context Links &amp; Bridges</span><span class="num mono">' + allIncident.length + '</span></h3>';
+    if (!allIncident.length) {
+      edgesHtml += '<p class="card-subtitle">No connected edges.</p>';
+    } else {
+      edgesHtml += '<div class="edge-pill-list">' + allIncident.map(function (item) {
+        return '<button type="button" class="edge-row" data-jump="' + escapeHtml(item.peer.id) + '">' +
+          '<span class="edge-rel' + (item.bridge ? ' bridge' : '') + '">' +
+            (item.dir === 'out' ? '&rarr; ' : '&larr; ') + escapeHtml(item.slot) +
+          '</span>' +
+          '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(item.peer.title) + '</span>' +
+        '</button>';
+      }).join('') + '</div>';
+    }
+    edgesHtml += '</div>';
+
+    const clsMeta = (state.bundle.classes || []).find(function (c) { return c.name === n.class; });
+    const ruleLines = (clsMeta && clsMeta.rules) ? clsMeta.rules : [];
+    const gateErr = state.proofGateErrors[n.id];
+    let rulesHtml = '<div class="card"><h3 class="rail-heading">Ontology &amp; Proof Rules</h3>';
+    if (gateErr) {
+      rulesHtml += '<div class="rule-alert violation"><strong>Proof-of-Work Gate Blocked</strong><span>' + escapeHtml(gateErr) + '</span></div>';
+    } else if (ctx.violations.length > 0) {
+      ctx.violations.forEach(function (v) {
+        rulesHtml += '<div class="rule-alert violation"><span>' + escapeHtml(v) + '</span></div>';
+      });
+    } else {
+      rulesHtml += '<div class="rule-alert ok"><span>All pre-write grounding &amp; lifecycle rules satisfied.</span></div>';
+    }
+    ruleLines.forEach(function (r) {
+      rulesHtml += '<div class="rule-alert"><span>' + escapeHtml(r) + '</span></div>';
+    });
+    rulesHtml += '</div>';
+
+    container.innerHTML =
+      '<div class="card">' +
+        crumbHtml +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+          '<span class="mono" style="color:var(--ink-secondary);">' + escapeHtml(n.label) + '</span>' +
+          '<span class="status-tag ' + escapeHtml(stClass) + '">' + escapeHtml(n.status) + '</span>' +
+        '</div>' +
+        '<h2 class="card-title">' + escapeHtml(n.title) + '</h2>' +
+        '<div class="kv-grid">' +
+          '<div class="kv-row"><span class="kv-key">id</span><span class="kv-val mono">' + escapeHtml(n.id) + '</span></div>' +
+          '<div class="kv-row"><span class="kv-key">actor</span><span class="kv-val mono">' + escapeHtml(n.updated_by) + ' · ' + escapeHtml((n.updated_at || '').slice(11, 19)) + '</span></div>' +
+          kvHtml +
+        '</div>' +
+        actionBtns +
+      '</div>' +
+      goalsHtml +
+      edgesHtml +
+      rulesHtml;
+
+    container.querySelectorAll('[data-jump]').forEach(function (btn) {
+      btn.onclick = function () { selectNode(btn.getAttribute('data-jump'), true); };
+    });
+    container.querySelectorAll('[data-approve]').forEach(function (btn) {
+      btn.onclick = function () { approveProposal(btn.getAttribute('data-approve')); };
+    });
+    container.querySelectorAll('[data-archive]').forEach(function (btn) {
+      btn.onclick = function () { archiveProposal(btn.getAttribute('data-archive')); };
+    });
+    container.querySelectorAll('[data-try-done]').forEach(function (btn) {
+      btn.onclick = function () { attemptCompleteWithoutProof(btn.getAttribute('data-try-done')); };
+    });
+    container.querySelectorAll('[data-go-proof]').forEach(function (btn) {
+      btn.onclick = function () {
+        state.openProofFormId = btn.getAttribute('data-go-proof');
+        switchLens('2');
+        renderLens2();
+      };
+    });
+  }
+
+  /* ------------------------------------------------------------------
+   * 8. CANVAS CONSTELLATION & BRIDGED DAG RENDER LOOP
+   * ------------------------------------------------------------------ */
+  const canvas = document.getElementById('constellation-canvas');
+  const ctx2d = canvas.getContext('2d');
+  let dragNode = null;
+  let panAnchor = null;
+
+  function screenToWorld(sx, sy) {
+    const cx = canvas.clientWidth * 0.5 + state.camX;
+    const cy = canvas.clientHeight * 0.5 + state.camY;
+    return {
+      x: (sx - cx) / state.zoom,
+      y: (sy - cy) / state.zoom
+    };
+  }
+
+  function stepPhysicsAndDraw(nowMs) {
+    if (state.activeLens === '1' && canvas.clientWidth > 0 && canvas.clientHeight > 0) {
+      const dpr = window.devicePixelRatio || 1;
+      const cw = canvas.clientWidth;
+      const ch = canvas.clientHeight;
+      if (canvas.width !== Math.floor(cw * dpr) || canvas.height !== Math.floor(ch * dpr)) {
+        canvas.width = Math.floor(cw * dpr);
+        canvas.height = Math.floor(ch * dpr);
+      }
+
+      const vis = state.nodes.filter(isNodeVisible);
+      if (state.layoutMode === 'dag') {
+        vis.forEach(function (n) {
+          if (n === dragNode) return;
+          n.x += (n.tx - n.x) * 0.14;
+          n.y += (n.ty - n.y) * 0.14;
+        });
+      } else {
+        for (let i = 0; i < vis.length; i++) {
+          for (let j = i + 1; j < vis.length; j++) {
+            const a = vis[i];
+            const b = vis[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const d2 = dx * dx + dy * dy + 16;
+            const rep = 3600 / d2;
+            a.vx -= dx * rep * 0.018;
+            a.vy -= dy * rep * 0.018;
+            b.vx += dx * rep * 0.018;
+            b.vy += dy * rep * 0.018;
+          }
+        }
+        state.edges.forEach(function (e) {
+          const a = state.byId[e.from];
+          const b = state.byId[e.to];
+          if (!a || !b) return;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const k = isBridgeEdge(e) ? 0.0022 : 0.0045;
+          a.vx += dx * k;
+          a.vy += dy * k;
+          b.vx -= dx * k;
+          b.vy -= dy * k;
+        });
+        vis.forEach(function (n) {
+          if (n === dragNode) return;
+          const pullX = isDomainClass(n.class) ? 130 : -130;
+          n.vx = (n.vx + (pullX - n.x) * 0.0014) * 0.82;
+          n.vy = (n.vy - n.y * 0.0014) * 0.82;
+          n.x += n.vx;
+          n.y += n.vy;
+        });
+      }
+
+      const styles = getComputedStyle(document.documentElement);
+      const gridCol = styles.getPropertyValue('--canvas-grid').trim();
+      const wireCol = styles.getPropertyValue('--canvas-wire').trim();
+      const labelCol = styles.getPropertyValue('--canvas-label').trim();
+      const subCol = styles.getPropertyValue('--canvas-sublabel').trim();
+      const amberCol = styles.getPropertyValue('--amber').trim();
+      const crimsonCol = styles.getPropertyValue('--crimson').trim();
+      const skyCol = styles.getPropertyValue('--sky').trim();
+
+      ctx2d.save();
+      ctx2d.scale(dpr, dpr);
+      ctx2d.clearRect(0, 0, cw, ch);
+
+      /* Subtle coordinate calibration dots */
+      ctx2d.fillStyle = gridCol;
+      const stepPx = 36 * state.zoom;
+      if (stepPx >= 16) {
+        const offX = ((cw * 0.5 + state.camX) % stepPx + stepPx) % stepPx;
+        const offY = ((ch * 0.5 + state.camY) % stepPx + stepPx) % stepPx;
+        for (let gx = offX; gx < cw; gx += stepPx) {
+          for (let gy = offY; gy < ch; gy += stepPx) {
+            ctx2d.fillRect(gx, gy, 1.4, 1.4);
+          }
+        }
+      }
+
+      ctx2d.translate(cw * 0.5 + state.camX, ch * 0.5 + state.camY);
+      ctx2d.scale(state.zoom, state.zoom);
+
+      /* Hemisphere labels in Layered DAG mode */
+      if (state.layoutMode === 'dag') {
+        ctx2d.save();
+        ctx2d.strokeStyle = gridCol;
+        ctx2d.setLineDash([6, 6]);
+        ctx2d.beginPath();
+        ctx2d.moveTo(0, -260);
+        ctx2d.lineTo(0, 270);
+        ctx2d.stroke();
+        ctx2d.setLineDash([]);
+        ctx2d.fillStyle = subCol;
+        ctx2d.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx2d.fillText('WORK GRAPH (GOALS, TASKS & PROOF)', -360, -242);
+        ctx2d.fillText('DOMAIN GRAPH (ARCHITECTURE & FINDINGS)', 54, -242);
+        ctx2d.restore();
+      }
+
+      const blastSet = state.blastOn ? computeBlastSet(state.selectedId, state.blastHops) : null;
+      const visSet = new Set(vis.map(function (n) { return n.id; }));
+      const pulsePhase = ((nowMs % 2400) / 2400);
+
+      /* Draw edges & glowing Work <-> Domain bridge arcs */
+      state.edges.forEach(function (e) {
+        if (!visSet.has(e.from) || !visSet.has(e.to)) return;
+        const a = state.byId[e.from];
+        const b = state.byId[e.to];
+        const bridge = isBridgeEdge(e);
+        const inBlast = !blastSet || (blastSet.has(a.id) && blastSet.has(b.id));
+
+        ctx2d.save();
+        ctx2d.globalAlpha = inBlast ? 1.0 : 0.16;
+
+        if (bridge) {
+          const midX = (a.x + b.x) * 0.5;
+          const lift = Math.min(75, Math.max(28, Math.abs(b.x - a.x) * 0.14));
+          const ctrlY = Math.min(a.y, b.y) - lift;
+
+          ctx2d.strokeStyle = amberCol;
+          ctx2d.lineWidth = inBlast ? 1.9 : 1.2;
+          ctx2d.setLineDash([7, 5]);
+          ctx2d.beginPath();
+          ctx2d.moveTo(a.x, a.y);
+          ctx2d.quadraticCurveTo(midX, ctrlY, b.x, b.y);
+          ctx2d.stroke();
+          ctx2d.setLineDash([]);
+
+          if (inBlast) {
+            /* Travelling signal packet along quadratic Bezier */
+            const t = pulsePhase;
+            const omt = 1 - t;
+            const px = omt * omt * a.x + 2 * omt * t * midX + t * t * b.x;
+            const py = omt * omt * a.y + 2 * omt * t * ctrlY + t * t * b.y;
+            ctx2d.beginPath();
+            ctx2d.arc(px, py, 3.3, 0, Math.PI * 2);
+            ctx2d.fillStyle = amberCol;
+            ctx2d.fill();
+
+            /* Mid-arc bridge verb label */
+            const lx = 0.25 * a.x + 0.5 * midX + 0.25 * b.x;
+            const ly = 0.25 * a.y + 0.5 * ctrlY + 0.25 * b.y - 5;
+            ctx2d.font = '500 9.5px ui-monospace, Menlo, monospace';
+            ctx2d.fillStyle = amberCol;
+            ctx2d.fillText(e.slot, lx - 16, ly);
+          }
+        } else {
+          ctx2d.strokeStyle = inBlast && blastSet ? skyCol : wireCol;
+          ctx2d.lineWidth = inBlast && blastSet ? 1.65 : 1.15;
+          ctx2d.beginPath();
+          ctx2d.moveTo(a.x, a.y);
+          ctx2d.lineTo(b.x, b.y);
+          ctx2d.stroke();
+        }
+        ctx2d.restore();
+      });
+
+      /* Expanding Shockwave Ring from selected node */
+      const selNode = state.byId[state.selectedId];
+      if (selNode && state.blastOn && state.shockwaveStartMs > 0) {
+        const elapsed = nowMs - state.shockwaveStartMs;
+        if (elapsed < 1350) {
+          const prog = elapsed / 1350;
+          const ease = 1 - Math.pow(1 - prog, 3);
+          ctx2d.save();
+          ctx2d.beginPath();
+          ctx2d.arc(selNode.x, selNode.y, 14 + ease * 260, 0, Math.PI * 2);
+          ctx2d.strokeStyle = crimsonCol;
+          ctx2d.globalAlpha = (1 - prog) * 0.72;
+          ctx2d.lineWidth = 2.4;
+          ctx2d.stroke();
+          ctx2d.restore();
+        }
+      }
+
+      /* Draw Nodes */
+      vis.forEach(function (n) {
+        const isSel = n.id === state.selectedId;
+        const inBlast = !blastSet || blastSet.has(n.id);
+        const col = nodeColor(n);
+        const r = isSel ? 12.5 : (n.class === 'Project' || n.class === 'dom_System' ? 11 : 8.8);
+
+        ctx2d.save();
+        ctx2d.globalAlpha = (inBlast || isSel) ? 1.0 : 0.22;
+
+        if (isSel) {
+          const breathe = 16.5 + Math.sin(nowMs * 0.004) * 2.2;
+          ctx2d.beginPath();
+          ctx2d.arc(n.x, n.y, breathe, 0, Math.PI * 2);
+          ctx2d.strokeStyle = crimsonCol;
+          ctx2d.lineWidth = 2.0;
+          ctx2d.stroke();
+        } else if (state.blastOn && inBlast) {
+          ctx2d.beginPath();
+          ctx2d.arc(n.x, n.y, r + 4.2, 0, Math.PI * 2);
+          ctx2d.strokeStyle = col;
+          ctx2d.globalAlpha = 0.42;
+          ctx2d.lineWidth = 1.5;
+          ctx2d.stroke();
+          ctx2d.globalAlpha = 1.0;
+        }
+
+        /* Proposed quarantine dashed halo */
+        if (n.status === 'proposed') {
+          ctx2d.save();
+          ctx2d.setLineDash([3, 3]);
+          ctx2d.beginPath();
+          ctx2d.arc(n.x, n.y, r + 5.5, 0, Math.PI * 2);
+          ctx2d.strokeStyle = amberCol;
+          ctx2d.lineWidth = 1.4;
+          ctx2d.stroke();
+          ctx2d.restore();
+        }
+
+        ctx2d.beginPath();
+        ctx2d.arc(n.x, n.y, r, 0, Math.PI * 2);
+        ctx2d.fillStyle = col;
+        ctx2d.fill();
+
+        if (isSel) {
+          ctx2d.lineWidth = 2.2;
+          ctx2d.strokeStyle = labelCol;
+          ctx2d.stroke();
+        }
+
+        ctx2d.font = (isSel ? '600 ' : '500 ') + '11px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx2d.fillStyle = labelCol;
+        const shortTitle = n.title.length > 27 ? n.title.slice(0, 26) + '…' : n.title;
+        ctx2d.fillText(shortTitle, n.x + r + 6, n.y + 3.5);
+        ctx2d.restore();
+      });
+
+      /* Draw Spatial Review Pins (bloodshot.viewer annotation pins) */
+      state.pins.forEach(function (pin, idx) {
+        ctx2d.save();
+        ctx2d.beginPath();
+        ctx2d.arc(pin.x, pin.y, 9, 0, Math.PI * 2);
+        ctx2d.fillStyle = crimsonCol;
+        ctx2d.fill();
+        ctx2d.fillStyle = '#ffffff';
+        ctx2d.font = '700 10px ui-monospace, monospace';
+        ctx2d.fillText(String(idx + 1), pin.x - 3, pin.y + 3.5);
+        ctx2d.fillStyle = labelCol;
+        ctx2d.font = '500 10.5px -apple-system, sans-serif';
+        ctx2d.fillText(pin.note, pin.x + 13, pin.y + 3.5);
+        ctx2d.restore();
+      });
+
+      ctx2d.restore();
+    }
+    requestAnimationFrame(stepPhysicsAndDraw);
+  }
+
+  canvas.addEventListener('mousedown', function (ev) {
+    const rect = canvas.getBoundingClientRect();
+    const sx = ev.clientX - rect.left;
+    const sy = ev.clientY - rect.top;
+    const wpt = screenToWorld(sx, sy);
+
+    if (state.pinMode) {
+      const label = 'Pin #' + (state.pins.length + 1) + ' (review anchor)';
+      state.pins.push({ x: wpt.x, y: wpt.y, note: label });
+      state.pinMode = false;
+      document.getElementById('btn-pin-mode').setAttribute('aria-pressed', 'false');
+      document.getElementById('btn-pin-mode').classList.remove('btn-active');
+      showToast('Dropped spatial review pin #' + state.pins.length);
+      return;
+    }
+
+    const vis = state.nodes.filter(isNodeVisible);
+    let hit = null;
+    for (let i = vis.length - 1; i >= 0; i--) {
+      if (Math.hypot(vis[i].x - wpt.x, vis[i].y - wpt.y) < 16) {
+        hit = vis[i];
+        break;
+      }
+    }
+    if (hit) {
+      dragNode = hit;
+      selectNode(hit.id, true);
+    } else {
+      panAnchor = { x: ev.clientX - state.camX, y: ev.clientY - state.camY };
+    }
+  });
+
+  window.addEventListener('mousemove', function (ev) {
+    if (dragNode) {
+      const rect = canvas.getBoundingClientRect();
+      const wpt = screenToWorld(ev.clientX - rect.left, ev.clientY - rect.top);
+      dragNode.x = wpt.x;
+      dragNode.y = wpt.y;
+      dragNode.tx = wpt.x;
+      dragNode.ty = wpt.y;
+    } else if (panAnchor) {
+      state.camX = ev.clientX - panAnchor.x;
+      state.camY = ev.clientY - panAnchor.y;
+    }
+  });
+
+  window.addEventListener('mouseup', function () {
+    dragNode = null;
+    panAnchor = null;
+  });
+
+  canvas.addEventListener('wheel', function (ev) {
+    ev.preventDefault();
+    const factor = ev.deltaY < 0 ? 1.09 : 0.92;
+    state.zoom = Math.min(2.6, Math.max(0.45, state.zoom * factor));
+  }, { passive: false });
+
+  /* ------------------------------------------------------------------
+   * 9. LENS 2: EPISTEMIC QUARANTINE & PROOF-OF-WORK DESK
+   * ------------------------------------------------------------------ */
+  function renderLens2() {
+    /* Populate bridge target dropdown */
+    const targetSel = document.getElementById('draft-target');
+    const domNodes = state.nodes.filter(function (n) { return isDomainClass(n.class); });
+    targetSel.innerHTML = domNodes.map(function (d) {
+      return '<option value="' + escapeHtml(d.id) + '">' + escapeHtml(d.title) + ' (' + escapeHtml(d.class.replace(/^dom_/, '')) + ')</option>';
+    }).join('');
+
+    /* Column 1: Quarantine Inbox */
+    const qList = document.getElementById('quarantine-list');
+    const proposed = state.nodes.filter(function (n) { return n.status === 'proposed'; });
+    if (!proposed.length) {
+      qList.innerHTML = '<div class="card"><p class="card-subtitle">Quarantine inbox is clear. Every agent proposal has been reviewed.</p></div>';
+    } else {
+      qList.innerHTML = proposed.map(function (n) {
+        const warns = (n.data && Array.isArray(n.data.warnings)) ? n.data.warnings : ['Progressive draft held out of active truth until human sign-off.'];
+        return '<div class="proposal-card' + (n.id === state.selectedId ? ' focused' : '') + '" data-focus-id="' + escapeHtml(n.id) + '">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+            '<span class="mono" style="color:var(--ink-secondary);">' + escapeHtml(n.label) + ' · by ' + escapeHtml(n.updated_by) + '</span>' +
+            '<span class="status-tag st-proposed">proposed</span>' +
+          '</div>' +
+          '<h3 class="card-title">' + escapeHtml(n.title) + '</h3>' +
+          '<p class="card-subtitle">' + escapeHtml(n.data.summary || '') + '</p>' +
+          warns.map(function (w) {
+            return '<div class="rule-alert"><span>' + escapeHtml(w) + '</span></div>';
+          }).join('') +
+          '<div class="proposal-actions">' +
+            '<button type="button" class="btn btn-sm btn-amber" data-q-approve="' + escapeHtml(n.id) + '">Approve (proposed &rarr; active)</button>' +
+            '<button type="button" class="btn btn-sm" data-q-inspect="' + escapeHtml(n.id) + '">Inspect Blast Radius</button>' +
+            '<button type="button" class="btn btn-sm" data-q-reject="' + escapeHtml(n.id) + '">Reject</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    qList.querySelectorAll('[data-q-approve]').forEach(function (b) {
+      b.onclick = function () { approveProposal(b.getAttribute('data-q-approve')); };
+    });
+    qList.querySelectorAll('[data-q-reject]').forEach(function (b) {
+      b.onclick = function () { archiveProposal(b.getAttribute('data-q-reject')); };
+    });
+    qList.querySelectorAll('[data-q-inspect]').forEach(function (b) {
+      b.onclick = function () {
+        selectNode(b.getAttribute('data-q-inspect'), true);
+        renderLens2();
+      };
+    });
+
+    /* Column 2: Proof-of-Work Completion Desk */
+    const pList = document.getElementById('proof-desk-list');
+    const workItems = state.nodes.filter(function (n) { return n.class === 'WorkItem' && n.status !== 'proposed'; });
+    pList.innerHTML = workItems.map(function (n) {
+      const proven = hasDeliverable(n.id);
+      const err = state.proofGateErrors[n.id];
+      const drawerOpen = state.openProofFormId === n.id || (!proven && n.status !== 'done');
+      const linkedDelivs = state.edges
+        .filter(function (e) { return e.from === n.id && e.slot === 'produces' && state.byId[e.to]; })
+        .map(function (e) { return state.byId[e.to]; });
+
+      return '<div class="proposal-card' + (n.id === state.selectedId ? ' focused' : '') + '">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+          '<span class="mono" style="color:var(--ink-secondary);">' + escapeHtml(n.id) + ' (' + escapeHtml(n.data.kind || 'task') + ')</span>' +
+          '<span class="status-tag st-' + escapeHtml(n.status) + '">' + escapeHtml(n.status) + '</span>' +
+        '</div>' +
+        '<h3 class="card-title">' + escapeHtml(n.title) + '</h3>' +
+        '<p class="card-subtitle">' + escapeHtml(n.data.summary || '') + '</p>' +
+        (linkedDelivs.length ? linkedDelivs.map(function (d) {
+          return '<div class="rule-alert ok"><strong>Verified Deliverable: ' + escapeHtml(d.title) + '</strong><span class="mono">' + escapeHtml(d.data.uri || '') + '</span></div>';
+        }).join('') : '') +
+        (err ? '<div class="rule-alert violation"><span>' + escapeHtml(err) + '</span></div>' : '') +
+        (n.status !== 'done' ? (
+          '<div class="proposal-actions">' +
+            '<button type="button" class="btn btn-sm" data-test-gate="' + escapeHtml(n.id) + '">Attempt Mark Done Without Proof</button>' +
+          '</div>' +
+          (drawerOpen ? (
+            '<div class="proof-drawer">' +
+              '<strong style="font-size:12px;">Attach Deliverable Proof-of-Work</strong>' +
+              '<div class="field-row"><label>Deliverable Kind</label>' +
+                '<select class="select" id="pk-' + escapeHtml(n.id) + '">' +
+                  '<option value="commit">Git Commit SHA</option>' +
+                  '<option value="pull_request">Pull Request URL</option>' +
+                  '<option value="document">Spec / Report URI</option>' +
+                '</select>' +
+              '</div>' +
+              '<div class="field-row"><label>Commit / URI</label>' +
+                '<input class="input mono" id="pu-' + escapeHtml(n.id) + '" placeholder="commit://9f82c1a or https://github.com/org/repo/pull/42">' +
+              '</div>' +
+              '<div class="field-row"><label>Artifact Title</label>' +
+                '<input class="input" id="pt-' + escapeHtml(n.id) + '" placeholder="Verified implementation &amp; property tests">' +
+              '</div>' +
+              '<div style="display:flex;justify-content:flex-end;">' +
+                '<button type="button" class="btn btn-sm btn-emerald" data-submit-proof="' + escapeHtml(n.id) + '">Link Deliverable &amp; Complete (active &rarr; done)</button>' +
+              '</div>' +
+            '</div>'
+          ) : '')
+        ) : '') +
+      '</div>';
+    }).join('');
+
+    pList.querySelectorAll('[data-test-gate]').forEach(function (b) {
+      b.onclick = function () {
+        const id = b.getAttribute('data-test-gate');
+        selectNode(id, false);
+        attemptCompleteWithoutProof(id);
+      };
+    });
+    pList.querySelectorAll('[data-submit-proof]').forEach(function (b) {
+      b.onclick = function () {
+        const id = b.getAttribute('data-submit-proof');
+        const kind = document.getElementById('pk-' + id).value;
+        const uri = document.getElementById('pu-' + id).value;
+        const title = document.getElementById('pt-' + id).value;
+        selectNode(id, true);
+        attachDeliverableAndComplete(id, kind, uri, title);
+      };
+    });
+
+    renderInspector('lens2-inspector');
+  }
+
+  /* ------------------------------------------------------------------
+   * 10. LENS 3: VISUAL ZERO-YAML SCHEMA DESIGNER & GROUNDING PROVER
+   * ------------------------------------------------------------------ */
+  function verifySchemaGrounding(draft) {
+    /* Fixpoint grounding check: a Type is groundable if all its unconditionally required links point to groundable Types */
+    const names = new Set(draft.types.map(function (t) { return t.name; }));
+    const brokenTargets = [];
+    draft.types.forEach(function (t) {
+      t.links.forEach(function (l) {
+        if (!names.has(l.to)) brokenTargets.push(t.name + '.' + l.name + ' -> unknown type "' + l.to + '"');
+      });
+    });
+    if (brokenTargets.length) {
+      return { ok: false, msg: 'Broken link target: ' + brokenTargets.join('; ') };
+    }
+    const grounded = new Set();
+    let changed = true;
+    while (changed) {
+      changed = false;
+      draft.types.forEach(function (t) {
+        if (grounded.has(t.name)) return;
+        const allReqSatisfiable = t.links.every(function (l) {
+          if (!l.required) return true;
+          if (l.to === t.name) return false;
+          return grounded.has(l.to);
+        });
+        if (allReqSatisfiable) {
+          grounded.add(t.name);
+          changed = true;
+        }
+      });
+    }
+    const deadlocked = draft.types.filter(function (t) { return !grounded.has(t.name); }).map(function (t) { return t.name; });
+    if (deadlocked.length) {
+      return {
+        ok: false,
+        msg: 'Static Grounding Prover caught circular required-link deadlock across: ' + deadlocked.join(', ') + '. Make one link optional!'
+      };
+    }
+    return {
+      ok: true,
+      msg: 'Static Grounding Prover: All ' + draft.types.length + ' types & ' + draft.bridges.length + ' bridges ground cleanly (0 circular deadlocks).'
+    };
+  }
+
+  function generateFriendlyYaml(draft) {
+    const lines = [];
+    lines.push('name: ' + draft.key);
+    lines.push('version: "1.0"');
+    lines.push('description: ' + JSON.stringify(draft.description));
+    lines.push('');
+
+    /* Collect choice enums */
+    const enums = [];
+    draft.types.forEach(function (t) {
+      t.fields.forEach(function (f) {
+        if (f.type === 'choice' && f.choices) {
+          const enumName = t.name + f.name.charAt(0).toUpperCase() + f.name.slice(1);
+          const vals = f.choices.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+          enums.push({ name: enumName, vals: vals, refKey: t.name + '.' + f.name });
+        }
+      });
+    });
+
+    if (enums.length) {
+      lines.push('enums:');
+      enums.forEach(function (en) {
+        lines.push('  ' + en.name + ': [' + en.vals.join(', ') + ']');
+      });
+      lines.push('');
+    }
+
+    lines.push('types:');
+    draft.types.forEach(function (t) {
+      lines.push('  ' + t.name + ':');
+      lines.push('    description: ' + JSON.stringify(t.description || ''));
+      lines.push('    fields:');
+      lines.push('      id: {identifier: true}');
+      t.fields.forEach(function (f) {
+        const parts = [];
+        if (f.type === 'choice') {
+          const enumName = t.name + f.name.charAt(0).toUpperCase() + f.name.slice(1);
+          parts.push('type: ' + enumName);
+        } else if (f.type && f.type !== 'string') {
+          parts.push('type: ' + f.type);
+        }
+        if (f.required) parts.push('required: true');
+        if (f.list) parts.push('list: true');
+        lines.push('      ' + f.name + ': {' + parts.join(', ') + '}');
+      });
+      if (t.links.length) {
+        lines.push('    links:');
+        t.links.forEach(function (l) {
+          const parts = ['to: ' + l.to];
+          if (l.many) parts.push('many: true');
+          if (l.required) parts.push('required: true');
+          lines.push('      ' + l.name + ': {' + parts.join(', ') + '}');
+        });
+      }
+      if (t.rules.length) {
+        lines.push('    rules:');
+        t.rules.forEach(function (r) {
+          lines.push('      - description: ' + JSON.stringify(r.description || 'Completeness rule'));
+          lines.push('        when: {' + r.whenField + ': ' + r.whenEquals + '}');
+          lines.push('        require: [' + r.requireSlot + ']');
+        });
+      }
+      lines.push('');
+    });
+
+    if (draft.bridges.length) {
+      lines.push('# --- Work <-> Domain Bridges (bridges.yaml) ---');
+      lines.push('bridges:');
+      draft.bridges.forEach(function (b) {
+        lines.push('  - name: ' + b.name);
+        lines.push('    from: ' + b.from);
+        lines.push('    to: [' + b.to + ']');
+      });
+    }
+    return lines.join('\n');
+  }
+
+  function generateMcpPayload(draft) {
+    return JSON.stringify({
+      tool: 'configure_memory_space',
+      arguments: {
+        space_name: draft.title,
+        preset: draft.key,
+        validation_mode: 'progressive',
+        types: draft.types,
+        bridges: draft.bridges
+      }
+    }, null, 2);
+  }
+
+  function generateOpenApiCurl(draft) {
+    const origin = (typeof window !== 'undefined' && window.location.protocol.indexOf('http') === 0)
+      ? window.location.origin
+      : 'http://127.0.0.1:8420';
+    const body = JSON.stringify({
+      space_name: draft.title,
+      preset: draft.key,
+      types: draft.types,
+      bridges: draft.bridges
+    }, null, 2);
+    return 'curl -fsSL -X POST ' + origin + '/v1/tools/configure_memory_space \\\n' +
+      '  -H "Authorization: Bearer $MEMORY_API_TOKEN" \\\n' +
+      '  -H "Content-Type: application/json" \\\n' +
+      '  -d \'' + body.replace(/'/g, "'\\''") + '\'';
+  }
+
+  function renderSchemaOutput() {
+    const check = verifySchemaGrounding(state.schemaDraft);
+    const badge = document.getElementById('grounding-prover-badge');
+    badge.className = 'rule-alert ' + (check.ok ? 'ok' : 'violation');
+    badge.textContent = check.msg;
+
+    const codeEl = document.getElementById('schema-output-code');
+    if (state.schemaOutputTab === 'yaml') {
+      codeEl.textContent = generateFriendlyYaml(state.schemaDraft);
+    } else if (state.schemaOutputTab === 'mcp') {
+      codeEl.textContent = generateMcpPayload(state.schemaDraft);
+    } else {
+      codeEl.textContent = generateOpenApiCurl(state.schemaDraft);
+    }
+  }
+
+  function renderLens3() {
+    const tList = document.getElementById('template-list');
+    tList.innerHTML = STARTER_TEMPLATES.map(function (tpl) {
+      return '<button type="button" class="template-btn' + (state.activeTemplateKey === tpl.key ? ' selected' : '') + '" data-tpl="' + escapeHtml(tpl.key) + '">' +
+        '<strong>' + escapeHtml(tpl.title) + '</strong>' +
+        '<span>' + escapeHtml(tpl.tagline) + '</span>' +
+      '</button>';
+    }).join('');
+
+    tList.querySelectorAll('[data-tpl]').forEach(function (b) {
+      b.onclick = function () {
+        const key = b.getAttribute('data-tpl');
+        const found = STARTER_TEMPLATES.find(function (x) { return x.key === key; });
+        if (found) {
+          state.activeTemplateKey = key;
+          state.schemaDraft = JSON.parse(JSON.stringify(found));
+          state.selectedTypeIdx = 0;
+          renderLens3();
+        }
+      };
+    });
+
+    const draft = state.schemaDraft;
+    document.getElementById('schema-space-heading').textContent = draft.title + ' — Visual Schema Designer';
+    document.getElementById('schema-space-desc').textContent = draft.description;
+
+    if (state.selectedTypeIdx >= draft.types.length) state.selectedTypeIdx = Math.max(0, draft.types.length - 1);
+
+    const tabs = document.getElementById('designer-type-tabs');
+    tabs.innerHTML = draft.types.map(function (t, idx) {
+      return '<button type="button" class="chip' + (idx === state.selectedTypeIdx ? ' selected' : '') + '" data-type-ix="' + idx + '">' +
+        escapeHtml(t.name) + ' (' + t.fields.length + 'f · ' + t.links.length + 'l)' +
+      '</button>';
+    }).join('');
+    tabs.querySelectorAll('[data-type-ix]').forEach(function (b) {
+      b.onclick = function () {
+        state.selectedTypeIdx = Number(b.getAttribute('data-type-ix'));
+        renderLens3();
+      };
+    });
+
+    const curType = draft.types[state.selectedTypeIdx];
+    const editor = document.getElementById('designer-type-editor');
+    if (!curType) {
+      editor.innerHTML = '';
+      renderSchemaOutput();
+      return;
+    }
+
+    const typeOptions = draft.types.map(function (t) {
+      return '<option value="' + escapeHtml(t.name) + '">' + escapeHtml(t.name) + '</option>';
+    }).join('');
+
+    const slotOptions = curType.fields.map(function (f) { return f.name; })
+      .concat(curType.links.map(function (l) { return l.name; }))
+      .map(function (s) { return '<option value="' + escapeHtml(s) + '">' + escapeHtml(s) + '</option>'; }).join('');
+
+    editor.innerHTML =
+      '<div class="card">' +
+        '<div style="display:grid;grid-template-columns:1fr 2fr auto;gap:10px;align-items:center;">' +
+          '<input class="input" id="edit-type-name" value="' + escapeHtml(curType.name) + '" aria-label="Type Name">' +
+          '<input class="input" id="edit-type-desc" value="' + escapeHtml(curType.description) + '" aria-label="Plain-English description">' +
+          (draft.types.length > 1 ? '<button type="button" class="btn btn-sm" id="btn-del-type">Delete Type</button>' : '') +
+        '</div>' +
+      '</div>' +
+
+      /* Fields */
+      '<div class="card">' +
+        '<div class="rail-heading"><span>Fields (Properties stored on ' + escapeHtml(curType.name) + ')</span><button type="button" class="btn btn-sm" id="btn-add-field">+ Add Field</button></div>' +
+        '<div class="builder-table">' +
+          curType.fields.map(function (f, fi) {
+            return '<div class="builder-row">' +
+              '<input class="input" data-f-name="' + fi + '" value="' + escapeHtml(f.name) + '" placeholder="field_name">' +
+              '<select class="select" data-f-type="' + fi + '">' +
+                ['string', 'integer', 'float', 'boolean', 'date', 'datetime', 'choice'].map(function (tp) {
+                  return '<option value="' + tp + '"' + (f.type === tp ? ' selected' : '') + '>' + tp + '</option>';
+                }).join('') +
+              '</select>' +
+              '<label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;"><input type="checkbox" data-f-req="' + fi + '"' + (f.required ? ' checked' : '') + '> Required</label>' +
+              '<button type="button" class="btn btn-sm" data-f-del="' + fi + '">Remove</button>' +
+            '</div>';
+          }).join('') +
+        '</div>' +
+      '</div>' +
+
+      /* Links */
+      '<div class="card">' +
+        '<div class="rail-heading"><span>Links (Graph relationships from ' + escapeHtml(curType.name) + ')</span><button type="button" class="btn btn-sm" id="btn-add-link">+ Add Link</button></div>' +
+        '<div class="builder-table">' +
+          (curType.links.length ? curType.links.map(function (l, li) {
+            return '<div class="builder-row">' +
+              '<input class="input" data-l-name="' + li + '" value="' + escapeHtml(l.name) + '" placeholder="link_name">' +
+              '<select class="select" data-l-to="' + li + '">' +
+                draft.types.map(function (t) {
+                  return '<option value="' + escapeHtml(t.name) + '"' + (l.to === t.name ? ' selected' : '') + '>&rarr; ' + escapeHtml(t.name) + '</option>';
+                }).join('') +
+              '</select>' +
+              '<label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;"><input type="checkbox" data-l-req="' + li + '"' + (l.required ? ' checked' : '') + '> Required</label>' +
+              '<button type="button" class="btn btn-sm" data-l-del="' + li + '">Remove</button>' +
+            '</div>';
+          }).join('') : '<p class="card-subtitle">No outgoing links on this root type.</p>') +
+        '</div>' +
+      '</div>' +
+
+      /* Conditional Proof Rules */
+      '<div class="card">' +
+        '<div class="rail-heading"><span>Proof &amp; Completeness Rules (When &rarr; Require)</span><button type="button" class="btn btn-sm" id="btn-add-rule">+ Add Rule</button></div>' +
+        '<div class="builder-table">' +
+          (curType.rules.length ? curType.rules.map(function (r, ri) {
+            return '<div class="builder-row">' +
+              '<input class="input" data-r-wf="' + ri + '" value="' + escapeHtml(r.whenField) + '" placeholder="when field (e.g. status)">' +
+              '<input class="input" data-r-we="' + ri + '" value="' + escapeHtml(r.whenEquals) + '" placeholder="equals (e.g. verified)">' +
+              '<select class="select" data-r-req="' + ri + '">' +
+                slotOptions.replace('value="' + escapeHtml(r.requireSlot) + '"', 'value="' + escapeHtml(r.requireSlot) + '" selected') +
+              '</select>' +
+              '<button type="button" class="btn btn-sm" data-r-del="' + ri + '">Remove</button>' +
+            '</div>';
+          }).join('') : '<p class="card-subtitle">Optional: require specific proof links or fields when an item reaches a target status.</p>') +
+        '</div>' +
+      '</div>';
+
+    /* Wire interactive schema bindings */
+    document.getElementById('edit-type-name').oninput = function (e) {
+      const oldName = curType.name;
+      const nextName = e.target.value.replace(/[^A-Za-z0-9_]/g, '') || oldName;
+      curType.name = nextName;
+      draft.types.forEach(function (t) {
+        t.links.forEach(function (l) { if (l.to === oldName) l.to = nextName; });
+      });
+      renderSchemaOutput();
+    };
+    document.getElementById('edit-type-desc').oninput = function (e) {
+      curType.description = e.target.value;
+      renderSchemaOutput();
+    };
+    const delTypeBtn = document.getElementById('btn-del-type');
+    if (delTypeBtn) {
+      delTypeBtn.onclick = function () {
+        draft.types.splice(state.selectedTypeIdx, 1);
+        state.selectedTypeIdx = 0;
+        renderLens3();
+      };
+    }
+
+    document.getElementById('btn-add-field').onclick = function () {
+      curType.fields.push({ name: 'field_' + (curType.fields.length + 1), type: 'string', required: false, list: false });
+      renderLens3();
+    };
+    document.getElementById('btn-add-link').onclick = function () {
+      curType.links.push({ name: 'relates_to', to: draft.types[0].name, many: true, required: false });
+      renderLens3();
+    };
+    document.getElementById('btn-add-rule').onclick = function () {
+      const defaultReq = (curType.links[0] && curType.links[0].name) || (curType.fields[0] && curType.fields[0].name) || 'title';
+      curType.rules.push({ whenField: 'status', whenEquals: 'verified', requireSlot: defaultReq, description: 'Require ' + defaultReq + ' when verified.' });
+      renderLens3();
+    };
+
+    editor.querySelectorAll('[data-f-name]').forEach(function (el) {
+      el.oninput = function () { curType.fields[Number(el.getAttribute('data-f-name'))].name = el.value.trim() || 'field'; renderSchemaOutput(); };
+    });
+    editor.querySelectorAll('[data-f-type]').forEach(function (el) {
+      el.onchange = function () {
+        const f = curType.fields[Number(el.getAttribute('data-f-type'))];
+        f.type = el.value;
+        if (f.type === 'choice' && !f.choices) f.choices = 'proposed,active,verified';
+        renderSchemaOutput();
+      };
+    });
+    editor.querySelectorAll('[data-f-req]').forEach(function (el) {
+      el.onchange = function () { curType.fields[Number(el.getAttribute('data-f-req'))].required = el.checked; renderSchemaOutput(); };
+    });
+    editor.querySelectorAll('[data-f-del]').forEach(function (el) {
+      el.onclick = function () { curType.fields.splice(Number(el.getAttribute('data-f-del')), 1); renderLens3(); };
+    });
+
+    editor.querySelectorAll('[data-l-name]').forEach(function (el) {
+      el.oninput = function () { curType.links[Number(el.getAttribute('data-l-name'))].name = el.value.trim() || 'link'; renderSchemaOutput(); };
+    });
+    editor.querySelectorAll('[data-l-to]').forEach(function (el) {
+      el.onchange = function () { curType.links[Number(el.getAttribute('data-l-to'))].to = el.value; renderSchemaOutput(); };
+    });
+    editor.querySelectorAll('[data-l-req]').forEach(function (el) {
+      el.onchange = function () { curType.links[Number(el.getAttribute('data-l-req'))].required = el.checked; renderSchemaOutput(); };
+    });
+    editor.querySelectorAll('[data-l-del]').forEach(function (el) {
+      el.onclick = function () { curType.links.splice(Number(el.getAttribute('data-l-del')), 1); renderLens3(); };
+    });
+
+    editor.querySelectorAll('[data-r-wf]').forEach(function (el) {
+      el.oninput = function () { curType.rules[Number(el.getAttribute('data-r-wf'))].whenField = el.value.trim(); renderSchemaOutput(); };
+    });
+    editor.querySelectorAll('[data-r-we]').forEach(function (el) {
+      el.oninput = function () { curType.rules[Number(el.getAttribute('data-r-we'))].whenEquals = el.value.trim(); renderSchemaOutput(); };
+    });
+    editor.querySelectorAll('[data-r-req]').forEach(function (el) {
+      el.onchange = function () { curType.rules[Number(el.getAttribute('data-r-req'))].requireSlot = el.value; renderSchemaOutput(); };
+    });
+    editor.querySelectorAll('[data-r-del]').forEach(function (el) {
+      el.onclick = function () { curType.rules.splice(Number(el.getAttribute('data-r-del')), 1); renderLens3(); };
+    });
+
+    renderSchemaOutput();
+  }
+
+  function loadSchemaDraftIntoConstellation() {
+    const check = verifySchemaGrounding(state.schemaDraft);
+    if (!check.ok) {
+      showToast('Fix schema grounding deadlock before loading into Constellation');
+      return;
+    }
+    const d = state.schemaDraft;
+    if (d.key === 'software_architecture') {
+      hydrateBundle(JSON.parse(JSON.stringify(DEFAULT_BUNDLE)));
+      switchLens('1');
+      showToast('Loaded Software Architecture constellation');
+      return;
+    }
+    /* Synthesize a live demonstration constellation for any custom non-technical schema */
+    const synthNodes = [
+      { id: 'proj-' + d.key, class: 'Project', label: 'Project', title: d.title + ' Workspace', status: 'active', updated_by: 'human', updated_at: '2026-12-29T21:00:00Z', data: { summary: d.description } },
+      { id: 'goal-' + d.key, class: 'Goal', label: 'Goal:objective', title: 'Maintain 100% Verified ' + d.title + ' Continuity', status: 'active', updated_by: 'human', updated_at: '2026-12-29T21:05:00Z', data: { summary: 'Zero unverified claims or broken continuity across sessions.' } },
+      { id: 'wi-curate-' + d.key, class: 'WorkItem', label: 'WorkItem:initiative', title: 'Curate & Verify ' + d.title + ' Records', status: 'active', updated_by: 'claude-code', updated_at: '2026-12-29T21:12:00Z', data: { kind: 'initiative', summary: 'Active work initiative bridged directly to domain entities.' } },
+      { id: 'wi-review-' + d.key, class: 'WorkItem', label: 'WorkItem:task', title: 'Verify Proposed ' + (d.types[d.types.length - 1].name) + ' Entry', status: 'proposed', updated_by: 'antigravity', updated_at: '2026-12-29T22:15:00Z', data: { kind: 'task', summary: 'Quarantined proposal awaiting human proof check.' } },
+      { id: 'deliv-proof-' + d.key, class: 'Deliverable', label: 'Deliverable:document', title: 'Primary Source Verification Bundle', status: 'done', updated_by: 'human', updated_at: '2026-12-29T22:20:00Z', data: { kind: 'document', uri: 'https://docs.example.org/' + d.key + '/proof-v1' } }
+    ];
+    const synthEdges = [
+      { from: 'goal-' + d.key, to: 'proj-' + d.key, slot: 'part_of' },
+      { from: 'wi-curate-' + d.key, to: 'proj-' + d.key, slot: 'part_of' },
+      { from: 'wi-curate-' + d.key, to: 'goal-' + d.key, slot: 'serves' },
+      { from: 'wi-review-' + d.key, to: 'wi-curate-' + d.key, slot: 'part_of' },
+      { from: 'deliv-proof-' + d.key, to: 'proj-' + d.key, slot: 'part_of' },
+      { from: 'wi-curate-' + d.key, to: 'deliv-proof-' + d.key, slot: 'produces' }
+    ];
+    const createdByType = {};
+    d.types.forEach(function (t, idx) {
+      const id = 'dom-' + t.name.toLowerCase() + '-1';
+      createdByType[t.name] = id;
+      synthNodes.push({
+        id: id,
+        class: 'dom_' + t.name,
+        label: t.name,
+        title: t.name + ' #1 (' + d.title + ')',
+        status: idx === d.types.length - 1 ? 'proposed' : 'active',
+        updated_by: idx % 2 === 0 ? 'human' : 'claude-code',
+        updated_at: '2026-12-29T21:' + String(20 + idx * 7) + ':00Z',
+        data: { summary: t.description }
+      });
+    });
+    d.types.forEach(function (t) {
+      t.links.forEach(function (l) {
+        if (createdByType[t.name] && createdByType[l.to] && createdByType[t.name] !== createdByType[l.to]) {
+          synthEdges.push({ from: createdByType[t.name], to: createdByType[l.to], slot: l.name });
+        }
+      });
+    });
+    d.bridges.forEach(function (b) {
+      const targetId = createdByType[b.to];
+      const srcId = b.from === 'Deliverable' ? ('deliv-proof-' + d.key) : ('wi-review-' + d.key);
+      if (targetId) {
+        synthEdges.push({ from: srcId, to: targetId, slot: b.name });
+      }
+    });
+
+    hydrateBundle({
+      ontology: d.key,
+      title: d.title + ' Studio',
+      description: d.description,
+      classes: synthNodes.map(function (n) { return { name: n.class, branch: isDomainClass(n.class) ? 'domain' : 'execution', rules: [] }; }),
+      nodes: synthNodes,
+      edges: synthEdges
+    });
+    switchLens('1');
+    showToast('Loaded live "' + d.title + '" domain graph into Studio');
+  }
+
+  /* ------------------------------------------------------------------
+   * 11. LENS 4: TIMELINE SCRUBBER & ANOMALYCO/BLOODSHOT SCENE EXPORTER
+   * ------------------------------------------------------------------ */
+  function buildBloodshotFilmSource() {
+    const bpm = document.getElementById('film-bpm').value || '120.0';
+    const is4k = document.getElementById('film-spec').value === 'uhd4k60';
+    const baseSpecExpr = is4k
+      ? 'bloodshot.CanvasSpec.hd1080p60().with_size_px(bloodshot.EvenPx(3840u32), bloodshot.EvenPx(2160u32))'
+      : 'bloodshot.CanvasSpec.hd1080p60()';
+    const withAudio = document.getElementById('film-audio').checked;
+    const vis = state.nodes.filter(isNodeVisible);
+    const visIds = new Set(vis.map(function (n) { return n.id; }));
+    const visEdges = state.edges.filter(function (e) { return visIds.has(e.from) && visIds.has(e.to); });
+
+    /* Normalize stage coordinates into 960 x 540 Bloodshot point space */
+    let minX = -400, maxX = 400, minY = -240, maxY = 240;
+    if (vis.length > 0) {
+      minX = Math.min.apply(null, vis.map(function (n) { return n.x; })) - 40;
+      maxX = Math.max.apply(null, vis.map(function (n) { return n.x; })) + 40;
+      minY = Math.min.apply(null, vis.map(function (n) { return n.y; })) - 40;
+      maxY = Math.max.apply(null, vis.map(function (n) { return n.y; })) + 40;
+    }
+    const spanX = Math.max(100, maxX - minX);
+    const spanY = Math.max(100, maxY - minY);
+    const mapX = function (x) { return (90 + ((x - minX) / spanX) * 780).toFixed(1); };
+    const mapY = function (y) { return (72 + ((y - minY) / spanY) * 396).toFixed(1); };
+
+    const indexMap = {};
+    vis.forEach(function (n, idx) { indexMap[n.id] = idx; });
+
+    const totalBeats = vis.length + 3;
+    const nodeRows = vis.map(function (n, idx) {
+      const kindCode = n.status === 'proposed' ? '1u8' : (isDomainClass(n.class) ? '2u8' : '0u8');
+      const cleanTitle = n.title.replace(/\\/g, '').replace(/"/g, "'").slice(0, 34);
+      return '        NodeBeat { x: ' + mapX(n.x) + ', y: ' + mapY(n.y) + ', beat: ' + (idx + 1) + 'u64, palette: ' + kindCode + ', label: "' + cleanTitle + '" }';
+    }).join(',\n');
+
+    const edgeRows = visEdges.slice(0, 40).map(function (e) {
+      const a = indexMap[e.from];
+      const b = indexMap[e.to];
+      const br = isBridgeEdge(e) ? 'true' : 'false';
+      const appearBeat = Math.max(a, b) + 1;
+      return '        EdgeWire { a: ' + a + 'u64, b: ' + b + 'u64, beat: ' + appearBeat + 'u64, is_bridge: ' + br + ' }';
+    }).join(',\n');
+
+    const audioLines = [];
+    if (withAudio) {
+      vis.forEach(function (n, idx) {
+        if (n.class === 'Deliverable' || n.status === 'done') {
+          audioLines.push('            track.add_harmonic_tick(g.beat_s(' + (idx + 1) + '), 660.0, 0.25, -13.0)');
+        } else if (n.status === 'proposed') {
+          audioLines.push('            track.add_harmonic_tick(g.beat_s(' + (idx + 1) + '), 440.0, -0.25, -19.0)');
+        }
+      });
+      if (!audioLines.length) {
+        audioLines.push('            track.add_harmonic_tick(g.beat_s(1), 528.0, 0.0, -16.0)');
+      }
+    }
+
+    return [
+      '/// Florque Memory Replay Cinema — generated deterministically by Florque Studio.',
+      '/// Pure function `Scene<MemoryReplayRig>` mapping `sample.t_ns: u64` -> 16-bit linear Frame.',
+      '/// Stage coordinates: 960 x 540 points on Bloodshot obsidian `#0b0d12` (`CinemaGrade.apple_dark()`).',
+      'namespace bloodshot.florque_memory_replay',
+      '',
+      'priv const STAGE_INK: ui.Color = ui.Color.srgb(11u8, 13u8, 18u8, 1.0)',
+      'priv const WIRE_INK: ui.Color = ui.Color.srgb(96u8, 110u8, 138u8, 0.55)',
+      'priv const WORK_SKY: ui.Color = ui.Color.srgb(96u8, 165u8, 250u8, 1.0)',
+      'priv const QUAR_AMBER: ui.Color = ui.Color.srgb(251u8, 191u8, 36u8, 1.0)',
+      'priv const DOM_EMERALD: ui.Color = ui.Color.srgb(52u8, 211u8, 153u8, 1.0)',
+      'priv const PAPER_TEXT: ui.Color = ui.Color.srgb(243u8, 245u8, 250u8, 1.0)',
+      '',
+      'pub struct NodeBeat {',
+      '    pub x: f32, pub y: f32, pub beat: u64, pub palette: u8, pub label: str',
+      '}',
+      '',
+      '@derive(Copy)',
+      'pub struct EdgeWire {',
+      '    pub a: u64, pub b: u64, pub beat: u64, pub is_bridge: bool',
+      '}',
+      '',
+      'pub struct MemoryReplayRig {',
+      '    pub nodes: Vec<NodeBeat>',
+      '    pub edges: Vec<EdgeWire>',
+      '}',
+      '',
+      'priv fn clock() -> bloodshot.BeatGrid { bloodshot.BeatGrid.new(' + bpm + ') }',
+      '',
+      'priv fn palette_color(code: u8) -> ui.Color {',
+      '    if code == 1u8 { QUAR_AMBER } else if code == 2u8 { DOM_EMERALD } else { WORK_SKY }',
+      '}',
+      '',
+      'impl bloodshot.Painter for MemoryReplayRig {',
+      '    fn draw(rig: MemoryReplayRig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {',
+      '        let t = sample.t_ns',
+      '        let g = clock()',
+      '        let root_st = v.style(ui.Style { bg: .Some(STAGE_INK) })',
+      '        v.stack("florque_stage", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>',
+      '            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.apple_dark())',
+      '',
+      '            // 1. Deterministic edge & Work <-> Domain bridge pulse progression',
+      '            for ei in 0..rig.edges.len() {',
+      '                let ew = rig.edges[ei]',
+      '                let cue = g.beat_ns(ew.beat)',
+      '                let vis = bloodshot.ramp(t, cue, bloodshot.ms(180))',
+      '                if vis > 0.01 {',
+      '                    let na = rig.nodes[ew.a]',
+      '                    let nb = rig.nodes[ew.b]',
+      '                    let mx = (na.x + nb.x) * 0.5',
+      '                    let my = (na.y + nb.y) * 0.5',
+      '                    let col = if ew.is_bridge { QUAR_AMBER } else { WIRE_INK }',
+      '                    let dot = ui.Rect.new(mx - 3.0 * vis, my - 3.0 * vis, 6.0 * vis, 6.0 * vis)',
+      '                    let _ = bloodshot.draw_panel(mut v, "wire_${ei}", dot, bloodshot.PanelSpec { radius: 3.0, fill: col })',
+      '                }',
+      '            }',
+      '',
+      '            // 2. Node arrivals with 64ms contact ramp & 420ms proof-lock flash',
+      '            for ni in 0..rig.nodes.len() {',
+      '                let nd = rig.nodes[ni]',
+      '                let cue = g.beat_ns(nd.beat)',
+      '                let enter = bloodshot.ramp(t, cue, bloodshot.ms(96))',
+      '                if enter > 0.01 {',
+      '                    let spark = bloodshot.flash(t, cue, bloodshot.ms(420))',
+      '                    let base = palette_color(nd.palette)',
+      '                    let ink = bloodshot.mix_color(base, PAPER_TEXT, spark * 0.65)',
+      '                    let r = 8.5 * enter + 3.5 * spark',
+      '                    let disc = ui.Rect.new(nd.x - r, nd.y - r, 2.0 * r, 2.0 * r)',
+      '                    let _ = bloodshot.draw_panel(mut v, "node_${ni}", disc, bloodshot.PanelSpec { radius: r, fill: ink })',
+      '                    bloodshot.draw_text(',
+      '                        mut v, mut stage, "lbl_${ni}", nd.label,',
+      '                        bloodshot.TextSpec { x: nd.x + 13.0, y: nd.y + 4.0, size_pt: 11.5, face: ui.FACE_MEDIUM, ink: PAPER_TEXT },',
+      '                    )',
+      '                }',
+      '            }',
+      '        }',
+      '    }',
+      '}',
+      '',
+      'pub fn build_memory_scene(wav_out: Option<str>) -> bloodshot.Scene<MemoryReplayRig>',
+      '    needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {',
+      '    let g = clock()',
+      '    let seq = bloodshot.Seq.new()',
+      '    let _ = seq.beat("StageOpen")',
+      '    seq.seek(g.beat_ns(' + totalBeats + '))',
+      '    let _ = seq.beat("ConstellationSettled")',
+      '',
+      '    let clips: Vec<bloodshot.AudioClip> = match wav_out {',
+      withAudio ? [
+        '        .Some(wav) => {',
+        '            let track = audio.sfx.Track.new(g.beat_ns(' + totalBeats + '), 48000u32)',
+        audioLines.join('\n'),
+        '            bloodshot.write_wav_i16(wav, track.master_clean(-21.5, -2.5))?',
+        '            [bloodshot.AudioClip.single(wav)]',
+        '        }'
+      ].join('\n') : '        .Some(_) => []',
+      '        .None => []',
+      '    }',
+      '',
+      '    let rig = MemoryReplayRig {',
+      '        nodes: [',
+      nodeRows,
+      '        ],',
+      '        edges: [',
+      edgeRows,
+      '        ],',
+      '    }',
+      '',
+      '    bloodshot.Scene<MemoryReplayRig> {',
+      '        title: ' + JSON.stringify(state.bundle.title || 'Florque Memory Replay') + ',',
+      '        duration_ns: g.beat_ns(' + totalBeats + '),',
+      '        tl: seq.compile_timeline()?,',
+      '        spec: bloodshot.CanvasSpec { shutter_samples: bloodshot.SubSamples(8u8), ..' + baseSpecExpr + ' },',
+      '        rig: move rig,',
+      '        auto_glide: true,',
+      '        audio: clips,',
+      '    }',
+      '}',
+      '',
+      'pub fn main() -> u8 {',
+      '    provide { bloodshot.FilmHost } {',
+      '        let opts = try { bloodshot.FilmParams.parse(std.os.args())?.finish()? } catch { _ => return 1u8 }',
+      '        let .Some(run_opts) = opts else { return 0u8 }',
+      '        let scene = try { build_memory_scene(.None)? } catch { _ => return 1u8 }',
+      '        bloodshot.run_scene_cli(move scene, run_opts)',
+      '    }',
+      '}'
+    ].join('\n');
+  }
+
+  function renderTimelineAndLens4() {
+    const total = Math.max(1, state.sortedTimeline.length);
+    const step = Math.min(total, Math.max(1, state.timelineStep));
+    const curEvent = state.sortedTimeline[step - 1];
+    document.getElementById('scrub-timecode').textContent = 'Step ' + step + ' / ' + total;
+    document.getElementById('scrub-timestamp').textContent = curEvent ? (curEvent.updated_at || '').replace('T', ' ').slice(0, 19) : '';
+
+    /* Actor Filter Pills */
+    const actors = ['all'];
+    state.nodes.forEach(function (n) {
+      if (n.updated_by && actors.indexOf(n.updated_by) === -1) actors.push(n.updated_by);
+    });
+    const actorBar = document.getElementById('actor-filter-bar');
+    actorBar.innerHTML = actors.map(function (ac) {
+      return '<button type="button" class="chip' + (state.actorFilter === ac ? ' selected' : '') + '" data-actor="' + escapeHtml(ac) + '">' +
+        (ac === 'all' ? 'All Actors' : escapeHtml(ac)) +
+      '</button>';
+    }).join('');
+    actorBar.querySelectorAll('[data-actor]').forEach(function (b) {
+      b.onclick = function () {
+        state.actorFilter = b.getAttribute('data-actor');
+        refreshAllViews();
+      };
+    });
+
+    /* Lens 4 Left Event Feed */
+    const feed = document.getElementById('timeline-event-list');
+    document.getElementById('timeline-count-label').textContent = state.sortedTimeline.length + ' beats';
+    feed.innerHTML = state.sortedTimeline.map(function (n, idx) {
+      const beatNum = idx + 1;
+      return '<button type="button" class="timeline-row' + (beatNum === step ? ' active-step' : '') + '" data-beat="' + beatNum + '" data-id="' + escapeHtml(n.id) + '">' +
+        '<div style="display:flex;justify-content:space-between;width:100%;gap:8px;">' +
+          '<span class="mono num" style="color:var(--ink-secondary);">Beat #' + beatNum + ' · ' + escapeHtml(n.updated_by) + '</span>' +
+          '<span class="status-tag st-' + escapeHtml(n.status) + '">' + escapeHtml(n.status) + '</span>' +
+        '</div>' +
+        '<strong style="font-size:12.8px;">' + escapeHtml(n.title) + '</strong>' +
+        '<span class="mono" style="color:var(--ink-muted);">' + escapeHtml(n.label) + ' · ' + escapeHtml(n.updated_at) + '</span>' +
+      '</button>';
+    }).join('');
+
+    feed.querySelectorAll('[data-beat]').forEach(function (b) {
+      b.onclick = function () {
+        state.timelineStep = Number(b.getAttribute('data-beat'));
+        document.getElementById('timeline-slider').value = String(state.timelineStep);
+        selectNode(b.getAttribute('data-id'), true);
+        refreshAllViews();
+      };
+    });
+
+    document.getElementById('bloodshot-scene-code').textContent = buildBloodshotFilmSource();
+  }
+
+  /* ------------------------------------------------------------------
+   * 12. LENS SWITCHER, CONTROLS & KEYBOARD SHORTCUTS
+   * ------------------------------------------------------------------ */
+  function switchLens(lensId) {
+    state.activeLens = String(lensId);
+    document.querySelectorAll('.lens-tab').forEach(function (t) {
+      t.setAttribute('aria-selected', t.getAttribute('data-lens') === state.activeLens ? 'true' : 'false');
+    });
+    document.querySelectorAll('.lens-panel').forEach(function (p) {
+      p.classList.toggle('active', p.id === 'lens-' + state.activeLens);
+    });
+    refreshAllViews();
+  }
+
+  function refreshAllViews() {
+    renderRail();
+    renderBlastBanner();
+    renderInspector('lens1-inspector');
+    if (state.activeLens === '2') renderLens2();
+    if (state.activeLens === '3') renderLens3();
+    renderTimelineAndLens4();
+  }
+
+  document.querySelectorAll('.lens-tab').forEach(function (tab) {
+    tab.onclick = function () { switchLens(tab.getAttribute('data-lens')); };
+  });
+
+  document.getElementById('btn-layout-dag').onclick = function () {
+    state.layoutMode = 'dag';
+    computeTargets();
+    document.getElementById('btn-layout-dag').classList.add('btn-active');
+    document.getElementById('btn-layout-force').classList.remove('btn-active');
+  };
+
+  document.getElementById('btn-layout-force').onclick = function () {
+    state.layoutMode = 'force';
+    document.getElementById('btn-layout-force').classList.add('btn-active');
+    document.getElementById('btn-layout-dag').classList.remove('btn-active');
+  };
+
+  document.getElementById('btn-blast-toggle').onclick = function () {
+    state.blastOn = !state.blastOn;
+    const btn = document.getElementById('btn-blast-toggle');
+    btn.setAttribute('aria-pressed', state.blastOn ? 'true' : 'false');
+    if (state.blastOn) state.shockwaveStartMs = performance.now();
+    renderRail();
+    renderBlastBanner();
+  };
+
+  document.getElementById('blast-hops').onchange = function (e) {
+    state.blastHops = Number(e.target.value);
+    state.shockwaveStartMs = performance.now();
+    renderRail();
+    renderBlastBanner();
+  };
+
+  document.getElementById('btn-pin-mode').onclick = function () {
+    state.pinMode = !state.pinMode;
+    const btn = document.getElementById('btn-pin-mode');
+    btn.setAttribute('aria-pressed', state.pinMode ? 'true' : 'false');
+    btn.classList.toggle('btn-active', state.pinMode);
+    if (state.pinMode) showToast('Click anywhere on the constellation stage to drop a review pin');
+  };
+
+  document.getElementById('btn-zoom-in').onclick = function () {
+    state.zoom = Math.min(2.6, state.zoom * 1.18);
+  };
+  document.getElementById('btn-zoom-out').onclick = function () {
+    state.zoom = Math.max(0.45, state.zoom / 1.18);
+  };
+  document.getElementById('btn-zoom-fit').onclick = function () {
+    state.camX = 0;
+    state.camY = 0;
+    state.zoom = 1.0;
+  };
+
+  document.getElementById('global-search').oninput = function (e) {
+    state.searchQuery = e.target.value.trim().toLowerCase();
+    renderRail();
+  };
+
+  /* Theme Toggle (Obsidian #0b0d12 <-> Light Editorial) */
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    document.getElementById('theme-label').textContent = theme === 'dark' ? 'Light Mode' : 'Obsidian Mode';
+    try { localStorage.setItem('florque_studio_theme', theme); } catch (_e) {}
+    renderRail();
+  }
+  document.getElementById('btn-theme-toggle').onclick = function () {
+    const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+    applyTheme(cur === 'dark' ? 'light' : 'dark');
+  };
+  try {
+    const savedTheme = localStorage.getItem('florque_studio_theme');
+    if (savedTheme === 'light' || savedTheme === 'dark') applyTheme(savedTheme);
+  } catch (_e) {}
+
+  /* Lens 2 Draft Creation & Batch Approve */
+  document.getElementById('btn-approve-all').onclick = function () {
+    const props = state.nodes.filter(function (n) { return n.status === 'proposed'; });
+    props.forEach(function (n) { n.status = 'active'; n.updated_by = 'human'; });
+    showToast('Approved ' + props.length + ' quarantined proposals');
+    refreshAllViews();
+  };
+
+  document.getElementById('btn-create-draft').onclick = function () {
+    const cls = document.getElementById('draft-class').value;
+    const titleEl = document.getElementById('draft-title');
+    const title = titleEl.value.trim();
+    const targetId = document.getElementById('draft-target').value;
+    if (!title) {
+      showToast('Enter a title for the progressive draft proposal');
+      return;
+    }
+    const id = 'prop-' + String(state.nodes.length + 1);
+    const nowIso = new Date().toISOString().slice(0, 19) + 'Z';
+    const newNode = {
+      id: id,
+      class: cls,
+      label: cls === 'WorkItem' ? 'WorkItem:task' : cls.replace(/^dom_/, ''),
+      title: title,
+      status: 'proposed',
+      updated_by: 'human',
+      updated_at: nowIso,
+      data: {
+        kind: cls === 'WorkItem' ? 'task' : 'medium',
+        summary: 'Progressive draft created in Epistemic Quarantine Desk.',
+        warnings: ['Saved with --draft progressive validation; approve to promote to active truth.']
+      },
+      x: 0, y: 0, tx: 0, ty: 0, vx: 0, vy: 0
+    };
+    state.nodes.push(newNode);
+    state.byId[id] = newNode;
+    if (cls === 'WorkItem') {
+      const initNode = state.nodes.find(function (n) { return n.data && n.data.kind === 'initiative'; }) || state.nodes[0];
+      if (initNode) state.edges.push({ from: id, to: initNode.id, slot: 'part_of' });
+      if (targetId) state.edges.push({ from: id, to: targetId, slot: 'targets' });
+    } else if (targetId) {
+      state.edges.push({ from: id, to: targetId, slot: 'affects' });
+    }
+    titleEl.value = '';
+    state.sortedTimeline = state.nodes.slice().sort(function (a, b) {
+      return (a.updated_at || '').localeCompare(b.updated_at || '');
+    });
+    state.timelineStep = state.sortedTimeline.length;
+    document.getElementById('timeline-slider').max = String(state.sortedTimeline.length);
+    document.getElementById('timeline-slider').value = String(state.sortedTimeline.length);
+    computeTargets();
+    syncMutationToServer('/api/remember', { type: cls, id: id, draft: true, props: { title: title, status: 'proposed' } });
+    selectNode(id, true);
+    renderLens2();
+    showToast('Created progressive draft ' + id + ' in Quarantine Inbox');
+  };
+
+  /* Lens 3 Add Type, Output Tabs, Copy & Download */
+  document.getElementById('btn-add-type').onclick = function () {
+    const idx = state.schemaDraft.types.length + 1;
+    state.schemaDraft.types.push({
+      name: 'CustomEntity' + idx,
+      description: 'Describe what this type represents.',
+      fields: [{ name: 'title', type: 'string', required: true, list: false }],
+      links: [{ name: 'part_of', to: state.schemaDraft.types[0].name, many: false, required: true }],
+      rules: []
+    });
+    state.selectedTypeIdx = state.schemaDraft.types.length - 1;
+    renderLens3();
+  };
+
+  function setSchemaTab(tab) {
+    state.schemaOutputTab = tab;
+    document.getElementById('btn-out-yaml').classList.toggle('btn-active', tab === 'yaml');
+    document.getElementById('btn-out-mcp').classList.toggle('btn-active', tab === 'mcp');
+    document.getElementById('btn-out-openapi').classList.toggle('btn-active', tab === 'openapi');
+    renderSchemaOutput();
+  }
+  document.getElementById('btn-out-yaml').onclick = function () { setSchemaTab('yaml'); };
+  document.getElementById('btn-out-mcp').onclick = function () { setSchemaTab('mcp'); };
+  document.getElementById('btn-out-openapi').onclick = function () { setSchemaTab('openapi'); };
+
+  document.getElementById('btn-apply-schema-live').onclick = loadSchemaDraftIntoConstellation;
+
+  function copyText(txt, label) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () {
+        showToast('Copied ' + label + ' to clipboard');
+      });
+    } else {
+      showToast('Clipboard ready (' + txt.length + ' chars)');
+    }
+  }
+
+  function downloadFile(filename, content, mime) {
+    const blob = new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 500);
+    showToast('Downloaded ' + filename);
+  }
+
+  document.getElementById('btn-copy-schema').onclick = function () {
+    copyText(document.getElementById('schema-output-code').textContent, 'schema definition');
+  };
+  document.getElementById('btn-download-schema').onclick = function () {
+    const ext = state.schemaOutputTab === 'yaml' ? '.yaml' : '.json';
+    downloadFile(state.schemaDraft.key + ext, document.getElementById('schema-output-code').textContent);
+  };
+
+  /* Lens 4 Scrubber & Bloodshot Scene Controls */
+  document.getElementById('timeline-slider').oninput = function (e) {
+    state.timelineStep = Number(e.target.value);
+    refreshAllViews();
+  };
+
+  document.getElementById('btn-play-timeline').onclick = function () {
+    if (state.playingTimer) {
+      clearInterval(state.playingTimer);
+      state.playingTimer = null;
+      document.getElementById('play-label').textContent = 'Replay';
+      return;
+    }
+    if (state.timelineStep >= state.sortedTimeline.length) {
+      state.timelineStep = 1;
+    }
+    document.getElementById('play-label').textContent = 'Pause';
+    state.playingTimer = setInterval(function () {
+      if (state.timelineStep < state.sortedTimeline.length) {
+        state.timelineStep += 1;
+        document.getElementById('timeline-slider').value = String(state.timelineStep);
+        const cur = state.sortedTimeline[state.timelineStep - 1];
+        if (cur) selectNode(cur.id, true);
+        refreshAllViews();
+      } else {
+        clearInterval(state.playingTimer);
+        state.playingTimer = null;
+        document.getElementById('play-label').textContent = 'Replay';
+      }
+    }, 650);
+  };
+
+  document.getElementById('film-bpm').onchange = renderTimelineAndLens4;
+  document.getElementById('film-spec').onchange = renderTimelineAndLens4;
+  document.getElementById('film-audio').onchange = renderTimelineAndLens4;
+
+  document.getElementById('btn-copy-bloodshot').onclick = function () {
+    copyText(document.getElementById('bloodshot-scene-code').textContent, 'Bloodshot .blood film scene');
+  };
+  document.getElementById('btn-download-bloodshot').onclick = function () {
+    downloadFile('florque_memory_replay.blood', document.getElementById('bloodshot-scene-code').textContent);
+  };
+
+  /* Custom GPT / OpenAPI Modal Sheet */
+  document.getElementById('btn-openapi-drawer').onclick = function () {
+    const specPreview = {
+      openapi: '3.1.0',
+      info: {
+        title: 'Florque Single-Binary Memory Actions',
+        version: '0.2.0',
+        description: 'Served directly by dist/mem (`mem serve --port 8420 --token $MEMORY_API_TOKEN`).'
+      },
+      paths: {
+        '/v1/tools/search_memory': { post: { operationId: 'searchMemory', summary: 'Hybrid BM25 + subword RRF + 1-hop graph boost search' } },
+        '/v1/tools/get_context': { post: { operationId: 'getContext', summary: 'Containment chain to root, inherited goals, and domain bridges' } },
+        '/v1/tools/remember_entity': { post: { operationId: 'rememberEntity', summary: 'Validated upsert (progressive proposed draft or enforced active/done)' } },
+        '/v1/tools/remember_batch': { post: { operationId: 'rememberBatch', summary: 'Atomic topological multi-node + Deliverable proof-of-work upsert' } },
+        '/v1/tools/configure_memory_space': { post: { operationId: 'configureMemorySpace', summary: 'Zero-YAML plain-English domain creator (5 starter presets)' } }
+      }
+    };
+    document.getElementById('openapi-preview-box').textContent = JSON.stringify(specPreview, null, 2);
+    document.getElementById('openapi-backdrop').classList.add('open');
+  };
+  document.getElementById('btn-close-openapi').onclick = function () {
+    document.getElementById('openapi-backdrop').classList.remove('open');
+  };
+  document.getElementById('openapi-backdrop').onclick = function (e) {
+    if (e.target.id === 'openapi-backdrop') {
+      document.getElementById('openapi-backdrop').classList.remove('open');
+    }
+  };
+
+  /* Keyboard Shortcuts (`/`, `1..4`, `Escape`) */
+  window.addEventListener('keydown', function (e) {
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+    const inInput = tag === 'input' || tag === 'textarea' || tag === 'select';
+    if (e.key === 'Escape') {
+      document.getElementById('openapi-backdrop').classList.remove('open');
+      if (inInput) e.target.blur();
+      return;
+    }
+    if (inInput) return;
+    if (e.key === '/') {
+      e.preventDefault();
+      document.getElementById('global-search').focus();
+    } else if (['1', '2', '3', '4'].indexOf(e.key) !== -1 && !e.metaKey && !e.ctrlKey) {
+      switchLens(e.key);
+    }
+  });
+
+  /* Boot Studio */
+  hydrateBundle(state.bundle);
+  selectNode('wi-prop-webhook', false);
+  requestAnimationFrame(stepPhysicsAndDraw);
+  tryConnectLiveServer();
+})();
+</script>
+</body>
+</html>

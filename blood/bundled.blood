@@ -1,0 +1,810 @@
+/// 100% embedded single-binary ontology & bridge catalog.
+/// Compiles `workgraph`, `workgraph_lite`, `architecture`, `family_tree`, `workgraph-architecture` bridges,
+/// and all 5 plain-English starter schemas directly into `dist/mem` so the single binary runs in any empty
+/// directory with zero sidecar YAML files on disk.
+namespace florque_memory
+
+pub const EMBEDDED_WORKGRAPH_YAML: str = r##"
+id: https://example.org/workgraph
+name: workgraph
+version: "0.3"
+title: Work Graph Ontology
+description: >-
+  Minimal ontology for an agentic program-management graph.
+  One root (Project), typed work & goal trees under it, and proof-of-work Deliverables.
+prefixes:
+  linkml: https://w3id.org/linkml/
+  wg: https://example.org/workgraph/
+default_prefix: wg
+default_range: string
+imports:
+  - linkml:types
+enums:
+  Status:
+    permissible_values:
+      proposed: {description: "Suggested by an agent, awaiting review."}
+      active: {description: "Accepted and in progress."}
+      done: {description: "Completed with proof-of-work Deliverable."}
+      cancelled: {description: "Stopped before completion."}
+      archived: {description: "Historical; omitted from active context."}
+  GoalLevel:
+    permissible_values:
+      objective:
+        description: "Qualitative outcome."
+        annotations: {allowed_parent: "Project"}
+      key_result:
+        description: "Measurable target proving an objective."
+        annotations: {allowed_parent: "Goal:objective"}
+  WorkKind:
+    permissible_values:
+      initiative:
+        description: "Bundle of work pursuing goals."
+        annotations: {allowed_parent: "Project", requires: "serves"}
+      epic:
+        description: "Optional chunk of an initiative."
+        annotations: {allowed_parent: "WorkItem:initiative"}
+      task:
+        description: "Smallest unit one actor can finish."
+        annotations: {allowed_parent: "Project,WorkItem:epic,WorkItem:initiative"}
+      bug:
+        description: "Something broken that must be fixed."
+        annotations: {allowed_parent: "Project,WorkItem:epic,WorkItem:initiative"}
+  DocKind:
+    permissible_values:
+      spec: {}
+      design: {}
+      guideline: {}
+      reference: {}
+  DeliverableKind:
+    permissible_values:
+      commit: {}
+      pull_request: {}
+      document: {}
+      other: {}
+  SignalKind:
+    permissible_values:
+      metric: {}
+      feedback: {}
+      research: {}
+      experiment: {}
+  ActorKind:
+    permissible_values:
+      person: {}
+      team: {}
+      agent: {}
+  Role:
+    permissible_values:
+      admin: {}
+      contributor: {}
+      viewer: {}
+slots:
+  id: {identifier: true}
+  title: {required: true}
+  summary: {required: true}
+  status: {range: Status, required: true}
+  created_at: {range: datetime}
+  updated_at: {range: datetime}
+  target: {}
+  acceptance_criteria: {}
+  due: {range: date}
+  uri: {}
+  observed_at: {range: datetime}
+  value: {}
+  source: {}
+  handle: {}
+  part_of:
+    multivalued: false
+    annotations: {edge: true}
+  serves:
+    range: Goal
+    multivalued: true
+    annotations: {edge: true}
+  depends_on:
+    range: WorkItem
+    multivalued: true
+    annotations: {edge: true}
+  about:
+    multivalued: true
+    annotations: {edge: true}
+  member_of:
+    multivalued: true
+    annotations:
+      edge: true
+      edge_properties: "role: Role (required)"
+  owned_by:
+    range: Actor
+    multivalued: false
+    annotations: {edge: true}
+  produces:
+    range: Deliverable
+    multivalued: true
+    annotations: {edge: true}
+classes:
+  Node:
+    abstract: true
+    slots: [id, title, summary, status, created_at, updated_at, owned_by]
+  Project:
+    is_a: Node
+    description: "Root container for one product or effort."
+    annotations: {branch: root}
+  Goal:
+    is_a: Node
+    description: "Desired outcome (objective) or measurable target (key_result)."
+    annotations: {branch: goals}
+    slots: [target, due, part_of]
+    slot_usage:
+      part_of:
+        any_of: [{range: Goal}, {range: Project}]
+        required: true
+    attributes:
+      level: {range: GoalLevel, required: true}
+    rules:
+      - description: A key result must be measurable.
+        preconditions:
+          slot_conditions:
+            level: {equals_string: key_result}
+        postconditions:
+          slot_conditions:
+            target: {required: true}
+  WorkItem:
+    is_a: Node
+    description: "Unit of work (initiative, epic, task, bug)."
+    annotations: {branch: execution}
+    slots: [acceptance_criteria, due, part_of, serves, depends_on, produces]
+    slot_usage:
+      part_of:
+        any_of: [{range: WorkItem}, {range: Project}]
+        required: true
+    attributes:
+      kind: {range: WorkKind, required: true}
+    rules:
+      - description: An initiative must serve at least one goal.
+        preconditions:
+          slot_conditions:
+            kind: {equals_string: initiative}
+        postconditions:
+          slot_conditions:
+            serves: {required: true}
+      - description: A done work item must have at least one deliverable.
+        preconditions:
+          slot_conditions:
+            status: {equals_string: done}
+        postconditions:
+          slot_conditions:
+            produces: {required: true}
+  Deliverable:
+    is_a: Node
+    description: "Concrete proof-of-work output (commit, PR, document)."
+    annotations: {branch: execution}
+    slots: [uri, part_of]
+    slot_usage:
+      part_of: {range: Project, required: true}
+    attributes:
+      kind: {range: DeliverableKind, required: true}
+  Document:
+    is_a: Node
+    description: "Pointer + summary for specs, designs, guidelines, references."
+    annotations: {branch: knowledge}
+    slots: [uri, part_of, about]
+    slot_usage:
+      part_of: {range: Project, required: true}
+      about:
+        any_of: [{range: WorkItem}, {range: Goal}, {range: Project}]
+    attributes:
+      kind: {range: DocKind, required: true}
+  Signal:
+    is_a: Node
+    description: "Observed metric, feedback, research finding, or experiment."
+    annotations: {branch: evidence}
+    slots: [observed_at, value, source, part_of, about]
+    slot_usage:
+      part_of: {range: Project, required: true}
+      about:
+        any_of: [{range: Goal}, {range: WorkItem}, {range: Project}]
+    attributes:
+      kind: {range: SignalKind, required: true}
+  Actor:
+    is_a: Node
+    description: "Person, team, or AI agent."
+    annotations: {branch: organization}
+    slots: [handle, part_of, member_of]
+    slot_usage:
+      part_of: {range: Actor}
+      member_of: {range: Project}
+    attributes:
+      kind: {range: ActorKind, required: true}
+"##
+
+pub const EMBEDDED_WORKGRAPH_LITE_YAML: str = r##"
+name: workgraph_lite
+version: "2.0"
+title: Lightweight Work Graph
+description: Low-ceremony structured work memory with proof-of-work Deliverables on done.
+enums:
+  Status: [proposed, active, done, cancelled, archived]
+  WorkKind: [initiative, epic, task, bug]
+  DeliverableKind: [commit, pull_request, document, other]
+types:
+  Project:
+    description: Root container for one product, repo, or effort.
+    branch: root
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+  Goal:
+    description: Outcome or measurable target explaining why work exists.
+    branch: goals
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      target: {}
+    links:
+      part_of: {to: [Project, Goal], required: true}
+  Deliverable:
+    description: Concrete proof-of-work artifact (commit SHA, PR URL, or doc path).
+    branch: execution
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      kind: {type: DeliverableKind, required: true}
+      uri: {required: true}
+    links:
+      part_of: {to: Project, required: true}
+  WorkItem:
+    description: Planned or active unit of work (task, bug, epic, or initiative).
+    branch: execution
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      kind: {type: WorkKind, required: true}
+      acceptance_criteria: {}
+    links:
+      part_of: {to: [Project, WorkItem], required: true}
+      serves: {to: Goal, many: true}
+      depends_on: {to: WorkItem, many: true}
+      produces: {to: Deliverable, many: true}
+    rules:
+      - description: A completed work item must link at least one Deliverable as proof of work.
+        when: {status: done}
+        require: [produces]
+"##
+
+pub const EMBEDDED_ARCHITECTURE_YAML: str = r##"
+id: https://example.org/ontology/architecture
+name: architecture
+version: "1.1"
+title: Minimal Architecture Ontology
+description: Software system architecture for blast-radius, SPOF, ADR, and scaling governance.
+default_range: string
+imports: [linkml:types]
+slots:
+  id: {identifier: true}
+  name: {required: true}
+  description: {}
+  tags: {multivalued: true}
+  owner: {}
+  evidence: {multivalued: true}
+classes:
+  NamedThing:
+    abstract: true
+    slots: [id, name, description, tags, owner]
+  System:
+    is_a: NamedThing
+    description: Top-level system or bounded context.
+    attributes:
+      components: {range: Component, multivalued: true, annotations: {edge: true}}
+      business_goals: {multivalued: true}
+  Component:
+    is_a: NamedThing
+    description: Deployable or logically distinct building block.
+    attributes:
+      kind: {range: ComponentKind, required: true}
+      part_of: {range: Component, annotations: {edge: true}}
+      technology: {}
+      criticality: {range: Criticality}
+      stateless: {range: boolean}
+      scaling_model: {range: ScalingModel}
+      redundancy: {}
+      environments: {multivalued: true}
+      lifecycle: {range: Lifecycle}
+      owns_data: {range: DataEntity, multivalued: true, annotations: {edge: true}}
+  Interaction:
+    is_a: NamedThing
+    description: Directed dependency edge between two components.
+    attributes:
+      source: {range: Component, required: true, annotations: {edge: true}}
+      target: {range: Component, required: true, annotations: {edge: true}}
+      protocol: {}
+      mode: {range: InteractionMode}
+      contract: {}
+      criticality: {range: Criticality}
+      failure_behavior: {}
+  DataEntity:
+    is_a: NamedThing
+    description: Significant dataset or store owned by a component.
+    attributes:
+      sensitivity: {range: Sensitivity}
+      growth: {}
+      consistency: {}
+  Flow:
+    is_a: NamedThing
+    description: Critical end-to-end user or business journey.
+    attributes:
+      steps: {range: Interaction, multivalued: true, annotations: {edge: true}}
+      criticality: {range: Criticality}
+  QualityObjective:
+    is_a: NamedThing
+    description: SLO, latency, or capacity target.
+    attributes:
+      attribute: {range: QualityAttribute, required: true}
+      applies_to: {range: NamedThing, multivalued: true, annotations: {edge: true}}
+      target: {}
+      current: {}
+      unit: {}
+      measured_at: {range: date}
+  Decision:
+    is_a: NamedThing
+    description: Architectural decision record (ADR).
+    attributes:
+      status: {range: DecisionStatus}
+      rationale: {}
+      alternatives_considered: {multivalued: true}
+      affects: {range: NamedThing, multivalued: true, annotations: {edge: true}}
+  Finding:
+    is_a: NamedThing
+    description: Discovered risk, SPOF, bottleneck, or security gap.
+    slots: [evidence]
+    attributes:
+      category: {range: FindingCategory, required: true}
+      severity: {range: Severity, required: true}
+      affects: {range: NamedThing, multivalued: true, required: true, annotations: {edge: true}}
+      violates: {range: QualityObjective, multivalued: true, annotations: {edge: true}}
+      status: {range: FindingStatus}
+  Improvement:
+    is_a: NamedThing
+    description: Planned architectural remediation.
+    attributes:
+      addresses: {range: Finding, multivalued: true, required: true, annotations: {edge: true}}
+      change_type: {range: ChangeType}
+      impact: {range: Level}
+      effort: {range: Level}
+      depends_on: {range: Improvement, multivalued: true, annotations: {edge: true}}
+      work_ref: {}
+      status: {range: ImprovementStatus}
+enums:
+  ComponentKind:
+    permissible_values: [service, frontend, datastore, queue_or_stream, batch_job, library, gateway, infrastructure, external_system, boundary]
+  InteractionMode:
+    permissible_values: [sync_request, async_message, event_stream, batch_transfer, shared_storage]
+  Criticality:
+    permissible_values: [low, medium, high, critical]
+  Sensitivity:
+    permissible_values: [public, internal, confidential, regulated]
+  Level:
+    permissible_values: [low, medium, high]
+  ScalingModel:
+    permissible_values: [horizontal, vertical, none, unknown]
+  Lifecycle:
+    permissible_values: [planned, active, deprecated, retired]
+  QualityAttribute:
+    permissible_values: [availability, latency, throughput, scalability, resilience, security, cost, maintainability, observability, data_integrity]
+  DecisionStatus:
+    permissible_values: [proposed, accepted, superseded, rejected]
+  Severity:
+    permissible_values: [info, low, medium, high, critical]
+  FindingCategory:
+    permissible_values: [single_point_of_failure, bottleneck, scalability_limit, tight_coupling, cascading_failure_risk, data_ownership_conflict, missing_observability, security_gap, cost_inefficiency, tech_obsolescence, undocumented_area]
+  FindingStatus:
+    permissible_values: [open, accepted_risk, planned, resolved]
+  ChangeType:
+    permissible_values: [refactor, replace, split, merge, add_capacity, add_redundancy, add_observability, remove]
+  ImprovementStatus:
+    permissible_values: [proposed, planned, in_progress, done, dropped]
+"##
+
+pub const EMBEDDED_FAMILY_TREE_YAML: str = r##"
+id: https://example.org/family_tree
+name: family_tree
+version: "1.0"
+title: Family Tree Ontology (GEDCOM-aligned)
+description: Evidence-first genealogy memory for people, families, life events, places, and cited sources.
+default_range: string
+imports: [linkml:types]
+enums:
+  Status:
+    permissible_values: [proposed, confirmed, disputed, archived]
+  Sex:
+    permissible_values: [male, female, intersex, unknown]
+  FamilyKind:
+    permissible_values: [marriage, civil_union, partnership, unknown]
+  Pedigree:
+    permissible_values: [birth, adopted, foster, step, unknown]
+  EventKind:
+    permissible_values: [birth, baptism, death, burial, engagement, marriage, divorce, residence, occupation, education, military_service, census, emigration, immigration, naturalization, deportation, other]
+  EventRole:
+    permissible_values: [principal, parent, witness, godparent, officiant, other]
+  PlaceKind:
+    permissible_values: [country, region, district, settlement, parish, cemetery, address]
+  SourceKind:
+    permissible_values: [civil_record, church_record, census, military, migration, newspaper, book, oral, dna, online_tree, other]
+  CitationQuality:
+    permissible_values: [unreliable, questionable, secondary, primary]
+slots:
+  id: {identifier: true}
+  title: {required: true}
+  summary: {}
+  status: {range: Status, required: true}
+  created_at: {range: datetime}
+  updated_at: {range: datetime}
+  notes: {}
+  given_names: {}
+  surname: {}
+  other_names: {multivalued: true}
+  sex: {range: Sex}
+  living: {range: boolean}
+  date: {range: date}
+  date_text: {}
+  age: {}
+  latitude: {range: float}
+  longitude: {range: float}
+  modern_name: {}
+  author: {}
+  repository: {}
+  uri: {}
+  part_of: {multivalued: false, annotations: {edge: true}}
+  child_of: {range: Family, multivalued: true, annotations: {edge: true, edge_properties: "pedigree: Pedigree"}}
+  partner_in: {range: Family, multivalued: true, annotations: {edge: true}}
+  about: {multivalued: true, annotations: {edge: true, edge_properties: "role: EventRole"}}
+  occurred_at: {range: Place, multivalued: false, annotations: {edge: true}}
+  cites: {range: Source, multivalued: true, annotations: {edge: true, edge_properties: "page: string, quality: CitationQuality"}}
+classes:
+  Record:
+    abstract: true
+    slots: [id, title, summary, status, notes, created_at, updated_at]
+  FamilyTree:
+    is_a: Record
+    annotations: {branch: root}
+  Person:
+    is_a: Record
+    annotations: {branch: people}
+    slots: [given_names, surname, other_names, sex, living, part_of, child_of, partner_in, cites]
+    slot_usage:
+      part_of: {range: FamilyTree, required: true}
+  Family:
+    is_a: Record
+    annotations: {branch: people}
+    slots: [part_of, cites]
+    slot_usage:
+      part_of: {range: FamilyTree, required: true}
+    attributes:
+      kind: {range: FamilyKind, required: true}
+  Event:
+    is_a: Record
+    annotations: {branch: evidence}
+    slots: [date, date_text, age, part_of, about, occurred_at, cites]
+    slot_usage:
+      part_of: {range: FamilyTree, required: true}
+      about: {any_of: [{range: Person}, {range: Family}], required: true}
+    attributes:
+      kind: {range: EventKind, required: true}
+  Place:
+    is_a: Record
+    annotations: {branch: geography}
+    slots: [latitude, longitude, modern_name, part_of]
+    slot_usage:
+      part_of: {any_of: [{range: Place}, {range: FamilyTree}], required: true}
+    attributes:
+      kind: {range: PlaceKind, required: true}
+  Source:
+    is_a: Record
+    annotations: {branch: evidence}
+    slots: [author, repository, uri, part_of]
+    slot_usage:
+      part_of: {range: FamilyTree, required: true}
+    attributes:
+      kind: {range: SourceKind, required: true}
+"##
+
+pub const EMBEDDED_STORY_WORLDBUILDING_YAML: str = r##"
+name: story_worldbuilding
+version: "1.0"
+title: Story & Worldbuilding Canon Memory
+description: Canon continuity memory for characters, factions, locations, chapters, and lore rules.
+enums:
+  Status: [proposed, active, done, archived]
+  CanonTier: [draft_idea, established_canon, retconned]
+types:
+  World:
+    description: Root story universe or book series.
+    branch: root
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+  Location:
+    description: Region, city, building, or realm in the world.
+    branch: geography
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+    links:
+      part_of: {to: [World, Location], required: true}
+  Faction:
+    description: Guild, house, organization, or alliance.
+    branch: society
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+    links:
+      part_of: {to: World, required: true}
+      headquartered_at: {to: Location}
+  Character:
+    description: Named character with traits, motives, and relationships.
+    branch: cast
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      canon: {type: CanonTier, required: true}
+      motivation: {}
+      traits: {list: true}
+    links:
+      part_of: {to: World, required: true}
+      affiliated_with: {to: Faction, many: true}
+      located_at: {to: Location}
+      knows: {to: Character, many: true}
+  ChapterScene:
+    description: Narrative chapter or scene that establishes canon events.
+    branch: narrative
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      chapter_number: {type: integer}
+    links:
+      part_of: {to: World, required: true}
+      features: {to: Character, many: true, required: true}
+      set_in: {to: Location}
+"##
+
+pub const EMBEDDED_MARKETING_CLAIMS_YAML: str = r##"
+name: marketing_claims
+version: "1.0"
+title: Marketing Claims & Proof Memory
+description: Governed product claims, audiences, evidence artifacts, and published copy.
+enums:
+  Status: [proposed, active, done, archived]
+  ClaimState: [draft, verified, withdrawn]
+types:
+  CampaignSpace:
+    description: Root brand or product marketing workspace.
+    branch: root
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+  Audience:
+    description: Customer segment or buyer persona.
+    branch: market
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      pain_points: {list: true}
+    links:
+      part_of: {to: CampaignSpace, required: true}
+  ProofArtifact:
+    description: Benchmark report, customer study, or legal sign-off backing a claim.
+    branch: evidence
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      uri: {required: true}
+    links:
+      part_of: {to: CampaignSpace, required: true}
+  Claim:
+    description: Factual product assertion requiring proof once verified.
+    branch: governance
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      claim_state: {type: ClaimState, required: true}
+    links:
+      part_of: {to: CampaignSpace, required: true}
+      backed_by: {to: ProofArtifact, many: true}
+    rules:
+      - description: A verified claim must link at least one ProofArtifact.
+        when: {claim_state: verified}
+        require: [backed_by]
+  PublishedCopy:
+    description: Landing page, email, or launch post relying on claims.
+    branch: execution
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      uri: {}
+    links:
+      part_of: {to: CampaignSpace, required: true}
+      targets_audience: {to: Audience, many: true}
+      asserts_claim: {to: Claim, many: true, required: true}
+"##
+
+pub const EMBEDDED_COMPLIANCE_AUDIT_YAML: str = r##"
+name: compliance_audit
+version: "1.0"
+title: Compliance Controls & Evidence Memory
+description: Frameworks, controls, evidence artifacts, and audit findings with proof requirements.
+enums:
+  Status: [proposed, active, done, archived]
+  ControlState: [planned, implemented, verified, failing]
+  RiskLevel: [low, medium, high, critical]
+types:
+  AuditProgram:
+    description: Root compliance program (SOC2, ISO27001, HIPAA, GDPR).
+    branch: root
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+  Evidence:
+    description: Concrete log, screenshot, policy doc, or automated check output.
+    branch: evidence
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      uri: {required: true}
+      collected_on: {type: date}
+    links:
+      part_of: {to: AuditProgram, required: true}
+  Control:
+    description: Security or operational control requiring evidence when verified.
+    branch: controls
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      control_state: {type: ControlState, required: true}
+      owner_handle: {}
+    links:
+      part_of: {to: AuditProgram, required: true}
+      proven_by: {to: Evidence, many: true}
+    rules:
+      - description: A verified compliance control must link at least one Evidence record.
+        when: {control_state: verified}
+        require: [proven_by]
+  AuditGap:
+    description: Risk or non-conformity discovered during review.
+    branch: findings
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      summary: {required: true}
+      status: {type: Status, required: true}
+      risk: {type: RiskLevel, required: true}
+    links:
+      part_of: {to: AuditProgram, required: true}
+      affects_control: {to: Control, many: true, required: true}
+"##
+
+pub const EMBEDDED_WORKGRAPH_ARCH_BRIDGES_YAML: str = r##"
+name: workgraph-architecture
+bridges:
+  - name: scope
+    from: WorkItem
+    to: [System]
+    description: This initiative covers that system.
+  - name: targets
+    from: WorkItem
+    to: [Component]
+    description: This work changes that component.
+  - name: addresses
+    from: WorkItem
+    to: [Finding]
+    description: This work resolves that finding.
+  - name: changes
+    from: WorkItem
+    to: [DataEntity]
+    description: This work changes that data entity.
+  - name: implements
+    from: WorkItem
+    to: [Decision]
+    description: This work carries out that decision.
+  - name: measures
+    from: Signal
+    to: [Component, System]
+    description: This observation measures that component or system.
+  - name: realizes
+    from: Deliverable
+    to: [Component, DataEntity]
+    description: This deliverable realizes that component or data entity.
+"##
+
+pub const EMBEDDED_WORKGRAPH_LITE_ARCH_BRIDGES_YAML: str = r##"
+name: workgraph-lite-architecture
+bridges:
+  - name: scope
+    from: WorkItem
+    to: [System]
+    description: This work covers that system.
+  - name: targets
+    from: WorkItem
+    to: [Component]
+    description: This work changes that component.
+  - name: addresses
+    from: WorkItem
+    to: [Finding]
+    description: This work resolves that finding.
+  - name: changes
+    from: WorkItem
+    to: [DataEntity]
+    description: This work changes that data entity.
+  - name: implements
+    from: WorkItem
+    to: [Decision]
+    description: This work carries out that decision.
+  - name: realizes
+    from: Deliverable
+    to: [Component, DataEntity]
+    description: This deliverable realizes that component or data entity.
+"##
+
+/// Looks up an embedded ontology YAML by bundled name (works with ZERO external files on disk!).
+pub fn lookup_embedded_ontology_yaml(spec: str) -> Option<str> {
+    let key = ascii_lower(spec.trim())
+    if key == "workgraph" || key == "workgraph_linkml" {
+        .Some(EMBEDDED_WORKGRAPH_YAML)
+    } else if key == "workgraph_lite" || key == "workgraph-lite" || key == "projects_tasks" {
+        .Some(EMBEDDED_WORKGRAPH_LITE_YAML)
+    } else if key == "architecture" || key == "architecture_linkml" {
+        .Some(EMBEDDED_ARCHITECTURE_YAML)
+    } else if key == "family_tree" || key == "family_tree_linkml" || key == "genealogy_research" || key == "genealogy" {
+        .Some(EMBEDDED_FAMILY_TREE_YAML)
+    } else if key == "story_worldbuilding" || key == "story" || key == "worldbuilding" {
+        .Some(EMBEDDED_STORY_WORLDBUILDING_YAML)
+    } else if key == "marketing_claims" || key == "marketing" {
+        .Some(EMBEDDED_MARKETING_CLAIMS_YAML)
+    } else if key == "compliance_audit" || key == "compliance" {
+        .Some(EMBEDDED_COMPLIANCE_AUDIT_YAML)
+    } else {
+        .None
+    }
+}
+
+/// Looks up an embedded bridges YAML by bundled name.
+pub fn lookup_embedded_bridges_yaml(spec: str) -> Option<str> {
+    let key = ascii_lower(spec.trim())
+    if key == "workgraph-architecture" || key == "workgraph_architecture" {
+        .Some(EMBEDDED_WORKGRAPH_ARCH_BRIDGES_YAML)
+    } else if key == "workgraph-lite-architecture" || key == "workgraph_lite_architecture" {
+        .Some(EMBEDDED_WORKGRAPH_LITE_ARCH_BRIDGES_YAML)
+    } else {
+        .None
+    }
+}

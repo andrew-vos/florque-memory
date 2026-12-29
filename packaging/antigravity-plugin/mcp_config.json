@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "florque-memory": {
+      "command": "mem",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "MEMORY_VALIDATION": "progressive"
+      }
+    }
+  }
+}

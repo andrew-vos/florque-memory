@@ -1,0 +1,614 @@
+/// Native Zero-Docker HTTP/1.1 + SSE Graph Studio & ChatGPT Custom GPT Actions Server (`mem ui` / `mem serve`)
+/// plus `anomalyco/bloodshot` deterministic `Scene(t_ns: u64) -> Frame` film exporter (`mem export-bloodshot`).
+/// Built directly on `std.sys.Net` (zero OpenSSL/TLS dylibs, works from the single static `dist/mem` binary).
+namespace florque_memory
+
+/// Generates a valid `anomalyco/bloodshot` (`v0.1.0`) deterministic film program in Blood (`Scene(t_ns) -> Frame`)
+/// that renders a 60fps obsidian-stage motion-picture replay of the nodes and bridge arcs in `eng`.
+pub fn render_bloodshot_film_source(eng: OntologyEngine) -> str {
+    let lines: Vec<str> = [
+        "/// Auto-generated `anomalyco/bloodshot` deterministic memory-replay film for `${eng.ontology.title}`.",
+        "/// Build & render 1080p60 MP4 in a Bloodshot checkout:",
+        "///   ./scripts/bloodshot render ${slugify_name(eng.ontology.name).replace("-", "_")}_replay",
+        "namespace films.${slugify_name(eng.ontology.name).replace("-", "_")}_replay",
+        "",
+        "pub const NODE_COUNT: u64 = ${eng.store.nodes.len()}u64",
+        "pub const EDGE_COUNT: u64 = ${eng.store.edges.len()}u64",
+        "pub const BPM: f32 = 120.0",
+        "",
+        "@derive(Copy)",
+        "pub struct GraphCard {",
+        "    pub ordinal: u64",
+        "    pub x: f32",
+        "    pub y: f32",
+        "    pub is_domain: bool",
+        "}",
+        "",
+        "/// Pure deterministic frame function `t_ns: u64 -> Stage` (zero warm heap allocations).",
+        "pub fn draw_memory_frame(mut stage: bloodshot.Stage, t_ns: u64) {",
+        "    let grid = bloodshot.BeatGrid.new(BPM)",
+        "    stage.clear_obsidian() // #0b0d12 calm obsidian canvas",
+    ]
+
+    let n = eng.store.nodes.len()
+    for i in 0..n {
+        let nd = eng.store.nodes[i].clone()
+        let title: str = if nd.props.get_view("title") is .Some(tv) {
+            tv.as_text()
+        } else if nd.props.get_view("name") is .Some(nv) {
+            nv.as_text()
+        } else {
+            nd.id.clone()
+        }
+        let is_dom = nd.cls.starts_with("dom_")
+        let col_x: u64 = if is_dom { 1260u64 } else { 420u64 }
+        let row_y: u64 = 140u64 + (i % 8u64) * 105u64
+        lines.push("    // Node ${i}: ${nd.cls} `${nd.id}`")
+        lines.push("    {")
+        lines.push("        let cue_ns = grid.beat_ns(${i + 1u64}u64)")
+        lines.push("        let alpha = bloodshot.ramp(t_ns, cue_ns, bloodshot.ms(180))")
+        lines.push("        if alpha > 0.001 {")
+        lines.push("            stage.node_pill(${col_x}.0, ${row_y}.0, ${std.json.encode(nd.cls)}, ${std.json.encode(title)}, alpha)")
+        lines.push("        }")
+        lines.push("    }")
+    }
+
+    for ei in 0..eng.store.edges.len() {
+        let ed = eng.store.edges[ei].clone()
+        lines.push("    // Edge ${ei}: `${ed.src}` -[${ed.rel}]-> `${ed.dst}`")
+        lines.push("    stage.edge_beam(${std.json.encode(ed.src)}, ${std.json.encode(ed.dst)}, ${std.json.encode(ed.rel)}, grid.beat_ns(${ei + 1u64}u64), t_ns)")
+    }
+
+    lines.push("}")
+    "${std.text.join(lines, "\n")}\n"
+}
+
+/// Generates a dynamic OpenAPI 3.1.0 specification (`GET /openapi.json`) for ChatGPT Custom GPT Actions
+/// directly from the active ontology inside the single binary.
+pub fn generate_openapi_31_json(eng: OntologyEngine, server_url: str, has_bearer: bool) -> str {
+    let class_names: Vec<str> = []
+    for c in move eng.ontology.concrete_classes() { class_names.push(c.name) }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("openapi", "3.1.0")
+    w.key("info")
+    w.begin_object()
+    w.field_str("title", "Florque Memory Actions API (${eng.ontology.title})")
+    w.field_str("version", VERSION)
+    w.field_str("description", "Deterministic schema-validated graph memory for ChatGPT Custom GPT Actions, Claude, and coding agents. Zero Python, single native Blood binary.")
+    w.end_object()
+
+    w.key("servers")
+    w.begin_array()
+    w.begin_object()
+    w.field_str("url", server_url)
+    w.field_str("description", "Florque Memory Native Blood Server")
+    w.end_object()
+    w.end_array()
+
+    if has_bearer {
+        w.key("security")
+        w.begin_array()
+        w.begin_object()
+        w.key("bearerAuth")
+        w.begin_array()
+        w.end_array()
+        w.end_object()
+        w.end_array()
+    }
+
+    w.key("paths")
+    w.begin_object()
+
+    let tool_routes: Vec<(str, str, str)> = [
+        ("remember_entity", "rememberEntity", "Create or update a typed memory item and its outgoing links."),
+        ("remember_batch", "rememberBatch", "Atomically create or update multiple linked items in one call."),
+        ("link_entities", "linkEntities", "Add a validated directed link between two items."),
+        ("unlink_entities", "unlinkEntities", "Remove a link between two items."),
+        ("recall_context", "recallContext", "Filter items of a type by field values or outgoing links."),
+        ("search_memory", "searchMemory", "Hybrid BM25 + semantic cosine + 1-hop graph search."),
+        ("get_entity", "getEntity", "Get an item and its 1..3 hop graph neighbourhood."),
+        ("get_context", "getContext", "Get full ancestor chain, children, goals, and cross-domain bridges for an item."),
+        ("validate_memory", "validateMemory", "Audit the entire memory graph against schema rules."),
+        ("configure_memory_space", "configureMemorySpace", "Switch to a starter template or create custom memory types in plain JSON without YAML."),
+    ]
+
+    for tr in tool_routes {
+        w.key("/v1/tools/${tr.0}")
+        w.begin_object()
+        w.key("post")
+        w.begin_object()
+        w.field_str("operationId", tr.1)
+        w.field_str("summary", tr.2)
+        w.key("requestBody")
+        w.begin_object()
+        w.field_bool("required", true)
+        w.key("content")
+        w.begin_object()
+        w.key("application/json")
+        w.begin_object()
+        w.key("schema")
+        w.begin_object()
+        w.field_str("type", "object")
+        if tr.0 == "remember_entity" {
+            w.key("properties")
+            w.begin_object()
+            w.key("entity_type")
+            w.begin_object()
+            w.field_str("type", "string")
+            w.key("enum")
+            w.begin_array()
+            for cn in class_names { w.str(cn) }
+            w.end_array()
+            w.end_object()
+            w.key("properties")
+            w.begin_object()
+            w.field_str("type", "object")
+            w.end_object()
+            w.key("draft")
+            w.begin_object()
+            w.field_str("type", "boolean")
+            w.end_object()
+            w.end_object()
+        }
+        w.end_object()
+        w.end_object()
+        w.end_object()
+        w.end_object()
+        w.key("responses")
+        w.begin_object()
+        w.key("200")
+        w.begin_object()
+        w.field_str("description", "Validated memory envelope")
+        w.end_object()
+        w.end_object()
+        w.end_object()
+        w.end_object()
+    }
+
+    w.key("/api/graph")
+    w.begin_object()
+    w.key("get")
+    w.begin_object()
+    w.field_str("operationId", "getFullGraph")
+    w.field_str("summary", "Return all nodes, links, active schema metadata, and validation status.")
+    w.key("responses")
+    w.begin_object()
+    w.key("200")
+    w.begin_object()
+    w.field_str("description", "Full graph snapshot")
+    w.end_object()
+    w.end_object()
+    w.end_object()
+    w.end_object()
+
+    w.end_object() // paths
+
+    w.key("components")
+    w.begin_object()
+    w.key("securitySchemes")
+    w.begin_object()
+    w.key("bearerAuth")
+    w.begin_object()
+    w.field_str("type", "http")
+    w.field_str("scheme", "bearer")
+    w.end_object()
+    w.end_object()
+    w.end_object()
+
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    pretty_json(raw)
+}
+
+/// Builds the `/api/ontology` JSON payload consumed by `ui/studio.html` (and external Studio clients).
+pub fn build_api_ontology_json(eng: OntologyEngine) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    write_ui_schema_fields(mut w, eng.ontology)
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
+}
+
+/// Builds the `/api/graph` JSON payload consumed by `ui/studio.html` (and SSE `graph_updated` frames).
+pub fn build_api_graph_json(eng: OntologyEngine) -> str {
+    let serialized = serialize_graph_jsonl(eng.store)
+    let rev = blake3_hex16(serialized)
+    let val_raw = eng.validate_json()
+    let val_parsed = std.json.Value.parse(val_raw) ?? .Null
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("revision", rev)
+    w.field_str("ontology", eng.ontology.name)
+    w.field_str("title", eng.ontology.title)
+    w.field_str("version", eng.ontology.version)
+    w.field_str("schema_hash", eng.ontology.schema_hash)
+    w.field_str("store_path", eng.store.path)
+    if eng.store.identity is .Some(st) {
+        w.key("identity")
+        write_identity_json(mut w, st)
+    }
+    w.key("nodes")
+    w.begin_array()
+    for n in eng.store.nodes {
+        write_ui_node_entry(mut w, eng.ontology, n)
+    }
+    w.end_array()
+    w.key("edges")
+    w.begin_array()
+    for e in eng.store.edges {
+        let slot_name: str = eng.ontology.slot_for_rel(e.rel) ?? e.rel.clone()
+        w.begin_object()
+        w.field_str("from", e.src)
+        w.field_str("to", e.dst)
+        w.field_str("rel", e.rel)
+        w.field_str("slot", slot_name)
+        let uprops = user_props_only(e.props)
+        if !uprops.is_empty() {
+            w.key("props")
+            write_props_map(mut w, uprops)
+        }
+        w.end_object()
+    }
+    w.end_array()
+    if !(val_parsed is .Null) {
+        w.key("validation")
+        w.value(val_parsed)
+    }
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    pretty_json(raw)
+}
+
+/// Loads `ui/studio.html` from disk if overriding during UI development, otherwise returns the
+/// 100% embedded single-binary 4-Lens Studio HTML (`EMBEDDED_STUDIO_HTML`).
+pub fn resolve_studio_html(eng: OntologyEngine) -> str needs { std.sys.Fs } {
+    let _ = eng
+    let candidates: Vec<str> = ["ui/studio.html", "../ui/studio.html"]
+    for c in candidates {
+        if std.sys.Fs.exists(c) ?? false {
+            let html_opt: Option<str> = try std.sys.Fs.read_text(c)
+            if html_opt is .Some(html) {
+                if !html.trim().is_empty() {
+                    return html
+                }
+            }
+        }
+    }
+    EMBEDDED_STUDIO_HTML
+}
+
+priv fn format_http_response(status_code: u64, status_text: str, content_type: str, body: str) -> str {
+    let body_bytes: [u8] = body
+    "HTTP/1.1 ${status_code} ${status_text}\r\nContent-Type: ${content_type}\r\nContent-Length: ${body_bytes.len()}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n${body}"
+}
+
+priv fn extract_query_param(query: str, wanted_key: str) -> Option<str> {
+    if query.is_empty() { return .None }
+    for pair in query.split("&") {
+        let eq_opt: Option<u64> = try { .Some(pair.find("=")?) } catch { NotFound { .. } => .None }
+        if eq_opt is .Some(at) {
+            let k = pair[0..at].trim()
+            if k == wanted_key {
+                return .Some(pair[at + 1u64..pair.len()].trim())
+            }
+        }
+    }
+    .None
+}
+
+/// Pure HTTP/1.1 request router so every `/api/*`, `/openapi.json`, and `/v1/tools/*` endpoint
+/// is unit-tested deterministically without opening sockets!
+pub fn route_http_request(
+    mut eng: OntologyEngine,
+    raw_req: str,
+    server_url: str,
+    expected_token: Option<str>,
+) -> str needs { std.sys.Fs, std.sys.Clock } {
+    let header_end_opt: Option<u64> = try { .Some(raw_req.find("\r\n\r\n")?) } catch { NotFound { .. } => .None }
+    let (head_block, body_str): (str, str) = match header_end_opt {
+        .Some(at) => (raw_req[0..at].clone(), raw_req[at + 4u64..raw_req.len()].clone()),
+        .None => (raw_req.clone(), ""),
+    }
+
+    let head_lines = head_block.lines()
+    if head_lines.is_empty() {
+        return format_http_response(400u64, "Bad Request", "application/json", r#"{"status":"error","message":"Empty request"}"#)
+    }
+    let req_parts = std.text.split_whitespace(head_lines[0])
+    if req_parts.len() < 2u64 {
+        return format_http_response(400u64, "Bad Request", "application/json", r#"{"status":"error","message":"Malformed request line"}"#)
+    }
+    let method = req_parts[0].clone()
+    let full_target = req_parts[1].clone()
+
+    if method == "OPTIONS" {
+        return format_http_response(204u64, "No Content", "text/plain", "")
+    }
+
+    let qpos_opt: Option<u64> = try { .Some(full_target.find("?")?) } catch { NotFound { .. } => .None }
+    let (path, query): (str, str) = match qpos_opt {
+        .Some(qat) => (full_target[0..qat].clone(), full_target[qat + 1u64..full_target.len()].clone()),
+        .None => (full_target, ""),
+    }
+
+    // Check optional Bearer token on API/tool routes (leaving `/` and `/openapi.json` readable for setup)
+    if expected_token is .Some(tok) {
+        if !tok.is_empty() && path != "/" && path != "/openapi.json" {
+            let want_auth = "Bearer ${tok}"
+            let authed = false
+            for hi in 1..head_lines.len() {
+                let hl = head_lines[hi].trim()
+                if ascii_lower(hl).starts_with("authorization:") {
+                    let actual = hl[14..hl.len()].trim()
+                    if actual == want_auth { authed = true }
+                }
+            }
+            if !authed {
+                return format_http_response(401u64, "Unauthorized", "application/json", r#"{"status":"error","error":"unauthorized","message":"Missing or invalid Bearer token"}"#)
+            }
+        }
+    }
+
+    // Reload latest `graph.jsonl` from disk before serving read/write requests so external CLI/MCP edits appear live
+    if eng.store.path != ":memory:" && (std.sys.Fs.exists(eng.store.path) ?? false) {
+        if (try GraphStore.open(eng.store.path, eng.ontology, false)) is .Ok(fresh_st) {
+            eng.store = fresh_st
+        }
+    }
+
+    if method == "GET" && (path == "/" || path == "/index.html" || path == "/studio.html") {
+        let html = resolve_studio_html(eng)
+        return format_http_response(200u64, "OK", "text/html; charset=utf-8", html)
+    }
+
+    if method == "GET" && path == "/openapi.json" {
+        let spec = generate_openapi_31_json(eng, server_url, expected_token.is_some())
+        return format_http_response(200u64, "OK", "application/json; charset=utf-8", spec)
+    }
+
+    if method == "GET" && path == "/api/ontology" {
+        return format_http_response(200u64, "OK", "application/json; charset=utf-8", build_api_ontology_json(eng))
+    }
+
+    if method == "GET" && path == "/api/graph" {
+        return format_http_response(200u64, "OK", "application/json; charset=utf-8", build_api_graph_json(eng))
+    }
+
+    if method == "GET" && (path == "/api/context" || path.starts_with("/api/context/")) {
+        let nid: str = if path.starts_with("/api/context/") {
+            path[13..path.len()].clone()
+        } else {
+            extract_query_param(query, "id") ?? ""
+        }
+        let res = try eng.context_json(nid, false)
+        return match move res {
+            .Ok(ok_j) => format_http_response(200u64, "OK", "application/json; charset=utf-8", ok_j),
+            .Err(e) => format_http_response(404u64, "Not Found", "application/json; charset=utf-8", error_envelope_json(e)),
+        }
+    }
+
+    if method == "GET" && path == "/api/bloodshot" {
+        let code = render_bloodshot_film_source(eng)
+        return format_http_response(200u64, "OK", "text/plain; charset=utf-8", code)
+    }
+
+    if method == "GET" && path == "/api/events" {
+        let gjson = build_api_graph_json(eng).replace("\n", " ")
+        let sse_body = "retry: 1500\nevent: graph_updated\ndata: ${gjson}\n\n"
+        let sse_bytes: [u8] = sse_body
+        return "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nContent-Length: ${sse_bytes.len()}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n${sse_body}"
+    }
+
+    if method == "POST" && path == "/api/remember" {
+        let body_val = std.json.Value.parse(body_str) ?? .Null
+        if body_val.get_view("items").is_some() {
+            let res = try dispatch_tool_call(mut eng, "remember_batch", body_val)
+            return match move res {
+                .Ok(ok_j) => format_http_response(200u64, "OK", "application/json; charset=utf-8", ok_j),
+                .Err(e) => format_http_response(400u64, "Bad Request", "application/json; charset=utf-8", error_envelope_json(e)),
+            }
+        }
+        let cls_name: str = if body_val.get_view("entity_type") is .Some(ev) {
+            ev.as_str() ?? ""
+        } else if body_val.get_view("type") is .Some(tv) {
+            tv.as_str() ?? ""
+        } else if body_val.get_view("class") is .Some(cv) {
+            cv.as_str() ?? ""
+        } else {
+            ""
+        }
+        let base_props: std.json.Value = if body_val.get_view("properties") is .Some(pv) {
+            pv.to_owned()
+        } else if body_val.get_view("props") is .Some(pv2) {
+            pv2.to_owned()
+        } else {
+            body_val.clone()
+        }
+        let pw = std.json.Writer.new()
+        pw.begin_object()
+        let has_id = false
+        match base_props.clone() {
+            .Object { keys, values } => {
+                let n = std.num.min<u64>(keys.len(), values.len())
+                for idx in 0..n {
+                    let k = keys.get(idx)
+                    let v = values.get(idx)
+                    if k == "id" { has_id = true }
+                    if k != "entity_type" && k != "class" && k != "draft" {
+                        pw.key(k)
+                        pw.value(v)
+                    }
+                }
+            },
+            _ => (),
+        }
+        if !has_id {
+            if body_val.get_view("id") is .Some(idv) {
+                pw.key("id")
+                pw.value(idv.to_owned())
+            }
+        }
+        if body_val.get_view("links") is .Some(lv) {
+            match lv.to_owned() {
+                .Object { keys: lkeys, values: lvals } => {
+                    let ln = std.num.min<u64>(lkeys.len(), lvals.len())
+                    for lidx in 0..ln {
+                        let lk = lkeys.get(lidx)
+                        let lval = lvals.get(lidx)
+                        pw.key(lk)
+                        pw.value(lval)
+                    }
+                },
+                _ => (),
+            }
+        }
+        pw.end_object()
+        let props_v = std.json.Value.parse(std.json.Writer.finish(move pw)) ?? base_props
+        let draft: bool = if body_val.get_view("draft") is .Some(dv) { dv.as_bool() ?? false } else { false }
+        let res = try eng.remember_with_mode_json(cls_name, props_v, draft)
+        return match move res {
+            .Ok(ok_j) => format_http_response(200u64, "OK", "application/json; charset=utf-8", ok_j),
+            .Err(e) => format_http_response(400u64, "Bad Request", "application/json; charset=utf-8", error_envelope_json(e)),
+        }
+    }
+
+    if method == "POST" && path == "/api/approve" {
+        let body_val = std.json.Value.parse(body_str) ?? .Null
+        let nid: str = if body_val.get_view("id") is .Some(iv) { iv.as_str() ?? "" } else { "" }
+        let next_st: str = if body_val.get_view("status") is .Some(sv) { sv.as_str() ?? "active" } else { "active" }
+        let .Some(existing) = eng.store.get_node(nid) else {
+            return format_http_response(404u64, "Not Found", "application/json; charset=utf-8", error_envelope_json(not_found_err("No node `${nid}`")))
+        }
+        let created_deliv_id: Option<str> = .None
+        if body_val.get_view("deliverable") is .Some(dv) {
+            let did: str = if dv.get_view("id") is .Some(div) { div.as_str() ?? "deliv-auto" } else { "deliv-auto" }
+            let dkind: str = if dv.get_view("kind") is .Some(dkv) { dkv.as_str() ?? "commit" } else { "commit" }
+            let duri: str = if dv.get_view("uri") is .Some(duv) { duv.as_str() ?? "" } else { "" }
+            let dtitle: str = if dv.get_view("title") is .Some(dtv) { dtv.as_str() ?? did.clone() } else { did.clone() }
+            let root_proj: Option<str> = .None
+            if eng.ontology.root is .Some(rcls) {
+                for sn in eng.store.nodes {
+                    if sn.cls == rcls && root_proj.is_none() {
+                        root_proj = .Some(sn.id.clone())
+                    }
+                }
+            }
+            let dw = std.json.Writer.new()
+            dw.begin_object()
+            dw.field_str("id", did)
+            dw.field_str("title", dtitle)
+            dw.field_str("summary", "Verified proof-of-work attached in Florque Studio.")
+            dw.field_str("kind", dkind)
+            dw.field_str("uri", duri)
+            dw.field_str("status", "done")
+            if root_proj is .Some(rpid) {
+                dw.field_str("part_of", rpid)
+            }
+            dw.end_object()
+            let deliv_props = std.json.Value.parse(std.json.Writer.finish(move dw)) ?? .Null
+            let dres = try eng.remember_with_mode_json("Deliverable", deliv_props, false)
+            if dres is .Err(de) {
+                return format_http_response(400u64, "Bad Request", "application/json; charset=utf-8", error_envelope_json(de))
+            }
+            created_deliv_id = .Some(did)
+        }
+        let pw = std.json.Writer.new()
+        pw.begin_object()
+        pw.field_str("id", nid)
+        pw.field_str("status", next_st)
+        if body_val.get_view("produces") is .Some(pr) {
+            pw.key("produces")
+            pw.value(pr.to_owned())
+        } else if created_deliv_id is .Some(cdid) {
+            pw.key("produces")
+            pw.begin_array()
+            pw.str(cdid)
+            pw.end_array()
+        }
+        pw.end_object()
+        let patch_obj = std.json.Value.parse(std.json.Writer.finish(move pw)) ?? .Null
+        let res = try eng.remember_with_mode_json(existing.cls, patch_obj, false)
+        return match move res {
+            .Ok(ok_j) => format_http_response(200u64, "OK", "application/json; charset=utf-8", ok_j),
+            .Err(e) => format_http_response(400u64, "Bad Request", "application/json; charset=utf-8", error_envelope_json(e)),
+        }
+    }
+
+    if method == "POST" && path == "/api/configure" {
+        let body_val = std.json.Value.parse(body_str) ?? .Null
+        let res = try configure_space_on_engine(mut eng, body_val)
+        return match move res {
+            .Ok(ok_j) => format_http_response(200u64, "OK", "application/json; charset=utf-8", ok_j),
+            .Err(e) => format_http_response(400u64, "Bad Request", "application/json; charset=utf-8", error_envelope_json(e)),
+        }
+    }
+
+    if method == "POST" && path.starts_with("/v1/tools/") {
+        let tname = path[10..path.len()].clone()
+        let args_val = if body_str.trim().is_empty() {
+            std.json.Value.parse("{}") ?? .Null
+        } else {
+            std.json.Value.parse(body_str) ?? .Null
+        }
+        let res = try dispatch_tool_call(mut eng, tname, args_val)
+        return match move res {
+            .Ok(ok_j) => format_http_response(200u64, "OK", "application/json; charset=utf-8", ok_j),
+            .Err(e) => format_http_response(400u64, "Bad Request", "application/json; charset=utf-8", error_envelope_json(e)),
+        }
+    }
+
+    format_http_response(404u64, "Not Found", "application/json; charset=utf-8", r#"{"status":"error","error":"not_found","message":"Unknown route"}"#)
+}
+
+/// Runs the native Blood HTTP/1.1 Studio + ChatGPT Custom GPT Actions server on `host_str:port`.
+pub fn serve_http_studio(
+    mut eng: OntologyEngine,
+    host_str: str,
+    port: u16,
+    token_opt: Option<str>,
+    max_requests: u64,
+) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { EngineError } {
+    let ip = std.sys.Ipv4Addr.parse(host_str) catch {
+        std.Malformed { .. } => fail val_err("Invalid IPv4 bind address `${host_str}` (use 127.0.0.1 or 0.0.0.0)"),
+    }
+    let listener = std.sys.Net.listen(
+        .V4 { ip, port },
+        std.sys.ListenOptions { reuse_addr: true },
+    ) catch {
+        std.sys.IoError { .. } => fail db_unavail_err("Cannot bind HTTP server on ${host_str}:${port}"),
+    }
+    defer std.sys.Net.close_quiet(move listener)
+
+    let actual_port = std.sys.Net.local_port(listener) ?? port
+    let display_host = if host_str == "0.0.0.0" { "127.0.0.1" } else { host_str.clone() }
+    let base_url = "http://${display_host}:${actual_port}"
+    std.sys.Stdio.eprintln("Florque Memory Studio & Actions Server listening on ${base_url}")
+    std.sys.Stdio.eprintln("  Studio UI:      ${base_url}/")
+    std.sys.Stdio.eprintln("  Custom GPT API: ${base_url}/openapi.json")
+
+    let served: u64 = 0
+    let buf = std.bytes.Bytes.with_capacity(65536u64)
+    loop (running: bool = true) {
+        if !running { break }
+        if max_requests > 0u64 && served >= max_requests { break }
+        let client_res = try std.sys.Net.accept(listener)
+        let .Ok(client_fd) = move client_res else {
+            continue(true)
+        }
+        buf.clear()
+        let _ = std.sys.Net.recv(client_fd, mut buf) ?? 0u64
+        // Check if headers announced a Content-Length larger than the first recv packet
+        let req_text = std.text.from_utf8_lossy(buf.view_of())
+        let resp_text = route_http_request(mut eng, req_text, base_url, token_opt)
+        let resp_bytes: [u8] = resp_text
+        std.sys.Net.send(client_fd, resp_bytes) ?? ()
+        std.sys.Net.close_quiet(move client_fd)
+        served += 1u64
+        continue(true)
+    }
+}

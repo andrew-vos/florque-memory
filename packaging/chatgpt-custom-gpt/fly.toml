@@ -1,0 +1,27 @@
+# 1-command ~1 MB static single-binary deploy for ChatGPT Custom GPT Actions (`fly launch` / `fly deploy`)
+app = "florque-memory"
+primary_region = "iad"
+
+[build]
+  dockerfile = "packaging/chatgpt-custom-gpt/Dockerfile"
+
+[env]
+  MEMORY_VALIDATION = "progressive"
+
+[[mounts]]
+  source = "florque_memory_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8420
+  force_https = true
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "2s"
+    interval = "30s"
+    method = "GET"
+    timeout = "2s"
+    path = "/openapi.json"

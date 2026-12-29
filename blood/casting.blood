@@ -386,15 +386,3 @@ pub fn cast_prop_val_against_slot(slot: Slot, pv: PropVal, ont: Ontology) -> Pro
     }
     cast_slot_json(slot, jv, ont)?
 }
-
-pub fn is_text_slot(slot: Slot) -> bool {
-    if slot.is_edge { return false }
-    let ranges = slot.ranges()
-    if ranges.is_empty() { return false }
-    for r in ranges {
-        if builtin_type_kind(r) != "string" {
-            return false
-        }
-    }
-    true
-}

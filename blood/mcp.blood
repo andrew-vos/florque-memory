@@ -1,0 +1,442 @@
+/// Native JSON-RPC 2.0 `stdio` Model Context Protocol (MCP) server (`mem mcp`) + zero-YAML
+/// `configure_memory_space` tool so non-technical users create & switch domains in plain English.
+namespace florque_memory
+
+/// Compiles a zero-YAML JSON `custom_types` specification (from an LLM or Lens 3 Visual Schema Builder)
+/// into clean friendly YAML (`types` / `fields` / `links` / `rules`) and validates it immediately.
+pub fn compile_custom_space_to_yaml(name: str, desc: str, custom_types: std.json.Value) -> str fails { EngineError } {
+    let slug = is_lower_snake(name)
+    let clean_name = if slug { name.clone() } else { slugify_name(name).replace("-", "_") }
+    let lines: Vec<str> = [
+        "name: ${clean_name}",
+        "version: \"1.0\"",
+        "title: ${std.json.encode(name)}",
+        "description: ${std.json.encode(if desc.is_empty() { "Custom memory space" } else { desc })}",
+        "enums:",
+        "  Status: [proposed, active, done, archived]",
+        "types:",
+    ]
+
+    let type_items: Vec<std.json.Value> = match custom_types {
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(items.get(i).clone()) }
+            out
+        },
+        _ => fail val_err("`custom_types` must be a list of type definitions"),
+    }
+    if type_items.is_empty() {
+        fail val_err("`custom_types` cannot be empty")
+    }
+
+    for idx in 0..type_items.len() {
+        let t = type_items[idx].clone()
+        let tname: str = if t.get_view("name") is .Some(nv) { (nv.as_str() ?? "").trim() } else { "" }
+        if !is_ident_ascii(tname) {
+            fail val_err("type ${idx + 1} needs an ASCII identifier `name` (e.g. `Episode`, `Guest`)")
+        }
+        let tdesc: str = if t.get_view("description") is .Some(dv) { dv.as_str() ?? "" } else { "" }
+        let is_root = idx == 0u64 || (if t.get_view("root") is .Some(rv) { rv.as_bool() ?? false } else { false })
+        lines.push("  ${tname}:")
+        if !tdesc.is_empty() {
+            lines.push("    description: ${std.json.encode(tdesc)}")
+        }
+        if is_root {
+            lines.push("    branch: root")
+        }
+        lines.push("    fields:")
+        lines.push("      id: {identifier: true}")
+        lines.push("      title: {required: true}")
+        lines.push("      summary: {}")
+        lines.push("      status: {type: Status, required: true}")
+
+        if t.get_view("fields") is .Some(fv) {
+            match fv.to_owned() {
+                .List { items } => {
+                    for fi in 0..items.len() {
+                        let fobj = items.get(fi)
+                        let fname: str = if fobj.get_view("name") is .Some(fnv) { (fnv.as_str() ?? "").trim() } else { "" }
+                        if !fname.is_empty() && fname != "id" && fname != "title" && fname != "summary" && fname != "status" {
+                            let ftype: str = if fobj.get_view("type") is .Some(ftv) { ftv.as_str() ?? "string" } else { "string" }
+                            let freq: bool = if fobj.get_view("required") is .Some(frv) { frv.as_bool() ?? false } else { false }
+                            let flist: bool = if fobj.get_view("list") is .Some(flv) { flv.as_bool() ?? false } else { false }
+                            lines.push("      ${fname}: {type: ${ftype}, required: ${freq}, list: ${flist}}")
+                        }
+                    }
+                },
+                _ => (),
+            }
+        }
+
+        if t.get_view("links") is .Some(lv) {
+            match lv.to_owned() {
+                .List { items } => {
+                    if items.len() > 0u64 {
+                        lines.push("    links:")
+                        for li in 0..items.len() {
+                            let lobj = items.get(li)
+                            let lname: str = if lobj.get_view("name") is .Some(lnv) { (lnv.as_str() ?? "").trim() } else { "" }
+                            let lto: str = if lobj.get_view("to") is .Some(ltv) { (ltv.as_str() ?? "").trim() } else { "" }
+                            let lmany: bool = if lobj.get_view("many") is .Some(lmv) { lmv.as_bool() ?? true } else { true }
+                            let lreq: bool = if lobj.get_view("required") is .Some(lrv) { lrv.as_bool() ?? false } else { false }
+                            if !lname.is_empty() && !lto.is_empty() {
+                                lines.push("      ${lname}: {to: ${lto}, many: ${lmany}, required: ${lreq}}")
+                            }
+                        }
+                    }
+                },
+                _ => (),
+            }
+        }
+    }
+
+    "${std.text.join(lines, "\n")}\n"
+}
+
+/// Applies `configure_memory_space` (either a named `preset`, raw `yaml`, or zero-YAML `custom_types`),
+/// validates the ontology, opens/creates `<store_dir>/<space>.jsonl`, and swaps `eng` live!
+pub fn configure_space_on_engine(
+    mut eng: OntologyEngine,
+    args_obj: std.json.Value,
+) -> str needs { std.sys.Fs } fails { EngineError } {
+    let space_name: str = if args_obj.get_view("name") is .Some(nv) {
+        (nv.as_str() ?? "").trim()
+    } else if args_obj.get_view("preset") is .Some(pv) {
+        (pv.as_str() ?? "memory").trim()
+    } else {
+        "memory"
+    }
+    let slug = slugify_name(space_name)
+
+    let new_ont: Ontology = if args_obj.get_view("yaml") is .Some(yv) {
+        let ytext = yv.as_str() ?? ""
+        parse_ontology_yaml(ytext)?
+    } else if args_obj.get_view("custom_types") is .Some(ct) {
+        let desc: str = if args_obj.get_view("description") is .Some(dv) { dv.as_str() ?? "" } else { "" }
+        let gen_yaml = compile_custom_space_to_yaml(space_name, desc, ct.to_owned())?
+        parse_ontology_yaml(gen_yaml)?
+    } else {
+        let preset: str = if args_obj.get_view("preset") is .Some(pv) {
+            ascii_lower((pv.as_str() ?? "projects_tasks").trim())
+        } else {
+            "projects_tasks"
+        }
+        if preset == "software_architecture" {
+            let w = parse_ontology_yaml(EMBEDDED_WORKGRAPH_YAML)?
+            let d = parse_ontology_yaml(EMBEDDED_ARCHITECTURE_YAML)?
+            let b = parse_bridges_yaml(EMBEDDED_WORKGRAPH_ARCH_BRIDGES_YAML, "workgraph-architecture", "embedded")?
+            merge_ontologies(slug.replace("-", "_"), w, d, "dom", b)?
+        } else if lookup_embedded_ontology_yaml(preset) is .Some(emb) {
+            parse_ontology_yaml(emb)?
+        } else {
+            fail val_err("Unknown starter preset `${preset}`; available: software_architecture, projects_tasks, story_worldbuilding, marketing_claims, genealogy_research, compliance_audit")
+        }
+    }
+
+    let target_store_path: str = if eng.store.path == ":memory:" {
+        ":memory:"
+    } else {
+        let base_dir = std.path.parent(eng.store.path) ?? ".agents/memory"
+        std.path.join(base_dir, "${slug}.jsonl")
+    }
+    let new_store = GraphStore.open(target_store_path, new_ont, false)?
+    eng.ontology = new_ont
+    eng.store = new_store
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("space", eng.ontology.name)
+    w.field_str("title", eng.ontology.title)
+    w.field_str("schema_hash", eng.ontology.schema_hash)
+    w.field_str("store", eng.store.path)
+    w.key("types")
+    w.begin_array()
+    for c in eng.ontology.concrete_classes() { w.str(c.name) }
+    w.end_array()
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    pretty_json(raw)
+}
+
+priv fn write_mcp_tools_array(mut w: std.json.Writer, ont: Ontology) {
+    let class_names: Vec<str> = []
+    for c in move ont.concrete_classes() { class_names.push(c.name) }
+
+    w.begin_array()
+
+    // 1. remember_entity
+    w.begin_object()
+    w.field_str("name", "remember_entity")
+    w.field_str("description", "Create or update a typed node and its outgoing links in one validated write. Pass draft=true while sketching proposed items.")
+    w.key("inputSchema")
+    w.begin_object()
+    w.field_str("type", "object")
+    w.key("properties")
+    w.begin_object()
+    w.key("entity_type")
+    w.begin_object()
+    w.field_str("type", "string")
+    w.key("enum")
+    w.begin_array()
+    for cn in class_names { w.str(cn) }
+    w.end_array()
+    w.end_object()
+    w.key("properties")
+    w.begin_object()
+    w.field_str("type", "object")
+    w.end_object()
+    w.key("draft")
+    w.begin_object()
+    w.field_str("type", "boolean")
+    w.end_object()
+    w.end_object()
+    w.key("required")
+    w.begin_array()
+    w.str("entity_type")
+    w.str("properties")
+    w.end_array()
+    w.end_object()
+    w.end_object()
+
+    // 2. remember_batch
+    w.begin_object()
+    w.field_str("name", "remember_batch")
+    w.field_str("description", "Atomically create or update multiple mutually-linked nodes in a single transaction.")
+    w.key("inputSchema")
+    w.begin_object()
+    w.field_str("type", "object")
+    w.key("properties")
+    w.begin_object()
+    w.key("items")
+    w.begin_object()
+    w.field_str("type", "array")
+    w.key("items")
+    w.begin_object()
+    w.field_str("type", "object")
+    w.end_object()
+    w.end_object()
+    w.key("draft")
+    w.begin_object()
+    w.field_str("type", "boolean")
+    w.end_object()
+    w.end_object()
+    w.key("required")
+    w.begin_array()
+    w.str("items")
+    w.end_array()
+    w.end_object()
+    w.end_object()
+
+    // 3..9 Core graph tools
+    let simple_tools: Vec<(str, str, str)> = [
+        ("link_entities", "Add a validated directed link between two existing nodes.", r#"{"type":"object","properties":{"from_id":{"type":"string"},"relation_type":{"type":"string"},"to_id":{"type":"string"},"properties":{"type":"object"}},"required":["from_id","relation_type","to_id"]}"#),
+        ("unlink_entities", "Remove a link unless required by active schema rules.", r#"{"type":"object","properties":{"from_id":{"type":"string"},"relation_type":{"type":"string"},"to_id":{"type":"string"}},"required":["from_id","relation_type","to_id"]}"#),
+        ("recall_context", "List nodes of a type matching exact field or link filters.", r#"{"type":"object","properties":{"entity_type":{"type":"string"},"filters":{"type":"object"},"limit":{"type":"integer"},"include_archived":{"type":"boolean"}},"required":["entity_type"]}"#),
+        ("search_memory", "Hybrid BM25 + semantic subword/concept cosine + 1-hop graph search.", r#"{"type":"object","properties":{"text":{"type":"string"},"entity_type":{"type":"string"},"mode":{"type":"string","enum":["hybrid","lexical","semantic"]},"limit":{"type":"integer"},"include_archived":{"type":"boolean"},"explain":{"type":"boolean"}},"required":["text"]}"#),
+        ("get_entity", "Fetch a node and its multi-hop neighbourhood (depth 0..3).", r#"{"type":"object","properties":{"id":{"type":"string"},"depth":{"type":"integer"}},"required":["id"]}"#),
+        ("get_context", "Everything to know before working on an item: ancestors, children, goals, signals, and cross-domain bridges.", r#"{"type":"object","properties":{"id":{"type":"string"},"include_archived":{"type":"boolean"}},"required":["id"]}"#),
+        ("validate_memory", "Audit every stored node, link, rule, and containment chain.", r#"{"type":"object","properties":{}}"#),
+        ("configure_memory_space", "Zero-YAML workspace setup for non-technical users: choose a starter preset (software_architecture, projects_tasks, story_worldbuilding, marketing_claims, genealogy_research, compliance_audit) or define custom_types in plain JSON.", r#"{"type":"object","properties":{"name":{"type":"string"},"preset":{"type":"string","enum":["software_architecture","projects_tasks","story_worldbuilding","marketing_claims","genealogy_research","compliance_audit"]},"description":{"type":"string"},"custom_types":{"type":"array","items":{"type":"object"}}}}"#),
+    ]
+    for st in simple_tools {
+        w.begin_object()
+        w.field_str("name", st.0)
+        w.field_str("description", st.1)
+        if (try std.json.Value.parse(st.2)) is .Ok(schema_val) {
+            w.key("inputSchema")
+            w.value(schema_val)
+        }
+        w.end_object()
+    }
+
+    w.end_array()
+}
+
+/// Processes one newline-delimited JSON-RPC 2.0 MCP message, returning `Some(response_line)` for
+/// requests and `None` for notifications (`notifications/initialized`, `notifications/cancelled`).
+pub fn handle_mcp_jsonrpc_line(
+    mut eng: OntologyEngine,
+    line: str,
+) -> Option<str> needs { std.sys.Fs, std.sys.Clock } {
+    let trimmed = line.trim()
+    if trimmed.is_empty() { return .None }
+
+    let parsed_try = try std.json.Value.parse(trimmed)
+    let .Ok(msg) = move parsed_try else {
+        return .Some(r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}"#)
+    }
+
+    let has_id = msg.get_view("id").is_some()
+    let id_val: std.json.Value = if msg.get_view("id") is .Some(iv) { iv.to_owned() } else { .Null }
+    let method: str = if msg.get_view("method") is .Some(mv) { mv.as_str() ?? "" } else { "" }
+
+    // JSON-RPC notifications carry no `id` and expect no reply
+    if !has_id || method.starts_with("notifications/") {
+        return .None
+    }
+
+    let params: std.json.Value = if msg.get_view("params") is .Some(pv) {
+        pv.to_owned()
+    } else {
+        std.json.Value.parse("{}") ?? .Null
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("jsonrpc", "2.0")
+    w.key("id")
+    w.value(id_val)
+
+    if method == "initialize" {
+        let req_proto: str = if params.get_view("protocolVersion") is .Some(pv) {
+            pv.as_str() ?? "2025-06-18"
+        } else {
+            "2025-06-18"
+        }
+        let negotiated = if req_proto == "2024-11-05" || req_proto == "2025-03-26" || req_proto == "2025-06-18" || req_proto == "2025-11-25" {
+            req_proto
+        } else {
+            "2025-06-18"
+        }
+        w.key("result")
+        w.begin_object()
+        w.field_str("protocolVersion", negotiated)
+        w.key("capabilities")
+        w.begin_object()
+        w.key("tools")
+        w.begin_object()
+        w.field_bool("listChanged", true)
+        w.end_object()
+        w.key("resources")
+        w.begin_object()
+        w.end_object()
+        w.end_object()
+        w.key("serverInfo")
+        w.begin_object()
+        w.field_str("name", "florque-memory")
+        w.field_str("version", VERSION)
+        w.end_object()
+        w.end_object()
+    } else if method == "ping" {
+        w.key("result")
+        w.begin_object()
+        w.end_object()
+    } else if method == "tools/list" {
+        w.key("result")
+        w.begin_object()
+        w.key("tools")
+        write_mcp_tools_array(mut w, eng.ontology)
+        w.end_object()
+    } else if method == "resources/list" {
+        w.key("result")
+        w.begin_object()
+        w.key("resources")
+        w.begin_array()
+        w.begin_object()
+        w.field_str("uri", "memory://ontology/guide")
+        w.field_str("name", "${eng.ontology.title} Schema Guide")
+        w.field_str("mimeType", "text/markdown")
+        w.end_object()
+        w.end_array()
+        w.end_object()
+    } else if method == "resources/read" {
+        let uri: str = if params.get_view("uri") is .Some(uv) { uv.as_str() ?? "" } else { "" }
+        let guide_md = render_describe_markdown(eng.ontology, .None) ?? "# Schema Guide\n"
+        w.key("result")
+        w.begin_object()
+        w.key("contents")
+        w.begin_array()
+        w.begin_object()
+        w.field_str("uri", if uri.is_empty() { "memory://ontology/guide" } else { uri })
+        w.field_str("mimeType", "text/markdown")
+        w.field_str("text", guide_md)
+        w.end_object()
+        w.end_array()
+        w.end_object()
+    } else if method == "tools/call" {
+        let tname: str = if params.get_view("name") is .Some(nv) { nv.as_str() ?? "" } else { "" }
+        let targs: std.json.Value = if params.get_view("arguments") is .Some(av) {
+            av.to_owned()
+        } else {
+            std.json.Value.parse("{}") ?? .Null
+        }
+        let exec_res = try dispatch_tool_call(mut eng, tname, targs)
+        w.key("result")
+        w.begin_object()
+        match move exec_res {
+            .Ok(ok_json) => {
+                w.field_bool("isError", false)
+                w.key("content")
+                w.begin_array()
+                w.begin_object()
+                w.field_str("type", "text")
+                w.field_str("text", ok_json)
+                w.end_object()
+                w.end_array()
+            },
+            .Err(err) => {
+                w.field_bool("isError", true)
+                w.key("content")
+                w.begin_array()
+                w.begin_object()
+                w.field_str("type", "text")
+                w.field_str("text", error_envelope_json(err))
+                w.end_object()
+                w.end_array()
+            },
+        }
+        w.end_object()
+    } else {
+        w.key("error")
+        w.begin_object()
+        w.field_i64("code", -32601)
+        w.field_str("message", "Method not found: ${method}")
+        w.end_object()
+    }
+
+    w.end_object()
+    .Some(std.json.Writer.finish(move w))
+}
+
+/// Runs the streaming newline-delimited JSON-RPC 2.0 MCP server on `stdin` -> `stdout`.
+pub fn run_mcp_stdio_server(mut eng: OntologyEngine) needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock } {
+    let chunk = std.bytes.Bytes.with_capacity(8192u64)
+    let pending: Vec<u8> = []
+
+    loop (keep_going: bool = true) {
+        if !keep_going { break }
+        chunk.clear()
+        let n_read = std.sys.Stdio.read_in(mut chunk) catch {
+            std.sys.IoError { .. } => 0u64,
+        }
+        if n_read == 0u64 {
+            if !pending.is_empty() {
+                let tail_line = std.text.from_utf8_lossy(pending)
+                if handle_mcp_jsonrpc_line(mut eng, tail_line) is .Some(reply) {
+                    let out = "${reply}\n"
+                    let _ = std.sys.Stdio.write_out_or_broken_pipe(out) ?? false
+                }
+            }
+            break
+        }
+        let view = chunk.view_of()
+        for i in 0..view.len() {
+            let b = view[i]
+            if b == '\n' {
+                let line_str = std.text.from_utf8_lossy(pending)
+                pending.clear()
+                if handle_mcp_jsonrpc_line(mut eng, line_str) is .Some(reply) {
+                    let out = "${reply}\n"
+                    let ok_pipe = std.sys.Stdio.write_out_or_broken_pipe(out) ?? false
+                    if !ok_pipe {
+                        return
+                    }
+                }
+            } else if b != '\r' {
+                pending.push(b)
+            }
+        }
+        continue(true)
+    }
+}

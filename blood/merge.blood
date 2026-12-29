@@ -1,0 +1,414 @@
+/// Semantic 3-way Git merge driver (`mem merge-driver %O %A %B`) and `mem git-init` for `graph.jsonl`.
+/// Merges nodes slot-by-slot (list set-union, scalar LWW via `updated_at`), merges edges via OR-Set
+/// + single-valued LWW, breaks containment cycles, and downgrades post-merge rule conflicts to `proposed`.
+namespace florque_memory
+
+priv fn prop_val_json_key(v: PropVal) -> str {
+    let w = std.json.Writer.new()
+    write_prop_val(mut w, v)
+    std.json.Writer.finish(move w)
+}
+
+priv fn node_updated_ts(n: Option<StoredNode>) -> str {
+    let .Some(node) = n else { return "" }
+    if node.props.get_cloned("updated_at") is .Some(u) { return u.as_text() }
+    if node.props.get_cloned("created_at") is .Some(c) { return c.as_text() }
+    ""
+}
+
+priv fn edge_updated_ts(e: StoredEdge) -> str {
+    if e.props.get_cloned("updated_at") is .Some(u) { return u.as_text() }
+    if e.props.get_cloned("created_at") is .Some(c) { return c.as_text() }
+    ""
+}
+
+priv fn merge_prop_lists(a: Vec<PropVal>, b: Vec<PropVal>) -> PropVal {
+    let seen: Vec<str> = []
+    let out: Vec<PropVal> = []
+    for item in a {
+        let k = prop_val_json_key(item)
+        if !vec_contains_str(seen, k) {
+            seen.push(k)
+            out.push(item.clone())
+        }
+    }
+    for item in b {
+        let k = prop_val_json_key(item)
+        if !vec_contains_str(seen, k) {
+            seen.push(k)
+            out.push(item.clone())
+        }
+    }
+    .List { items: out }
+}
+
+priv fn merge_two_maps_lww(
+    base_map: Map<str, PropVal>,
+    ours_map: Map<str, PropVal>,
+    theirs_map: Map<str, PropVal>,
+    ours_wins_lww: bool,
+) -> Map<str, PropVal> {
+    let all_keys: Vec<str> = []
+    for k in base_map.keys_view() { push_unique_str(mut all_keys, k) }
+    for k in ours_map.keys_view() { push_unique_str(mut all_keys, k) }
+    for k in theirs_map.keys_view() { push_unique_str(mut all_keys, k) }
+    all_keys.sort()
+
+    let out: Map<str, PropVal> = Map.new()
+    for k in all_keys {
+        let b_opt = base_map.get_cloned(k)
+        let o_opt = ours_map.get_cloned(k)
+        let t_opt = theirs_map.get_cloned(k)
+
+        if o_opt == t_opt {
+            if o_opt is .Some(v) { out.insert(k.clone(), move v) }
+        } else if o_opt == b_opt {
+            // Only `theirs` modified (or deleted) `k`
+            if t_opt is .Some(tv) { out.insert(k.clone(), move tv) }
+        } else if t_opt == b_opt {
+            // Only `ours` modified (or deleted) `k`
+            if o_opt is .Some(ov) { out.insert(k.clone(), move ov) }
+        } else {
+            // Both branches changed `k` differently
+            match (o_opt, t_opt) {
+                (.Some(.List { items: oa }), .Some(.List { items: ta })) => {
+                    out.insert(k.clone(), merge_prop_lists(oa, ta))
+                },
+                (.Some(ov), .Some(tv)) => {
+                    let chosen = if ours_wins_lww {
+                        ov
+                    } else if prop_val_json_key(tv) != prop_val_json_key(ov) {
+                        tv
+                    } else {
+                        ov
+                    }
+                    out.insert(k.clone(), move chosen)
+                },
+                (.Some(ov), .None) => {
+                    if ours_wins_lww { out.insert(k.clone(), move ov) }
+                },
+                (.None, .Some(tv)) => {
+                    if !ours_wins_lww { out.insert(k.clone(), move tv) }
+                },
+                (.None, .None) => (),
+            }
+        }
+    }
+    out
+}
+
+priv fn find_node_by_id(nodes: Vec<StoredNode>, id: str) -> Option<StoredNode> {
+    for n in nodes {
+        if n.id == id { return .Some(n.clone()) }
+    }
+    .None
+}
+
+priv fn edge_triple_key(e: StoredEdge) -> str {
+    "${e.src}\t${e.rel}\t${e.dst}"
+}
+
+priv fn find_edge_by_key(edges: Vec<StoredEdge>, key: str) -> Option<StoredEdge> {
+    for e in edges {
+        if edge_triple_key(e) == key { return .Some(e.clone()) }
+    }
+    .None
+}
+
+/// Performs a pure 3-way semantic graph merge of `(base, ours, theirs)` against `ont`.
+pub fn merge_three_way_stores(
+    ont: Ontology,
+    base: GraphStore,
+    ours: GraphStore,
+    theirs: GraphStore,
+) -> (GraphStore, Vec<str>) {
+    let warnings: Vec<str> = []
+    let all_ids: Vec<str> = []
+    for n in base.nodes { push_unique_str(mut all_ids, n.id) }
+    for n in ours.nodes { push_unique_str(mut all_ids, n.id) }
+    for n in theirs.nodes { push_unique_str(mut all_ids, n.id) }
+    all_ids.sort()
+
+    let merged_nodes: Vec<StoredNode> = []
+    for nid in all_ids {
+        let b_node = find_node_by_id(base.nodes, nid)
+        let o_node = find_node_by_id(ours.nodes, nid)
+        let t_node = find_node_by_id(theirs.nodes, nid)
+
+        match (b_node.clone(), o_node.clone(), t_node.clone()) {
+            (_, .None, .None) => (),
+            (.None, .Some(on), .None) => merged_nodes.push(on),
+            (.None, .None, .Some(tn)) => merged_nodes.push(tn),
+            (.Some(bn), .Some(on), .None) => {
+                // Deleted in theirs; if modified in ours, keep as `proposed` conflict survivor
+                if on != bn {
+                    let surv = on
+                    surv.props.insert("status", .Str { value: "proposed" })
+                    warnings.push("node `${nid}` modified in ours and deleted in theirs -> kept as `proposed`")
+                    merged_nodes.push(surv)
+                }
+            },
+            (.Some(bn), .None, .Some(tn)) => {
+                if tn != bn {
+                    let surv = tn
+                    surv.props.insert("status", .Str { value: "proposed" })
+                    warnings.push("node `${nid}` deleted in ours and modified in theirs -> kept as `proposed`")
+                    merged_nodes.push(surv)
+                }
+            },
+            (_, .Some(on), .Some(tn)) => {
+                let o_ts = node_updated_ts(.Some(on.clone()))
+                let t_ts = node_updated_ts(.Some(tn.clone()))
+                let ours_wins = match std.text.cmp(o_ts, t_ts) {
+                    .Greater => true,
+                    .Less => false,
+                    .Equal => true,
+                }
+                let b_props: Map<str, PropVal> = match b_node.clone() {
+                    .Some(bn) => bn.props,
+                    .None => Map.new(),
+                }
+                let b_unmig: Map<str, PropVal> = match b_node.clone() {
+                    .Some(bn) => bn.unmigrated,
+                    .None => Map.new(),
+                }
+                let b_extra: Map<str, PropVal> = match b_node {
+                    .Some(bn) => bn.extra,
+                    .None => Map.new(),
+                }
+                let m_props = merge_two_maps_lww(b_props, on.props, tn.props, ours_wins)
+                m_props.insert(ont.identifier.clone(), .Str { value: nid.clone() })
+                let m_unmig = merge_two_maps_lww(b_unmig, on.unmigrated, tn.unmigrated, ours_wins)
+                let m_extra = merge_two_maps_lww(b_extra, on.extra, tn.extra, ours_wins)
+                let cls_choice = if ours_wins { on.cls } else { tn.cls }
+                merged_nodes.push(StoredNode {
+                    id: nid.clone(),
+                    cls: cls_choice,
+                    props: m_props,
+                    unmigrated: m_unmig,
+                    extra: m_extra,
+                })
+            },
+        }
+    }
+
+    let surviving_ids: Vec<str> = []
+    for mn in merged_nodes { surviving_ids.push(mn.id.clone()) }
+
+    // OR-Set 3-way merge of edges
+    let all_ekeys: Vec<str> = []
+    for e in base.edges { push_unique_str(mut all_ekeys, edge_triple_key(e)) }
+    for e in ours.edges { push_unique_str(mut all_ekeys, edge_triple_key(e)) }
+    for e in theirs.edges { push_unique_str(mut all_ekeys, edge_triple_key(e)) }
+    all_ekeys.sort()
+
+    let candidate_edges: Vec<StoredEdge> = []
+    for ek in all_ekeys {
+        let be = find_edge_by_key(base.edges, ek)
+        let oe = find_edge_by_key(ours.edges, ek)
+        let te = find_edge_by_key(theirs.edges, ek)
+
+        let keep: Option<StoredEdge> = match (be, oe, te) {
+            (_, .Some(o), .Some(t)) => {
+                let ots = edge_updated_ts(o)
+                let tts = edge_updated_ts(t)
+                let owins = !(std.text.cmp(ots, tts) is .Less)
+                let mprops = merge_two_maps_lww(Map.new(), o.props, t.props, owins)
+                .Some(StoredEdge { src: o.src, rel: o.rel, dst: o.dst, props: mprops })
+            },
+            (.None, .Some(o), .None) => .Some(o),
+            (.None, .None, .Some(t)) => .Some(t),
+            // Present in base, removed on one or both branches -> removed!
+            (.Some(_), _, _) => .None,
+            (.None, .None, .None) => .None,
+        }
+        if keep is .Some(ke) {
+            if vec_contains_str(surviving_ids, ke.src) && vec_contains_str(surviving_ids, ke.dst) {
+                candidate_edges.push(ke)
+            }
+        }
+    }
+
+    // Enforce single-valued edge slots via LWW on `(src, rel)`
+    let final_edges: Vec<StoredEdge> = []
+    for ce in move candidate_edges {
+        let is_single = false
+        if find_node_by_id(merged_nodes, ce.src) is .Some(snode) {
+            if ont.find_class_exact(snode.cls) is .Some(scls) {
+                if ont.slot_for_rel(ce.rel) is .Some(sname) {
+                    if scls.find_slot(sname) is .Some(sslot) {
+                        is_single = !sslot.multivalued
+                    }
+                }
+            }
+        }
+        if !is_single {
+            final_edges.push(move ce)
+        } else {
+            let replaced_existing = false
+            let skip = false
+            let ce_ts = edge_updated_ts(ce)
+            for idx in 0..final_edges.len() {
+                if final_edges[idx].src == ce.src && final_edges[idx].rel == ce.rel {
+                    if std.text.cmp(ce_ts, edge_updated_ts(final_edges[idx])) is .Greater {
+                        warnings.push("single-valued `${ce.rel}` conflict on `${ce.src}` -> LWW chose `${ce.dst}`")
+                        final_edges[idx] = ce.clone()
+                        replaced_existing = true
+                    } else {
+                        warnings.push("single-valued `${ce.rel}` conflict on `${ce.src}` -> LWW kept `${final_edges[idx].dst}`")
+                        skip = true
+                    }
+                }
+            }
+            if !replaced_existing && !skip {
+                final_edges.push(ce)
+            }
+        }
+    }
+
+    // Break any merged containment cycle
+    if ont.containment is .Some(cont_slot) {
+        let crel = ascii_upper(cont_slot)
+        let cleaned_edges: Vec<StoredEdge> = []
+        let parent_of: Map<str, str> = Map.new()
+        for fe in move final_edges {
+            if fe.rel != crel {
+                cleaned_edges.push(fe)
+            } else {
+                // Check if adding `fe.src -> fe.dst` creates a cycle in `parent_of`
+                let cur = fe.dst.clone()
+                let forms_cycle = cur == fe.src
+                loop (steps: u64 = 0u64) {
+                    if forms_cycle || steps >= 256u64 { break }
+                    let .Some(next_parent) = parent_of.get_cloned(cur) else { break }
+                    cur = next_parent
+                    if cur == fe.src { forms_cycle = true }
+                    continue(steps + 1u64)
+                }
+                if forms_cycle {
+                    warnings.push("broke cross-branch containment cycle `${fe.src}` -[${crel}]-> `${fe.dst}`")
+                } else {
+                    parent_of.insert(fe.src.clone(), fe.dst.clone())
+                    cleaned_edges.push(fe)
+                }
+            }
+        }
+        final_edges = cleaned_edges
+    }
+
+    let max_seq = std.num.max<u64>(ours.next_seq, std.num.max<u64>(theirs.next_seq, merged_nodes.len() + 1u64))
+    let merged_store = GraphStore {
+        path: ours.path.clone(),
+        id_key: ont.identifier.clone(),
+        read_only: false,
+        identity: .Some(identity_of(ont)),
+        schema_hash: ont.schema_hash.clone(),
+        schema_version: ont.version.clone(),
+        nodes: merged_nodes,
+        edges: final_edges,
+        next_seq: max_seq,
+    }
+
+    // Post-merge rule check: downgrade any active/done node with post-merge ontology violations to `proposed`
+    let probe_eng = OntologyEngine { ontology: ont.clone(), store: merged_store, actor: .None }
+    for idx in 0..probe_eng.store.nodes.len() {
+        let nd = probe_eng.store.nodes[idx].clone()
+        if ont.find_class_exact(nd.cls) is .Some(cls) {
+            let emap = probe_eng.out_edge_map(nd.id)
+            let issues = check_node(ont, cls, nd.props, probe_eng.resolve_links(emap))
+            if !issues.is_empty() {
+                if cls.find_slot("status").is_some() {
+                    let cur_st = if nd.props.get_view("status") is .Some(sv) { sv.as_text() } else { "" }
+                    if cur_st != "proposed" && cur_st != "archived" {
+                        let downgraded = nd
+                        downgraded.props.insert("status", .Str { value: "proposed" })
+                        probe_eng.store.nodes[idx] = downgraded
+                        warnings.push("downgraded `${probe_eng.store.nodes[idx].id}` to `status=proposed` due to post-merge rule conflict")
+                    }
+                }
+            }
+        }
+    }
+
+    (probe_eng.store, warnings)
+}
+
+pub fn run_merge_driver_files(
+    ont: Ontology,
+    base_path: str,
+    ours_path: str,
+    theirs_path: str,
+) -> str needs { std.sys.Fs } fails { EngineError } {
+    let base_raw: str = if std.sys.Fs.exists(base_path) ?? false {
+        std.sys.Fs.read_text(base_path) catch {
+            std.sys.IoError { .. } => fail db_unavail_err("Cannot read base file ${base_path}"),
+            std.Malformed { .. } => fail db_err("${base_path} is not valid UTF-8"),
+        }
+    } else {
+        ""
+    }
+    let ours_raw = std.sys.Fs.read_text(ours_path) catch {
+        std.sys.IoError { .. } => fail db_unavail_err("Cannot read ours file ${ours_path}"),
+        std.Malformed { .. } => fail db_err("${ours_path} is not valid UTF-8"),
+    }
+    let theirs_raw = std.sys.Fs.read_text(theirs_path) catch {
+        std.sys.IoError { .. } => fail db_unavail_err("Cannot read theirs file ${theirs_path}"),
+        std.Malformed { .. } => fail db_err("${theirs_path} is not valid UTF-8"),
+    }
+
+    let (_, _, b_seq, b_nodes, b_edges) = parse_graph_text(base_raw, ont.identifier, base_path)?
+    let (_, _, o_seq, o_nodes, o_edges) = parse_graph_text(ours_raw, ont.identifier, ours_path)?
+    let (_, _, t_seq, t_nodes, t_edges) = parse_graph_text(theirs_raw, ont.identifier, theirs_path)?
+
+    let base_st = GraphStore { path: base_path.clone(), id_key: ont.identifier.clone(), nodes: b_nodes, edges: b_edges, next_seq: b_seq }
+    let ours_st = GraphStore { path: ours_path.clone(), id_key: ont.identifier.clone(), nodes: o_nodes, edges: o_edges, next_seq: o_seq }
+    let theirs_st = GraphStore { path: theirs_path.clone(), id_key: ont.identifier.clone(), nodes: t_nodes, edges: t_edges, next_seq: t_seq }
+
+    let (merged, warnings) = merge_three_way_stores(ont, base_st, ours_st, theirs_st)
+    merged.flush()?
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("merged_into", ours_path)
+    w.field_u64("nodes", merged.nodes.len())
+    w.field_u64("edges", merged.edges.len())
+    w.key("warnings")
+    w.begin_array()
+    for wn in warnings { w.str(wn) }
+    w.end_array()
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    pretty_json(raw)
+}
+
+pub fn ensure_gitattributes_merge_rule(project_dir: str) -> str needs { std.sys.Fs } fails { EngineError } {
+    let attr_path = std.path.join(project_dir, ".gitattributes")
+    let rule_line = "*graph.jsonl merge=florque-memory"
+    let existing: str = if std.sys.Fs.exists(attr_path) ?? false {
+        std.sys.Fs.read_text(attr_path) catch {
+            std.sys.IoError { .. } => fail db_unavail_err("Cannot read ${attr_path}"),
+            std.Malformed { .. } => fail db_err("${attr_path} is not valid UTF-8"),
+        }
+    } else {
+        ""
+    }
+    let added = !existing.contains("merge=florque-memory")
+    if added {
+        let sep: str = if existing.is_empty() || existing.ends_with("\n") { "" } else { "\n" }
+        let updated = "${existing}${sep}${rule_line}\n"
+        let bytes: [u8] = updated
+        std.sys.Fs.write_atomic(attr_path, bytes) catch {
+            std.sys.IoError { .. } => fail db_err("Failed writing ${attr_path}"),
+        }
+    }
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("gitattributes", attr_path)
+    w.field_bool("updated", added)
+    w.field_str("git_config_hint", "git config merge.florque-memory.driver 'mem merge-driver %O %A %B'")
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    pretty_json(raw)
+}

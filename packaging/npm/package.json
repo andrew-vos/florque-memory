@@ -1,0 +1,38 @@
+{
+  "name": "@florque/memory",
+  "version": "0.2.0",
+  "description": "Zero-Python, ontology-governed Git-native graph memory & Bloodshot Studio for AI agents (compiled Blood single binary)",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Florque/florque-memory.git"
+  },
+  "homepage": "https://github.com/Florque/florque-memory",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "florque-memory": "bin/cli.js",
+    "mem": "bin/cli.js"
+  },
+  "files": [
+    "bin/"
+  ],
+  "optionalDependencies": {
+    "@florque/memory-darwin-arm64": "0.2.0",
+    "@florque/memory-darwin-x64": "0.2.0",
+    "@florque/memory-linux-x64": "0.2.0",
+    "@florque/memory-linux-arm64": "0.2.0",
+    "@florque/memory-windows-x64": "0.2.0"
+  },
+  "keywords": [
+    "ai-agents",
+    "mcp",
+    "knowledge-graph",
+    "memory",
+    "blood-lang",
+    "claude-code",
+    "antigravity"
+  ]
+}

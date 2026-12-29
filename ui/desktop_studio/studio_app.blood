@@ -1,0 +1,1005 @@
+/// Native macOS/Desktop GPU Studio for Florque Memory (`ui/desktop_studio/`).
+/// Built on Blood `v0.0.26`'s first-party `pkg/ui` (`ui.app.run`), adopting `anomalyco/bloodshot`'s
+/// calm `#0b0d12` obsidian stage, macOS traffic-light-safe frosted HUD (`x >= 84`), dual `Work` /
+/// `Domain` hierarchy rail, GPU-accelerated `v.canvas` node constellation with animated bridge
+/// pulses (`ui.canvas.Drift.Slide`) & transitive blast-radius shockwaves (`ui.canvas.Drift.Breathe`),
+/// and `proposed -> active -> done` proof-of-work (`Deliverable`) governance controls reading and
+/// writing canonical `graph.jsonl`.
+namespace florque_desktop_studio
+
+@derive(Eq, Show, Copy)
+pub enum LayoutMode {
+    LayeredDag
+    Constellation
+}
+
+@derive(Eq, Show, Copy)
+pub enum FilterLens {
+    AllNodes
+    QuarantineOnly
+    BridgesOnly
+}
+
+@derive(Eq, Show, Copy)
+pub enum Msg {
+    Noop
+    SelectNode { idx: u64 }
+    SetLayout { mode: LayoutMode }
+    SetFilter { lens: FilterLens }
+    ToggleBlastRadius
+    ApproveSelected
+    CompleteSelected
+    AttachProofAndComplete
+    ReloadDisk
+    SaveDisk
+}
+
+@derive(Eq, Show)
+pub struct GraphNode {
+    pub id: str
+    pub cls: str
+    pub kind: str
+    pub title: str
+    pub summary: str
+    pub status: str
+    pub updated_by: str
+    pub updated_at: str
+    pub uri: str
+    pub is_domain: bool
+    pub x: f32
+    pub y: f32
+}
+
+@derive(Eq, Show)
+pub struct GraphEdge {
+    pub src: str
+    pub rel: str
+    pub dst: str
+    pub is_bridge: bool
+}
+
+pub struct StudioState {
+    pub graph_path: str = "graph.jsonl"
+    pub project_name: str = "florque-memory"
+    pub schema_version: u64 = 2
+    pub nodes: Vec<GraphNode> = []
+    pub edges: Vec<GraphEdge> = []
+    pub selected_idx: u64 = 0
+    pub layout: LayoutMode = .LayeredDag
+    pub filter: FilterLens = .AllNodes
+    pub blast_radius_on: bool = true
+    pub dirty: bool = false
+    pub banner: str = "Loaded graph constellation"
+}
+
+// ---- Bloodshot Obsidian Palette (`#0b0d12` stage + frosted slate HUD) ----
+
+priv fn col_obsidian() -> ui.Color { ui.Color.srgb(11u8, 13u8, 18u8, 1.0) }
+priv fn col_panel() -> ui.Color { ui.Color.srgb(18u8, 21u8, 30u8, 0.96) }
+priv fn col_card() -> ui.Color { ui.Color.srgb(24u8, 29u8, 41u8, 1.0) }
+priv fn col_card_hover() -> ui.Color { ui.Color.srgb(32u8, 39u8, 55u8, 1.0) }
+priv fn col_card_selected() -> ui.Color { ui.Color.srgb(36u8, 47u8, 71u8, 1.0) }
+priv fn col_border() -> ui.Color { ui.Color.srgb(255u8, 255u8, 255u8, 0.11) }
+priv fn col_ink() -> ui.Color { ui.Color.srgb(243u8, 245u8, 249u8, 1.0) }
+priv fn col_muted() -> ui.Color { ui.Color.srgb(154u8, 163u8, 181u8, 1.0) }
+priv fn col_dim() -> ui.Color { ui.Color.srgb(104u8, 113u8, 132u8, 1.0) }
+priv fn col_crimson() -> ui.Color { ui.Color.srgb(220u8, 38u8, 38u8, 1.0) }
+priv fn col_amber() -> ui.Color { ui.Color.srgb(251u8, 191u8, 36u8, 1.0) }
+priv fn col_sky() -> ui.Color { ui.Color.srgb(96u8, 165u8, 250u8, 1.0) }
+priv fn col_emerald() -> ui.Color { ui.Color.srgb(52u8, 211u8, 153u8, 1.0) }
+priv fn col_violet() -> ui.Color { ui.Color.srgb(167u8, 139u8, 250u8, 1.0) }
+priv fn col_rose() -> ui.Color { ui.Color.srgb(251u8, 113u8, 133u8, 1.0) }
+
+priv fn is_bridge_rel(rel: str) -> bool {
+    rel == "targets" || rel == "addresses" || rel == "implements" || rel == "changes"
+        || rel == "measures" || rel == "realizes" || rel == "scope"
+}
+
+priv fn is_domain_class(cls: str) -> bool {
+    cls.starts_with("dom_") || cls == "System" || cls == "Component" || cls == "Interaction"
+        || cls == "DataEntity" || cls == "Decision" || cls == "Finding"
+        || cls == "QualityObjective" || cls == "Improvement" || cls == "Flow"
+}
+
+priv fn status_color(status: str) -> ui.Color {
+    if status == "proposed" { col_amber() }
+    else if status == "done" || status == "accepted" || status == "resolved" { col_emerald() }
+    else if status == "open" || status == "critical" { col_rose() }
+    else { col_sky() }
+}
+
+priv fn class_color(n: GraphNode) -> ui.Color {
+    if n.status == "proposed" { return col_amber() }
+    if n.is_domain {
+        if n.cls.ends_with("Finding") { col_rose() }
+        else if n.cls.ends_with("Decision") { col_violet() }
+        else { col_emerald() }
+    } else {
+        if n.cls == "Deliverable" { col_emerald() }
+        else if n.cls == "Goal" { col_violet() }
+        else { col_sky() }
+    }
+}
+
+// ---- JSON / JSONL Parsing & Serialization (`graph.jsonl` canonical format) ----
+
+priv fn json_str_or(obj: std.json.Value, key: str, fallback: str) -> str {
+    if obj.get_view(key) is .Some(v) {
+        v.as_str() ?? fallback.clone()
+    } else {
+        fallback.clone()
+    }
+}
+
+priv fn prop_str_or(item: std.json.Value, key: str, fallback: str) -> str {
+    if item.get_view("props") is .Some(pv) {
+        if pv.get_view(key) is .Some(v) {
+            if v.as_str() is .Some(s) { return s }
+        }
+    }
+    json_str_or(item, key, fallback)
+}
+
+priv fn parse_node_record(item: std.json.Value) -> Option<GraphNode> {
+    let nid = json_str_or(item, "id", "")
+    let cls = json_str_or(item, "class", json_str_or(item, "type", ""))
+    if nid.is_empty() || cls.is_empty() { return .None }
+    let title0 = prop_str_or(item, "title", prop_str_or(item, "name", nid))
+    let summary = prop_str_or(item, "summary", prop_str_or(item, "description", ""))
+    let status = prop_str_or(item, "status", "active")
+    let kind = prop_str_or(item, "kind", prop_str_or(item, "level", prop_str_or(item, "severity", "")))
+    let updated_by = prop_str_or(item, "updated_by", "agent")
+    let updated_at = prop_str_or(item, "updated_at", "2026-12-29T22:00:00Z")
+    let uri = prop_str_or(item, "uri", "")
+    let dom = is_domain_class(cls)
+    .Some(GraphNode {
+        id: nid, cls, kind, title: title0, summary, status, updated_by, updated_at, uri,
+        is_domain: dom, x: 0.5, y: 0.5,
+    })
+}
+
+priv fn parse_edge_record(item: std.json.Value) -> Option<GraphEdge> {
+    let src = json_str_or(item, "src", json_str_or(item, "from", ""))
+    let dst = json_str_or(item, "dst", json_str_or(item, "to", ""))
+    let rel = json_str_or(item, "rel", json_str_or(item, "slot", ""))
+    if src.is_empty() || dst.is_empty() || rel.is_empty() { return .None }
+    let bridge = is_bridge_rel(rel)
+    .Some(GraphEdge { src, rel, dst, is_bridge: bridge })
+}
+
+pub fn parse_graph_jsonl(raw: str, path_label: str) -> StudioState {
+    let trimmed = raw.trim()
+    let nodes: Vec<GraphNode> = []
+    let edges: Vec<GraphEdge> = []
+    let proj_name: str = "florque-memory"
+    let schema_v: u64 = 2
+
+    if trimmed.starts_with("{") && !trimmed.contains("\n{") {
+        // Legacy `.mem.json` single-object format fallback
+        if (try { std.json.Value.parse(trimmed)? } catch { std.json.Bad { .. } => std.json.Value.Null }) is .Object { .. } {
+            let root = try { std.json.Value.parse(trimmed)? } catch { std.json.Bad { .. } => std.json.Value.Null }
+            if root.get_view("identity") is .Some(idv) {
+                proj_name = json_str_or(idv.clone(), "name", proj_name)
+            }
+            if root.get_view("nodes") is .Some(nv) {
+                if nv.clone() is .List { items } {
+                    for i in 0..items.len() {
+                        if parse_node_record(items.get(i)) is .Some(gn) { nodes.push(move gn) }
+                    }
+                }
+            }
+            if root.get_view("edges") is .Some(ev) {
+                if ev.clone() is .List { items } {
+                    for i in 0..items.len() {
+                        if parse_edge_record(items.get(i)) is .Some(ge) { edges.push(move ge) }
+                    }
+                }
+            }
+        }
+    } else {
+        // Canonical sorted `graph.jsonl` line-by-line format (`_type: "meta" | "node" | "edge"`)
+        for line_raw in std.text.lines(trimmed) {
+            let line = line_raw.trim()
+            if line.is_empty() { continue }
+            let rec = try { std.json.Value.parse(line)? } catch { std.json.Bad { .. } => continue }
+            let rtype = json_str_or(rec, "_type", "")
+            if rtype == "meta" {
+                if rec.get_view("schema") is .Some(sv) { schema_v = sv.as_u64() ?? 2u64 }
+                if rec.get_view("identity") is .Some(idv) {
+                    proj_name = json_str_or(idv.clone(), "name", proj_name)
+                }
+            } else if rtype == "edge" || (rtype.is_empty() && rec.get_view("src").is_some()) {
+                if parse_edge_record(rec) is .Some(ge) { edges.push(move ge) }
+            } else {
+                if parse_node_record(rec) is .Some(gn) { nodes.push(move gn) }
+            }
+        }
+    }
+
+    let st = StudioState {
+        graph_path: path_label.clone(),
+        project_name: proj_name,
+        schema_version: schema_v,
+        nodes,
+        edges,
+        banner: "Loaded ${path_label}",
+    }
+    assign_coordinates(mut st)
+    st
+}
+
+pub fn serialize_graph_jsonl(s: StudioState) -> str {
+    let out: str = ""
+    let mw = std.json.Writer.new()
+    mw.begin_object()
+    mw.field_str("_type", "meta")
+    mw.field_u64("schema", s.schema_version)
+    mw.key("identity")
+    mw.begin_object()
+    mw.field_u64("schema", 2)
+    mw.field_str("kind", "project")
+    mw.field_str("name", s.project_name)
+    mw.field_str("work", "workgraph")
+    mw.field_str("domain", "architecture")
+    mw.field_str("domain_prefix", "dom")
+    mw.end_object()
+    mw.end_object()
+    out.push(std.json.Writer.finish(move mw))
+    out.push("\n")
+
+    for i in 0..s.nodes.len() {
+        let n = s.nodes[i]
+        let nw = std.json.Writer.new()
+        nw.begin_object()
+        nw.field_str("_type", "node")
+        nw.field_str("class", n.cls)
+        nw.field_str("id", n.id)
+        nw.key("props")
+        nw.begin_object()
+        if !n.kind.is_empty() { nw.field_str("kind", n.kind) }
+        nw.field_str("status", n.status)
+        nw.field_str("summary", n.summary)
+        nw.field_str("title", n.title)
+        nw.field_str("updated_at", n.updated_at)
+        nw.field_str("updated_by", n.updated_by)
+        if !n.uri.is_empty() { nw.field_str("uri", n.uri) }
+        nw.end_object()
+        nw.end_object()
+        out.push(std.json.Writer.finish(move nw))
+        out.push("\n")
+    }
+
+    for i in 0..s.edges.len() {
+        let e = s.edges[i]
+        let ew = std.json.Writer.new()
+        ew.begin_object()
+        ew.field_str("_type", "edge")
+        ew.field_str("dst", e.dst)
+        ew.field_str("rel", e.rel)
+        ew.field_str("src", e.src)
+        ew.end_object()
+        out.push(std.json.Writer.finish(move ew))
+        out.push("\n")
+    }
+    out
+}
+
+pub fn sample_studio_state(path_label: str) -> StudioState {
+    let sample: str = r#"{"_type":"meta","schema":2,"identity":{"schema":2,"kind":"project","name":"florque-blood","work":"workgraph","domain":"architecture","domain_prefix":"dom"}}
+{"_type":"node","id":"proj-florque","class":"Project","props":{"title":"Florque Memory Blood v0.2","summary":"Single-binary ontology-governed graph memory in Blood.","status":"active","updated_by":"human","updated_at":"2026-12-29T21:00:00Z"}}
+{"_type":"node","id":"goal-zero-python","class":"Goal","props":{"kind":"objective","title":"Eliminate Python & Docker Runtime Tax","summary":"Ship <1.5 MB native binary and built-in GPU/Web studio.","status":"active","updated_by":"human","updated_at":"2026-12-29T21:05:00Z"}}
+{"_type":"node","id":"wi-init-blood","class":"WorkItem","props":{"kind":"initiative","title":"All-In Blood Native Engine & Studio","summary":"Compile ontology validator, JSONL merge driver, MCP, and Bloodshot UI.","status":"active","updated_by":"claude-code","updated_at":"2026-12-29T21:15:00Z"}}
+{"_type":"node","id":"wi-task-merge","class":"WorkItem","props":{"kind":"task","title":"Implement 3-Way Semantic JSONL Merge Driver","summary":"Slot-by-slot LWW + OR-Set edges + containment cycle guard.","status":"proposed","updated_by":"opencode","updated_at":"2026-12-29T22:10:00Z"}}
+{"_type":"node","id":"wi-task-studio","class":"WorkItem","props":{"kind":"task","title":"Build Bloodshot 4-Lens Web & GPU Studio","summary":"Obsidian stage, quarantine inbox, zero-YAML designer, film exporter.","status":"active","updated_by":"antigravity","updated_at":"2026-12-29T22:20:00Z"}}
+{"_type":"node","id":"deliv-engine-pr","class":"Deliverable","props":{"kind":"commit","title":"Commit 66913f3: Pure-Blood Ontology & Graph Core","summary":"5,704 LOC passing blood check, lint, and property tests.","status":"done","uri":"commit://66913f3708c3","updated_by":"claude-code","updated_at":"2026-12-29T22:18:00Z"}}
+{"_type":"node","id":"sys-memory","class":"dom_System","props":{"title":"Florque Memory Runtime","summary":"Zero-LLM pre-write validator, JSONL store, and MCP/UI host.","status":"active","updated_by":"human","updated_at":"2026-12-29T21:02:00Z"}}
+{"_type":"node","id":"comp-store","class":"dom_Component","props":{"kind":"datastore","title":"Canonical JSONL + SQLite FTS5 Store","summary":"Git-tracked sorted graph.jsonl paired with lock-free FTS5 cache.","status":"active","updated_by":"opencode","updated_at":"2026-12-29T21:40:00Z"}}
+{"_type":"node","id":"comp-mcp","class":"dom_Component","props":{"kind":"service","title":"Native Stdio MCP & SSE UI Server","summary":"Exposes validated graph tools and live /api/events stream.","status":"active","updated_by":"antigravity","updated_at":"2026-12-29T21:50:00Z"}}
+{"_type":"node","id":"find-lbdb-lock","class":"dom_Finding","props":{"kind":"critical","title":"Opaque .lbdb Exclusive Lock & cp315 Crash","summary":"Binary DB blocks git branches and breaks on Python 3.15.","status":"open","updated_by":"claude-code","updated_at":"2026-12-29T21:12:00Z"}}
+{"_type":"node","id":"dec-jsonl-truth","class":"dom_Decision","props":{"kind":"accepted","title":"ADR-04: Sorted graph.jsonl as Git Source of Truth","summary":"Commit sorted JSONL lines; treat local index as disposable cache.","status":"accepted","updated_by":"human","updated_at":"2026-12-29T21:30:00Z"}}
+{"_type":"edge","src":"goal-zero-python","rel":"part_of","dst":"proj-florque"}
+{"_type":"edge","src":"wi-init-blood","rel":"part_of","dst":"proj-florque"}
+{"_type":"edge","src":"wi-init-blood","rel":"serves","dst":"goal-zero-python"}
+{"_type":"edge","src":"wi-task-merge","rel":"part_of","dst":"wi-init-blood"}
+{"_type":"edge","src":"wi-task-studio","rel":"part_of","dst":"wi-init-blood"}
+{"_type":"edge","src":"deliv-engine-pr","rel":"part_of","dst":"proj-florque"}
+{"_type":"edge","src":"wi-init-blood","rel":"produces","dst":"deliv-engine-pr"}
+{"_type":"edge","src":"comp-store","rel":"part_of","dst":"sys-memory"}
+{"_type":"edge","src":"comp-mcp","rel":"part_of","dst":"sys-memory"}
+{"_type":"edge","src":"find-lbdb-lock","rel":"affects","dst":"comp-store"}
+{"_type":"edge","src":"dec-jsonl-truth","rel":"affects","dst":"comp-store"}
+{"_type":"edge","src":"wi-task-merge","rel":"targets","dst":"comp-store"}
+{"_type":"edge","src":"wi-task-merge","rel":"addresses","dst":"find-lbdb-lock"}
+{"_type":"edge","src":"wi-task-merge","rel":"implements","dst":"dec-jsonl-truth"}
+{"_type":"edge","src":"wi-task-studio","rel":"targets","dst":"comp-mcp"}
+{"_type":"edge","src":"deliv-engine-pr","rel":"realizes","dst":"comp-store"}"#
+    let st = parse_graph_jsonl(sample, path_label)
+    st.selected_idx = 3u64
+    st.banner = "Previewing bridged Work + Architecture constellation"
+    st
+}
+
+pub fn load_from_disk_or_sample(path: str) -> StudioState needs { std.sys.Fs } {
+    let exists = std.sys.Fs.exists(path) ?? false
+    if !exists {
+        return sample_studio_state(path)
+    }
+    let raw = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return sample_studio_state(path),
+    }
+    if raw.trim().is_empty() {
+        return sample_studio_state(path)
+    }
+    let st = parse_graph_jsonl(raw, path)
+    if st.nodes.len() == 0 {
+        return sample_studio_state(path)
+    }
+    st
+}
+
+pub fn save_to_disk(mut s: StudioState) needs { std.sys.Fs } {
+    let payload = serialize_graph_jsonl(s)
+    let ok = try {
+        std.sys.write_text(s.graph_path, payload)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if ok {
+        s.dirty = false
+        s.banner = "Saved canonical graph.jsonl (${s.nodes.len()} nodes, ${s.edges.len()} edges)"
+    } else {
+        s.banner = "Failed writing ${s.graph_path} (check path permissions)"
+    }
+}
+
+// ---- Deterministic Dual-Tree DAG & Radial Constellation Coordinates ----
+
+priv fn layer_rank(n: GraphNode) -> u64 {
+    if n.cls == "Project" || n.cls.ends_with("System") { 0u64 }
+    else if n.cls == "Goal" || n.cls.ends_with("Decision") || n.cls.ends_with("QualityObjective") { 1u64 }
+    else if n.cls.ends_with("Component") || (n.cls == "WorkItem" && n.kind == "initiative") { 2u64 }
+    else if n.cls.ends_with("Finding") || n.cls == "WorkItem" { 3u64 }
+    else { 4u64 }
+}
+
+pub fn assign_coordinates(mut s: StudioState) {
+    let total = s.nodes.len()
+    if total == 0 { return }
+    match s.layout {
+        .LayeredDag => {
+            // Left hemisphere (`x in 0.12..0.46`) = Work tree; Right hemisphere (`x in 0.56..0.90`) = Domain tree
+            for rank in 0u64..5u64 {
+                let work_ix: Vec<u64> = []
+                let dom_ix: Vec<u64> = []
+                for i in 0..total {
+                    if layer_rank(s.nodes[i]) == rank {
+                        if s.nodes[i].is_domain { dom_ix.push(i) } else { work_ix.push(i) }
+                    }
+                }
+                let y_norm: f32 = 0.14 + rank.to_f32() * 0.18
+                for j in 0..work_ix.len() {
+                    let span: f32 = (work_ix.len() + 1u64).to_f32()
+                    s.nodes[work_ix[j]].x = 0.08 + 0.40 * ((j + 1u64).to_f32() / span)
+                    s.nodes[work_ix[j]].y = y_norm
+                }
+                for j in 0..dom_ix.len() {
+                    let span: f32 = (dom_ix.len() + 1u64).to_f32()
+                    s.nodes[dom_ix[j]].x = 0.52 + 0.40 * ((j + 1u64).to_f32() / span)
+                    s.nodes[dom_ix[j]].y = y_norm
+                }
+            }
+        }
+        .Constellation => {
+            let two_pi: f32 = 6.2831853
+            for i in 0..total {
+                let angle: f32 = two_pi * (i.to_f32() / total.to_f32()) - 1.5707963
+                let ring: f32 = if s.nodes[i].cls == "Project" || s.nodes[i].cls.ends_with("System") {
+                    0.17
+                } else if s.nodes[i].is_domain {
+                    0.36
+                } else {
+                    0.29
+                }
+                s.nodes[i].x = 0.50 + std.f32.cos(angle) * ring
+                s.nodes[i].y = 0.50 + std.f32.sin(angle) * ring
+            }
+        }
+    }
+}
+
+// ---- Blast-Radius Transitive Closure & Proof-of-Work Governance ----
+
+priv fn node_index_by_id(s: StudioState, id: str) -> Option<u64> {
+    for i in 0..s.nodes.len() {
+        if s.nodes[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+pub fn compute_blast_radius(s: StudioState, root_idx: u64) -> Vec<bool> {
+    let n = s.nodes.len()
+    let hit: Vec<bool> = []
+    for _ in 0..n { hit.push(false) }
+    if root_idx >= n { return hit }
+    hit[root_idx] = true
+
+    // 3-hop bidirectional impact propagation across containment, Interactions, Findings, and Work<->Domain bridges
+    for _ in 0u64..3u64 {
+        for ei in 0..s.edges.len() {
+            let e = s.edges[ei]
+            if e.rel == "part_of" { continue }
+            let si = node_index_by_id(s, e.src)
+            let di = node_index_by_id(s, e.dst)
+            if (si is .Some(a)) && (di is .Some(b)) {
+                if hit[a] || hit[b] {
+                    hit[a] = true
+                    hit[b] = true
+                }
+            }
+        }
+    }
+    hit
+}
+
+pub fn has_deliverable_proof(s: StudioState, node_id: str) -> bool {
+    for i in 0..s.edges.len() {
+        let e = s.edges[i]
+        if e.src == node_id && e.rel == "produces" {
+            if node_index_by_id(s, e.dst) is .Some(di) {
+                if s.nodes[di].cls == "Deliverable" && !s.nodes[di].uri.is_empty() {
+                    return true
+                }
+            }
+        }
+    }
+    false
+}
+
+pub fn approve_selected(mut s: StudioState) {
+    if s.selected_idx >= s.nodes.len() { return }
+    let cur = s.nodes[s.selected_idx].status.clone()
+    if cur != "proposed" {
+        s.banner = "Node '${s.nodes[s.selected_idx].id}' is already ${cur}"
+        return
+    }
+    s.nodes[s.selected_idx].status = "active"
+    s.nodes[s.selected_idx].updated_by = "human"
+    s.dirty = true
+    s.banner = "Approved '${s.nodes[s.selected_idx].id}' (proposed -> active)"
+}
+
+pub fn complete_selected(mut s: StudioState) {
+    if s.selected_idx >= s.nodes.len() { return }
+    let nid = s.nodes[s.selected_idx].id.clone()
+    let cls = s.nodes[s.selected_idx].cls.clone()
+    if cls == "WorkItem" && !has_deliverable_proof(s, nid) {
+        s.banner = "Proof-of-Work Gate Blocked: WorkItem '${nid}' requires a linked Deliverable before status=done"
+        return
+    }
+    s.nodes[s.selected_idx].status = "done"
+    s.nodes[s.selected_idx].updated_by = "human"
+    s.dirty = true
+    s.banner = "Completed '${nid}' (verified Deliverable proof-of-work)"
+}
+
+pub fn attach_proof_and_complete(mut s: StudioState) {
+    if s.selected_idx >= s.nodes.len() { return }
+    let nid = s.nodes[s.selected_idx].id.clone()
+    let deliv_id = "deliv-${nid}"
+    if node_index_by_id(s, deliv_id).is_none() {
+        s.nodes.push(GraphNode {
+            id: deliv_id.clone(),
+            cls: "Deliverable",
+            kind: "commit",
+            title: "Verified Commit for ${s.nodes[s.selected_idx].title}",
+            summary: "Linked proof-of-work artifact recorded from Desktop Studio.",
+            status: "done",
+            updated_by: "human",
+            updated_at: "2026-12-29T23:30:00Z",
+            uri: "commit://verified-${nid}",
+            is_domain: false,
+            x: 0.30,
+            y: 0.86,
+        })
+        s.edges.push(GraphEdge { src: deliv_id.clone(), rel: "part_of", dst: "proj-florque", is_bridge: false })
+        s.edges.push(GraphEdge { src: nid.clone(), rel: "produces", dst: deliv_id.clone(), is_bridge: false })
+        assign_coordinates(mut s)
+    }
+    s.nodes[s.selected_idx].status = "done"
+    s.nodes[s.selected_idx].updated_by = "human"
+    s.dirty = true
+    s.banner = "Linked Deliverable '${deliv_id}' & marked '${nid}' done"
+}
+
+// ---- GPU Declarative View & Canvas Constellation Painter (`pkg/ui`) ----
+
+priv fn count_proposed(s: StudioState) -> u64 {
+    let c: u64 = 0
+    for i in 0..s.nodes.len() {
+        if s.nodes[i].status == "proposed" { c += 1 }
+    }
+    c
+}
+
+priv fn count_bridges(s: StudioState) -> u64 {
+    let c: u64 = 0
+    for i in 0..s.edges.len() {
+        if s.edges[i].is_bridge { c += 1 }
+    }
+    c
+}
+
+priv fn node_matches_filter(s: StudioState, idx: u64) -> bool {
+    match s.filter {
+        .AllNodes => true,
+        .QuarantineOnly => s.nodes[idx].status == "proposed",
+        .BridgesOnly => {
+            let id = s.nodes[idx].id
+            for ei in 0..s.edges.len() {
+                let e = s.edges[ei]
+                if e.is_bridge && (e.src == id || e.dst == id) { return true }
+            }
+            false
+        }
+    }
+}
+
+priv fn paint_constellation(s: StudioState, mut c: ui.canvas.Ctx) {
+    let w = c.bounds.w
+    let h = c.bounds.h
+    if !(w > 20.0 && h > 20.0) { return }
+
+    let blast = if s.blast_radius_on { compute_blast_radius(s, s.selected_idx) } else { [] }
+    let two_pi: f32 = 6.2831853
+
+    // Subtle center hemisphere divider in Layered DAG mode (`Work` | `Domain`)
+    if s.layout is .LayeredDag {
+        let mid_x = w * 0.50
+        c.line(
+            ui.canvas.Pt.new(mid_x, 18.0),
+            ui.canvas.Pt.new(mid_x, h - 18.0),
+            ui.canvas.StrokeStyle {
+                width: 1.0,
+                ink: ui.Color.srgb(255u8, 255u8, 255u8, 0.07),
+                dash_period: 10.0,
+                dash_duty: 0.45,
+            },
+        )
+    }
+
+    // 1. Draw containment & cross-domain bridge arcs
+    for ei in 0..s.edges.len() {
+        let e = s.edges[ei]
+        let .Some(ai) = node_index_by_id(s, e.src) else { continue }
+        let .Some(bi) = node_index_by_id(s, e.dst) else { continue }
+        if !node_matches_filter(s, ai) && !node_matches_filter(s, bi) { continue }
+
+        let p0 = ui.canvas.Pt.new(s.nodes[ai].x * w, s.nodes[ai].y * h)
+        let p1 = ui.canvas.Pt.new(s.nodes[bi].x * w, s.nodes[bi].y * h)
+        let in_blast = s.blast_radius_on && ai < blast.len() && bi < blast.len() && blast[ai] && blast[bi]
+
+        if e.is_bridge {
+            let mid_x = (p0.x + p1.x) * 0.5
+            let mid_y = std.num.min<f32>(p0.y, p1.y) - 38.0
+            let ctrl = ui.canvas.Pt.new(mid_x, mid_y)
+            let arc_alpha: f32 = if in_blast || !s.blast_radius_on { 0.58 } else { 0.16 }
+            c.quad_bezier(
+                p0, ctrl, p1,
+                ui.canvas.StrokeStyle {
+                    width: if in_blast { 2.2 } else { 1.4 },
+                    ink: ui.Color.srgb(251u8, 191u8, 36u8, arc_alpha),
+                    dash_period: 12.0,
+                    dash_duty: 0.62,
+                },
+            )
+            if in_blast || !s.blast_radius_on {
+                // Animated travelling signal packet across Work <-> Domain bridge
+                c.quad_bezier(
+                    p0, ctrl, p1,
+                    ui.canvas.StrokeStyle {
+                        width: 3.0,
+                        ink: ui.Color.srgb(254u8, 240u8, 138u8, 0.95),
+                        s0: 0.0,
+                        s1: 0.22,
+                        tail_feather_px: 12.0,
+                        drift: ui.canvas.Drift.Slide { period_ns: 2_400_000_000u64 },
+                    },
+                )
+            }
+        } else {
+            let wire_alpha: f32 = if in_blast { 0.52 } else if s.blast_radius_on { 0.14 } else { 0.30 }
+            let wire_col = if in_blast {
+                ui.Color.srgb(96u8, 165u8, 250u8, wire_alpha)
+            } else {
+                ui.Color.srgb(148u8, 163u8, 184u8, wire_alpha)
+            }
+            c.line(p0, p1, ui.canvas.StrokeStyle { width: if in_blast { 1.8 } else { 1.2 }, ink: wire_col })
+        }
+    }
+
+    // 2. Draw node rings, quarantine halos, and blast-radius shockwaves
+    for i in 0..s.nodes.len() {
+        if !node_matches_filter(s, i) { continue }
+        let n = s.nodes[i]
+        let pt = ui.canvas.Pt.new(n.x * w, n.y * h)
+        let is_sel = i == s.selected_idx
+        let in_blast = s.blast_radius_on && i < blast.len() && blast[i]
+        let base_col = class_color(n)
+        let alpha_scale: f32 = if !s.blast_radius_on || in_blast || is_sel { 1.0 } else { 0.25 }
+
+        if is_sel {
+            c.arc(
+                pt, 22.0, 0.0, two_pi,
+                ui.canvas.StrokeStyle {
+                    width: 2.2,
+                    ink: ui.Color.srgb(220u8, 38u8, 38u8, 0.92),
+                    drift: ui.canvas.Drift.Breathe { period_ns: 1_800_000_000u64, low: 0.35 },
+                },
+            )
+        } else if in_blast {
+            c.arc(
+                pt, 16.5, 0.0, two_pi,
+                ui.canvas.StrokeStyle {
+                    width: 1.6,
+                    ink: ui.Color.srgb(251u8, 191u8, 36u8, 0.72),
+                    drift: ui.canvas.Drift.Breathe { period_ns: 2_200_000_000u64, low: 0.28 },
+                },
+            )
+        }
+
+        // Core filled-look disc via thick ring stroke
+        c.arc(
+            pt,
+            if is_sel { 7.0 } else { 5.5 },
+            0.0,
+            two_pi,
+            ui.canvas.StrokeStyle {
+                width: if is_sel { 14.0 } else { 11.0 },
+                ink: ui.Color { a: alpha_scale, ..base_col },
+            },
+        )
+
+        if is_sel {
+            c.arc(
+                pt, 12.5, 0.0, two_pi,
+                ui.canvas.StrokeStyle { width: 2.0, ink: col_ink() },
+            )
+        }
+    }
+}
+
+priv fn pill_button(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    active: bool,
+    accent: ui.Color,
+    msg: Msg,
+) {
+    let bg = if active { accent } else { col_card() }
+    let fg = if active { col_obsidian() } else { col_ink() }
+    let st = v.style(ui.Style {
+        pad: ui.Insets.xy(11.0, 5.0),
+        radius: 8.0,
+        border_w: 1.0,
+        border: .Some(col_border()),
+        bg: .Some(bg),
+        hover_bg: .Some(if active { accent } else { col_card_hover() }),
+        color: .Some(fg),
+        font: ui.Font.sized(11.5, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }),
+    })
+    v.button_styled(key, label, st, msg)
+}
+
+priv fn draw_tree_row(s: StudioState, idx: u64, mut v: ui.View<Msg>) {
+    let n = s.nodes[idx]
+    let is_sel = idx == s.selected_idx
+    let row_st = v.style(ui.Style {
+        pad: ui.Insets.xy(10.0, 7.0),
+        radius: 9.0,
+        border_w: 1.0,
+        border: .Some(if is_sel { status_color(n.status) } else { col_border() }),
+        bg: .Some(if is_sel { col_card_selected() } else { col_card() }),
+        hover_bg: .Some(col_card_hover()),
+    })
+    let title_st = v.style(ui.Style {
+        font: ui.Font.sized(12.0, if is_sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }),
+        color: .Some(col_ink()),
+    })
+    let meta_st = v.style(ui.Style {
+        font: ui.Font.sized(10.5, ui.FACE_REGULAR),
+        color: .Some(status_color(n.status)),
+    })
+    v.col("tree_row_${idx}", ui.Box { style: row_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 2.0 }) { mut v =>
+        v.text("tree_t_${idx}", n.title, title_st)
+        v.text("tree_m_${idx}", "${n.cls} · ${n.status} · ${n.id}", meta_st)
+        v.on_click(Msg.SelectNode { idx })
+    }
+}
+
+pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
+    let root_st = v.style(ui.Style { bg: .Some(col_obsidian()) })
+    let hud_st = v.style(ui.Style {
+        pad: ui.Insets { left: 88.0, top: 10.0, right: 16.0, bottom: 10.0, specified: true },
+        bg: .Some(col_panel()),
+        border_w: 1.0,
+        border: .Some(col_border()),
+    })
+    let rail_st = v.style(ui.Style {
+        pad: ui.Insets.all(14.0),
+        bg: .Some(col_panel()),
+        border_w: 1.0,
+        border: .Some(col_border()),
+    })
+    let h1_st = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(col_ink()) })
+    let sub_st = v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(col_muted()) })
+    let sec_st = v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD), color: .Some(col_ink()) })
+
+    let proposed_cnt = count_proposed(s)
+    let bridge_cnt = count_bridges(s)
+
+    v.col("studio_root", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 0.0 }) { mut v =>
+        // 1. Frosted Top HUD (starts at x=88pt clear of macOS traffic lights, matching bloodshot.viewer)
+        v.row("top_hud", ui.Box {
+            style: hud_st,
+            w: ui.Sizing.Fill,
+            h: ui.Sizing.Fixed { pt: 48.0 },
+            gap: 10.0,
+            align: ui.Align.Center,
+            justify: ui.Justify.SpaceBetween,
+        }) { mut v =>
+            v.row("hud_brand", ui.Box { w: ui.Sizing.Hug, h: ui.Sizing.Hug, gap: 10.0, align: ui.Align.Center }) { mut v =>
+                let mark_st = v.style(ui.Style { radius: 5.0, bg: .Some(col_crimson()) })
+                v.rect("blood_mark", ui.Box { style: mark_st, w: ui.Sizing.Fixed { pt: 10.0 }, h: ui.Sizing.Fixed { pt: 10.0 } })
+                v.text("hud_title", "Florque Memory Studio · ${s.project_name}", h1_st)
+                v.text(
+                    "hud_stats",
+                    "${s.nodes.len()} nodes · ${s.edges.len()} edges · ${bridge_cnt} bridges · ${proposed_cnt} quarantine",
+                    sub_st,
+                )
+            }
+            v.row("hud_controls", ui.Box { w: ui.Sizing.Hug, h: ui.Sizing.Hug, gap: 6.0, align: ui.Align.Center }) { mut v =>
+                pill_button(mut v, "btn_dag", "Layered DAG", s.layout is .LayeredDag, col_sky(), Msg.SetLayout { mode: .LayeredDag })
+                pill_button(mut v, "btn_orb", "Constellation", s.layout is .Constellation, col_sky(), Msg.SetLayout { mode: .Constellation })
+                pill_button(mut v, "btn_blast", "Blast Radius", s.blast_radius_on, col_amber(), Msg.ToggleBlastRadius)
+                pill_button(mut v, "btn_q", "Quarantine (${proposed_cnt})", s.filter is .QuarantineOnly, col_amber(), Msg.SetFilter {
+                    lens: if s.filter is .QuarantineOnly { .AllNodes } else { .QuarantineOnly }
+                })
+                pill_button(mut v, "btn_save", if s.dirty { "Save JSONL *" } else { "Saved JSONL" }, s.dirty, col_emerald(), Msg.SaveDisk)
+                pill_button(mut v, "btn_reload", "Reload", false, col_sky(), Msg.ReloadDisk)
+            }
+        }
+
+        // 2. Three-Column Obsidian Stage (`Dual Work/Domain Rail` | `GPU Constellation` | `Context & Approval Desk`)
+        v.row("workspace_body", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 0.0 }) { mut v =>
+            // Left Dual Hierarchy Tree Rail
+            v.scroll("left_rail", ui.Box {
+                style: rail_st,
+                w: ui.Sizing.Fixed { pt: 292.0 },
+                h: ui.Sizing.Fill,
+                gap: 8.0,
+            }) { mut v =>
+                v.text("work_hdr", "Work Graph (Goals & Execution)", sec_st)
+                for i in 0..s.nodes.len() {
+                    if !s.nodes[i].is_domain && node_matches_filter(s, i) {
+                        draw_tree_row(s, i, mut v)
+                    }
+                }
+                v.spacer("rail_div", ui.Sizing.Fill, ui.Sizing.Fixed { pt: 8.0 })
+                v.text("dom_hdr", "Domain Graph (Architecture)", sec_st)
+                for i in 0..s.nodes.len() {
+                    if s.nodes[i].is_domain && node_matches_filter(s, i) {
+                        draw_tree_row(s, i, mut v)
+                    }
+                }
+            }
+
+            // Center GPU Constellation Stage
+            v.col("center_stage", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 8.0, pad: ui.Insets.all(14.0) }) { mut v =>
+                let stage_card_st = v.style(ui.Style {
+                    radius: 14.0,
+                    border_w: 1.0,
+                    border: .Some(col_border()),
+                    bg: .Some(ui.Color.srgb(9u8, 11u8, 16u8, 1.0)),
+                    clip_children: true,
+                })
+                v.col("canvas_frame", ui.Box { style: stage_card_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 0.0 }) { mut v =>
+                    v.canvas("constellation_canvas", ui.Size { w: 720.0, h: 640.0 }) { mut ctx, _time =>
+                        paint_constellation(s, mut ctx)
+                    }
+                }
+                let foot_st = v.style(ui.Style {
+                    pad: ui.Insets.xy(12.0, 8.0),
+                    radius: 10.0,
+                    border_w: 1.0,
+                    border: .Some(col_border()),
+                    bg: .Some(col_panel()),
+                })
+                v.row("stage_footer", ui.Box {
+                    style: foot_st,
+                    w: ui.Sizing.Fill,
+                    h: ui.Sizing.Hug,
+                    gap: 12.0,
+                    align: ui.Align.Center,
+                    justify: ui.Justify.SpaceBetween,
+                }) { mut v =>
+                    v.text("banner_txt", s.banner, sub_st)
+                    v.text("source_txt", "Store: ${s.graph_path} (schema v${s.schema_version})", sub_st)
+                }
+            }
+
+            // Right Context, Blast-Radius & Epistemic Quarantine Inspector
+            v.scroll("right_inspector", ui.Box {
+                style: rail_st,
+                w: ui.Sizing.Fixed { pt: 340.0 },
+                h: ui.Sizing.Fill,
+                gap: 10.0,
+            }) { mut v =>
+                if s.selected_idx < s.nodes.len() {
+                    let sel = s.nodes[s.selected_idx]
+                    let card_st = v.style(ui.Style {
+                        pad: ui.Insets.all(12.0),
+                        radius: 12.0,
+                        border_w: 1.0,
+                        border: .Some(col_border()),
+                        bg: .Some(col_card()),
+                    })
+                    let title_big = v.style(ui.Style { font: ui.Font.sized(14.5, ui.FACE_SEMIBOLD), color: .Some(col_ink()) })
+                    let status_st = v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_SEMIBOLD), color: .Some(status_color(sel.status)) })
+                    let body_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(col_muted()) })
+                    let dim_st = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(col_dim()) })
+
+                    v.col("sel_header_card", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 6.0 }) { mut v =>
+                        v.text("sel_title", sel.title, title_big)
+                        v.text("sel_badge", "${sel.cls} (${sel.kind}) · status: ${sel.status}", status_st)
+                        v.text("sel_summary", sel.summary, body_st)
+                        v.text("sel_actor", "id: ${sel.id} · by ${sel.updated_by}", dim_st)
+                        if !sel.uri.is_empty() {
+                            v.text("sel_uri", "Proof URI: ${sel.uri}", status_st)
+                        }
+                    }
+
+                    // Epistemic Quarantine & Proof-of-Work Governance Actions
+                    v.col("gov_card", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 8.0 }) { mut v =>
+                        v.text("gov_hdr", "Epistemic Governance & Proof Gate", sec_st)
+                        if sel.status == "proposed" {
+                            v.text("gov_note", "Quarantined agent proposal awaiting human review.", body_st)
+                            pill_button(mut v, "act_approve", "Approve Proposal (proposed -> active)", true, col_amber(), Msg.ApproveSelected)
+                        } else if sel.status != "done" && sel.cls == "WorkItem" {
+                            let has_proof = has_deliverable_proof(s, sel.id)
+                            v.text(
+                                "gov_proof_state",
+                                if has_proof { "Verified Deliverable linked — ready to complete." }
+                                else { "Rule Gate: status=done requires produces -> Deliverable." },
+                                body_st,
+                            )
+                            pill_button(mut v, "act_done_check", "Mark Done (Check Rule Gate)", false, col_sky(), Msg.CompleteSelected)
+                            if !has_proof {
+                                pill_button(
+                                    mut v,
+                                    "act_attach_proof",
+                                    "Attach Commit Deliverable & Complete",
+                                    true,
+                                    col_emerald(),
+                                    Msg.AttachProofAndComplete,
+                                )
+                            }
+                        } else {
+                            v.text("gov_settled", "Lifecycle state '${sel.status}' satisfies all ontology rules.", body_st)
+                        }
+                    }
+
+                    // Connected Relationships & Work <-> Domain Bridges
+                    v.col("edges_card", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 6.0 }) { mut v =>
+                        v.text("edges_hdr", "Context Links & Domain Bridges", sec_st)
+                        let shown: u64 = 0
+                        for ei in 0..s.edges.len() {
+                            let e = s.edges[ei]
+                            if e.src == sel.id {
+                                shown += 1
+                                let tag = if e.is_bridge { "[bridge]" } else { "[link]" }
+                                v.text("eo_${ei}", "${tag} ${e.rel} -> ${e.dst}", body_st)
+                            } else if e.dst == sel.id {
+                                shown += 1
+                                let tag = if e.is_bridge { "[bridge]" } else { "[in]" }
+                                v.text("ei_${ei}", "${tag} ${e.src} -> ${e.rel}", body_st)
+                            }
+                        }
+                        if shown == 0 {
+                            v.text("edges_empty", "No incident links recorded.", dim_st)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn apply_pure_msg(mut s: StudioState, msg: Msg) {
+    match msg {
+        .Noop => (),
+        .SelectNode { idx } => {
+            if idx < s.nodes.len() {
+                s.selected_idx = idx
+                s.banner = "Inspecting '${s.nodes[idx].title}' (${s.nodes[idx].cls})"
+            }
+        }
+        .SetLayout { mode } => {
+            s.layout = mode
+            assign_coordinates(mut s)
+        }
+        .SetFilter { lens } => {
+            s.filter = lens
+        }
+        .ToggleBlastRadius => {
+            s.blast_radius_on = !s.blast_radius_on
+        }
+        .ApproveSelected => approve_selected(mut s),
+        .CompleteSelected => complete_selected(mut s),
+        .AttachProofAndComplete => attach_proof_and_complete(mut s),
+        .ReloadDisk | .SaveDisk => (),
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let args = std.os.args()
+        let path: str = if args.len() > 1 { args[1].clone() } else { "graph.jsonl" }
+        let initial = load_from_disk_or_sample(path)
+        ui.app.run(
+            "Florque Memory Studio (Blood GPU)",
+            1360.0,
+            860.0,
+            move initial,
+            draw,
+            { mut s, move msg, mut _cmds =>
+                match msg {
+                    .ReloadDisk => {
+                        let p = s.graph_path.clone()
+                        s = load_from_disk_or_sample(p)
+                    }
+                    .SaveDisk => save_to_disk(mut s),
+                    other => apply_pure_msg(mut s, other),
+                }
+            },
+        )
+    }
+}
+
+test "desktop_studio: parses canonical graph.jsonl, computes blast radius, and enforces Deliverable proof-of-work" {
+    let st = sample_studio_state("graph.jsonl")
+    assert st.nodes.len() == 11
+    assert st.edges.len() == 16
+    assert count_proposed(st) == 1
+    assert count_bridges(st) == 5
+
+    // Node 3 is `wi-task-merge` (`proposed`, targeting `comp-store` and addressing `find-lbdb-lock`)
+    assert st.nodes[3].id == "wi-task-merge"
+    assert st.nodes[3].status == "proposed"
+
+    let blast = compute_blast_radius(st, 3u64)
+    assert blast[3]
+    let .Some(store_ix) = node_index_by_id(st, "comp-store") else { assert false; return }
+    let .Some(find_ix) = node_index_by_id(st, "find-lbdb-lock") else { assert false; return }
+    assert blast[store_ix] && blast[find_ix]
+
+    // Approve transitions `proposed -> active`
+    apply_pure_msg(mut st, Msg.ApproveSelected)
+    assert st.nodes[3].status == "active"
+
+    // Attempting `CompleteSelected` without a `Deliverable` is blocked by the proof-of-work gate
+    apply_pure_msg(mut st, Msg.CompleteSelected)
+    assert st.nodes[3].status == "active"
+
+    // Attaching a proof-of-work `Deliverable` unlocks `status = done` and round-trips through `graph.jsonl`
+    apply_pure_msg(mut st, Msg.AttachProofAndComplete)
+    assert st.nodes[3].status == "done"
+    assert has_deliverable_proof(st, "wi-task-merge")
+
+    let dumped = serialize_graph_jsonl(st)
+    let reloaded = parse_graph_jsonl(dumped, "roundtrip.jsonl")
+    assert reloaded.nodes.len() == 12
+    let .Some(rt_ix) = node_index_by_id(reloaded, "wi-task-merge") else { assert false; return }
+    assert reloaded.nodes[rt_ix].status == "done"
+}

@@ -1,5 +1,6 @@
-/// LinkML subset ontology parser, validator, grounding-cycle prover, and project/bridge merger.
-/// Port of `core/parser.py`, `core/bridges.py`, and `core/project.py` over Blood's pure `pkg/yaml`.
+/// Ontology parser, zero-LinkML friendly YAML normalizer, grounding-cycle prover, schema hasher,
+/// schema diff engine, and project/bridge merger over Blood's pure `pkg/yaml`.
+/// Supports BOTH full LinkML (`classes`/`slots`/`slot_usage`) AND jargon-free schemas (`types`/`fields`/`links`/`rules`).
 namespace florque_memory
 
 @derive(Eq, Show)
@@ -162,6 +163,8 @@ pub struct ModuleMeta {
 @derive(Eq, Show)
 pub struct Ontology {
     pub name: str
+    pub version: str = "1.0"
+    pub schema_hash: str = ""
     pub title: str
     pub description: str = ""
     pub classes: Vec<ClassDef> = []
@@ -172,6 +175,41 @@ pub struct Ontology {
     pub skill_description: str = ""
     pub modules: Option<ModuleMeta> = .None
     pub bridges: Vec<BridgeInfo> = []
+}
+
+/// Computes a deterministic structural BLAKE3 hash of `ont` (ignoring prose descriptions/comments)
+/// so schema migrations and `.agents/skills` drift checks detect structural changes accurately.
+pub fn compute_schema_hash(ont: Ontology) -> str {
+    let parts: Vec<str> = ["ont:${ont.name}:id=${ont.identifier}:cont=${ont.containment ?? ""}:root=${ont.root ?? ""}"]
+    let class_sigs: Vec<str> = []
+    for c in ont.classes {
+        let slot_sigs: Vec<str> = []
+        for s in c.slots {
+            let r_str = std.text.join(s.ranges(), "|")
+            slot_sigs.push("${s.name}:${s.is_edge}:${s.required}:${s.multivalued}:${r_str}")
+        }
+        slot_sigs.sort()
+        let rule_sigs: Vec<str> = []
+        for r in c.rules {
+            rule_sigs.push("${r.condition()}=>${std.text.join(r.require_slots, ",")}")
+        }
+        rule_sigs.sort()
+        class_sigs.push("${c.name}:abs=${c.abstract_cls}:isa=${c.is_a ?? ""}:disc=${c.discriminator ?? ""}[${std.text.join(slot_sigs, ";")}]{${std.text.join(rule_sigs, ";")}}")
+    }
+    class_sigs.sort()
+    for cs in move class_sigs { parts.push(cs) }
+
+    let enum_sigs: Vec<str> = []
+    for e in ont.enums {
+        let pvs: Vec<str> = []
+        for pv in e.values {
+            pvs.push("${pv.name}(${pv.allowed_parent}|${pv.requires_edges})")
+        }
+        enum_sigs.push("${e.name}=[${std.text.join(pvs, ",")}]")
+    }
+    enum_sigs.sort()
+    for es in move enum_sigs { parts.push(es) }
+    blake3_hex16(std.text.join(parts, "\n"))
 }
 
 // ── Ontology query methods ─────────────────────────────────────────────────────────────────────
@@ -483,15 +521,22 @@ priv fn parse_any_of(doc: yaml.Doc, where_msg: str, node_id: yaml.NodeId) -> Vec
     }
     let out: Vec<str> = []
     for item in items {
-        let entries = y_map_entries(doc, "${where_msg} any_of entry", item)?
-        if entries.len() != 1u64 || entries[0].0 != "range" {
-            fail ont_err("${where_msg} any_of entries must be `{range: X}`")
+        let r_item = y_resolve(doc, item)
+        if doc.kind(r_item) == .Scalar {
+            let s = y_scalar_str(doc, r_item).trim()
+            if s.is_empty() { fail ont_err("${where_msg} any_of range cannot be empty") }
+            out.push(s)
+        } else {
+            let entries = y_map_entries(doc, "${where_msg} any_of entry", r_item)?
+            if entries.len() != 1u64 || entries[0].0 != "range" {
+                fail ont_err("${where_msg} any_of entries must be `{range: X}`")
+            }
+            let rng = y_scalar_str(doc, entries[0].1).trim()
+            if rng.is_empty() {
+                fail ont_err("${where_msg} any_of range cannot be empty")
+            }
+            out.push(rng)
         }
-        let rng = y_scalar_str(doc, entries[0].1).trim()
-        if rng.is_empty() {
-            fail ont_err("${where_msg} any_of range cannot be empty")
-        }
-        out.push(rng)
     }
     out
 }
@@ -522,19 +567,19 @@ priv fn parse_edge_props(where_msg: str, raw: str) -> Vec<EdgeProperty> fails { 
 
 priv fn parse_slot_node(doc: yaml.Doc, where_msg: str, name: str, raw_id: yaml.NodeId) -> Slot fails { EngineError } {
     let allowed: Vec<str> = [
-        "description", "title", "identifier", "required", "range",
+        "description", "title", "identifier", "required", "range", "type", "list",
         "multivalued", "annotations", "any_of", "comments", "examples",
     ]
     let entries = y_map_entries(doc, where_msg, raw_id)?
     check_allowed_keys(where_msg, entries, allowed)?
-    let has_range = y_find_key(entries, "range").is_some()
+    let range_key: Option<yaml.NodeId> = if y_find_key(entries, "range") is .Some(rk) { .Some(rk) } else { y_find_key(entries, "type") }
     let has_any = y_find_key(entries, "any_of").is_some()
-    if has_range && has_any {
+    if range_key.is_some() && has_any {
         fail ont_err("${where_msg} sets both range and any_of")
     }
     let ann = parse_annotations_map(doc, where_msg, y_find_key(entries, "annotations"))?
     let desc = if y_find_key(entries, "description") is .Some(d) { collapse_ws(y_scalar_str(doc, d)) } else { "" }
-    let rng: Option<str> = if y_find_key(entries, "range") is .Some(r) {
+    let rng: Option<str> = if range_key is .Some(r) {
         let rs = y_scalar_str(doc, r).trim()
         if rs.is_empty() { .None } else { .Some(rs) }
     } else {
@@ -542,7 +587,13 @@ priv fn parse_slot_node(doc: yaml.Doc, where_msg: str, name: str, raw_id: yaml.N
     }
     let any_of = if y_find_key(entries, "any_of") is .Some(ao) { parse_any_of(doc, where_msg, ao)? } else { [] }
     let req = if y_find_key(entries, "required") is .Some(q) { y_truthy(doc, q) } else { false }
-    let multi = if y_find_key(entries, "multivalued") is .Some(m) { y_truthy(doc, m) } else { false }
+    let multi = if y_find_key(entries, "multivalued") is .Some(m) {
+        y_truthy(doc, m)
+    } else if y_find_key(entries, "list") is .Some(l) {
+        y_truthy(doc, l)
+    } else {
+        false
+    }
     let ident_flag = if y_find_key(entries, "identifier") is .Some(i) { y_truthy(doc, i) } else { false }
     let is_edge = if ann.get_view("edge") is .Some(ev) { ascii_lower(ev.trim()) == "true" } else { false }
     let is_cont = if ann.get_view("containment") is .Some(cv) { ascii_lower(cv.trim()) == "true" } else { false }
@@ -558,6 +609,64 @@ priv fn parse_slot_node(doc: yaml.Doc, where_msg: str, name: str, raw_id: yaml.N
         is_edge,
         containment: is_cont,
         has_target_role: ann.contains("target_role"),
+        edge_properties: edge_props,
+    }
+}
+
+/// Parses a friendly `links:` entry: `{to: Target | [T1, T2], many: true, required: true, containment: true, edge_properties: "..."}`.
+priv fn parse_friendly_link_node(doc: yaml.Doc, where_msg: str, name: str, raw_id: yaml.NodeId) -> Slot fails { EngineError } {
+    let allowed: Vec<str> = [
+        "to", "range", "any_of", "many", "multivalued", "required",
+        "containment", "edge_properties", "description", "annotations",
+    ]
+    let entries = y_map_entries(doc, where_msg, raw_id)?
+    check_allowed_keys(where_msg, entries, allowed)?
+    let desc = if y_find_key(entries, "description") is .Some(d) { collapse_ws(y_scalar_str(doc, d)) } else { "" }
+    let req = if y_find_key(entries, "required") is .Some(q) { y_truthy(doc, q) } else { false }
+    let multi = if y_find_key(entries, "many") is .Some(mn) {
+        y_truthy(doc, mn)
+    } else if y_find_key(entries, "multivalued") is .Some(mv) {
+        y_truthy(doc, mv)
+    } else {
+        false
+    }
+    let is_cont = if y_find_key(entries, "containment") is .Some(c) { y_truthy(doc, c) } else { name == "part_of" }
+    let ep_raw: str = if y_find_key(entries, "edge_properties") is .Some(ep) { y_scalar_str(doc, ep) } else { "" }
+    let edge_props: Vec<EdgeProperty> = if ep_raw.is_empty() { [] } else { parse_edge_props(where_msg, ep_raw)? }
+
+    let rng: Option<str> = .None
+    let any_of: Vec<str> = []
+    let to_opt: Option<yaml.NodeId> = if y_find_key(entries, "to") is .Some(t) { .Some(t) } else { y_find_key(entries, "range") }
+    if to_opt is .Some(tnode) {
+        let tres = y_resolve(doc, tnode)
+        if doc.kind(tres) == .Seq {
+            for item in y_seq_items(doc, "${where_msg} to", tres)? {
+                let ts = y_scalar_str(doc, item).trim()
+                if !ts.is_empty() { any_of.push(ts) }
+            }
+            if any_of.len() == 1u64 {
+                rng = .Some(any_of[0].clone())
+                any_of = []
+            }
+        } else {
+            let ts = y_scalar_str(doc, tres).trim()
+            if !ts.is_empty() { rng = .Some(ts) }
+        }
+    } else if y_find_key(entries, "any_of") is .Some(ao) {
+        any_of = parse_any_of(doc, where_msg, ao)?
+    }
+
+    Slot {
+        name: name.clone(),
+        description: desc,
+        range: rng,
+        any_of,
+        required: req,
+        multivalued: multi,
+        identifier: false,
+        is_edge: true,
+        containment: is_cont,
+        has_target_role: false,
         edge_properties: edge_props,
     }
 }
@@ -612,7 +721,23 @@ priv fn parse_enum_node(doc: yaml.Doc, name: str, raw_id: yaml.NodeId) -> EnumDe
     let where_msg = "enum `${name}`"
     let allowed: Vec<str> = ["description", "title", "permissible_values", "annotations", "comments"]
     let pv_allowed: Vec<str> = ["description", "title", "annotations", "meaning", "comments"]
-    let entries = y_map_entries(doc, where_msg, raw_id)?
+    let resolved = y_resolve(doc, raw_id)
+    // Friendly shorthand: `Status: [proposed, active, done]` directly on the enum key!
+    if doc.kind(resolved) == .Seq {
+        let values: Vec<PermissibleValue> = []
+        for item in y_seq_items(doc, where_msg, resolved)? {
+            let vname = y_scalar_str(doc, item).trim()
+            if !vname.is_empty() {
+                values.push(PermissibleValue { name: vname })
+            }
+        }
+        if values.is_empty() {
+            fail ont_err("${where_msg} needs permissible_values")
+        }
+        return EnumDef { name: name.clone(), description: "", values }
+    }
+
+    let entries = y_map_entries(doc, where_msg, resolved)?
     check_allowed_keys(where_msg, entries, allowed)?
     let desc = if y_find_key(entries, "description") is .Some(d) { collapse_ws(y_scalar_str(doc, d)) } else { "" }
     let .Some(pvs_node) = y_find_key(entries, "permissible_values") else {
@@ -655,13 +780,18 @@ priv fn parse_enum_node(doc: yaml.Doc, name: str, raw_id: yaml.NodeId) -> EnumDe
     EnumDef { name: name.clone(), description: desc, values }
 }
 
+/// Supports BOTH LinkML (`preconditions`/`postconditions`) AND friendly (`when: {k: v}`, `require: [s1, s2]`).
 priv fn parse_rule_node(doc: yaml.Doc, where_msg: str, raw_id: yaml.NodeId) -> Rule fails { EngineError } {
     let entries = y_map_entries(doc, where_msg, raw_id)?
-    check_allowed_keys(where_msg, entries, ["description", "preconditions", "postconditions"])?
+    check_allowed_keys(where_msg, entries, ["description", "preconditions", "postconditions", "when", "require"])?
     let desc = if y_find_key(entries, "description") is .Some(d) { collapse_ws(y_scalar_str(doc, d)) } else { "" }
 
     let when_pairs: Vec<(str, str)> = []
-    if y_find_key(entries, "preconditions") is .Some(pre_id) {
+    if y_find_key(entries, "when") is .Some(when_id) {
+        for wpair in move y_map_entries(doc, "${where_msg} when", when_id)? {
+            when_pairs.push((wpair.0, y_scalar_str(doc, wpair.1)))
+        }
+    } else if y_find_key(entries, "preconditions") is .Some(pre_id) {
         let pre_entries = y_map_entries(doc, "${where_msg} preconditions", pre_id)?
         check_allowed_keys("${where_msg} preconditions", pre_entries, ["slot_conditions"])?
         if y_find_key(pre_entries, "slot_conditions") is .Some(sc_id) {
@@ -679,7 +809,18 @@ priv fn parse_rule_node(doc: yaml.Doc, where_msg: str, raw_id: yaml.NodeId) -> R
     }
 
     let require_slots: Vec<str> = []
-    if y_find_key(entries, "postconditions") is .Some(post_id) {
+    if y_find_key(entries, "require") is .Some(req_node) {
+        let rres = y_resolve(doc, req_node)
+        if doc.kind(rres) == .Scalar {
+            let single = y_scalar_str(doc, rres).trim()
+            if !single.is_empty() { require_slots.push(single) }
+        } else {
+            for ritem in y_seq_items(doc, "${where_msg} require", rres)? {
+                let rs = y_scalar_str(doc, ritem).trim()
+                if !rs.is_empty() { require_slots.push(rs) }
+            }
+        }
+    } else if y_find_key(entries, "postconditions") is .Some(post_id) {
         let post_entries = y_map_entries(doc, "${where_msg} postconditions", post_id)?
         check_allowed_keys("${where_msg} postconditions", post_entries, ["slot_conditions"])?
         if y_find_key(post_entries, "slot_conditions") is .Some(sc_id) {
@@ -730,7 +871,6 @@ priv fn class_lineage(
             cur = .None
         }
     }
-    // Reverse so root ancestor comes first
     let rev: Vec<str> = Vec.with_capacity(chain.len())
     let i = chain.len()
     while i > 0u64 {
@@ -770,8 +910,8 @@ priv fn induce_class(
     default_range: str,
 ) -> ClassDef fails { EngineError } {
     let class_allowed: Vec<str> = [
-        "description", "title", "is_a", "abstract", "slots",
-        "slot_usage", "attributes", "rules", "annotations", "comments",
+        "description", "title", "is_a", "abstract", "slots", "slot_usage", "attributes",
+        "fields", "links", "branch", "use_when", "not_for", "root", "rules", "annotations", "comments",
     ]
     let induced: Vec<Slot> = []
     let rules: Vec<Rule> = []
@@ -793,6 +933,23 @@ priv fn induce_class(
                     fail ont_err("${where_msg} uses undefined slot `${sname}`")
                 }
                 upsert_slot_vec(mut induced, base_slot, false)
+            }
+        }
+        if y_find_key(entries, "fields") is .Some(fields_id) {
+            for fentry in move y_map_entries(doc, "${where_msg} fields", fields_id)? {
+                let fname = fentry.0
+                let fslot = parse_slot_node(doc, "${where_msg} field `${fname}`", fname, fentry.1)?
+                upsert_slot_vec(mut induced, fslot, true)
+                if fname != "status" {
+                    attr_names.push(fname)
+                }
+            }
+        }
+        if y_find_key(entries, "links") is .Some(links_id) {
+            for lentry in move y_map_entries(doc, "${where_msg} links", links_id)? {
+                let lname = lentry.0
+                let lslot = parse_friendly_link_node(doc, "${where_msg} link `${lname}`", lname, lentry.1)?
+                upsert_slot_vec(mut induced, lslot, true)
             }
         }
         if y_find_key(entries, "attributes") is .Some(attrs_id) {
@@ -859,10 +1016,35 @@ priv fn induce_class(
     }
     let abs = if y_find_key(own_entries, "abstract") is .Some(ab) { y_truthy(doc, ab) } else { false }
     let ann = parse_annotations_map(doc, "class `${name}`", y_find_key(own_entries, "annotations"))?
-    let branch: str = if ann.get_cloned("branch") is .Some(b) { collapse_ws(b) } else { "" }
-    let use_when: str = if ann.get_cloned("use_when") is .Some(u) { collapse_ws(u) } else { "" }
-    let not_for: str = if ann.get_cloned("not_for") is .Some(nf) { collapse_ws(nf) } else { "" }
-    let root_ann = if ann.get_view("root") is .Some(rv) { ascii_lower(rv.trim()) == "true" } else { false }
+
+    let branch: str = if y_find_key(own_entries, "branch") is .Some(bn) {
+        collapse_ws(y_scalar_str(doc, bn))
+    } else if ann.get_cloned("branch") is .Some(b) {
+        collapse_ws(b)
+    } else {
+        ""
+    }
+    let use_when: str = if y_find_key(own_entries, "use_when") is .Some(un) {
+        collapse_ws(y_scalar_str(doc, un))
+    } else if ann.get_cloned("use_when") is .Some(u) {
+        collapse_ws(u)
+    } else {
+        ""
+    }
+    let not_for: str = if y_find_key(own_entries, "not_for") is .Some(nfn) {
+        collapse_ws(y_scalar_str(doc, nfn))
+    } else if ann.get_cloned("not_for") is .Some(nf) {
+        collapse_ws(nf)
+    } else {
+        ""
+    }
+    let root_ann = if y_find_key(own_entries, "root") is .Some(rn) {
+        y_truthy(doc, rn)
+    } else if ann.get_view("root") is .Some(rv) {
+        ascii_lower(rv.trim()) == "true"
+    } else {
+        false
+    }
 
     ClassDef {
         name: name.clone(),
@@ -1127,11 +1309,15 @@ pub fn parse_ontology_yaml(yaml_text: str) -> Ontology fails { EngineError } {
     }
     let schema_allowed: Vec<str> = [
         "id", "name", "title", "description", "version", "license", "prefixes",
-        "default_prefix", "default_range", "imports", "enums", "slots", "classes",
+        "default_prefix", "default_range", "imports", "enums", "slots", "classes", "types",
         "comments", "see_also", "annotations",
     ]
     let entries = y_map_entries(doc, "schema", root_id)?
     check_allowed_keys("schema", entries, schema_allowed)?
+
+    if y_find_key(entries, "classes").is_some() && y_find_key(entries, "types").is_some() {
+        fail ont_err("schema cannot set both `classes` and `types`; choose one style")
+    }
 
     if y_find_key(entries, "imports") is .Some(imp_id) {
         for item in y_seq_items(doc, "imports", imp_id)? {
@@ -1163,7 +1349,12 @@ pub fn parse_ontology_yaml(yaml_text: str) -> Ontology fails { EngineError } {
         }
     }
 
-    let raw_classes: Vec<(str, yaml.NodeId)> = if y_find_key(entries, "classes") is .Some(cls_id) {
+    let classes_node_opt: Option<yaml.NodeId> = if y_find_key(entries, "classes") is .Some(cid) {
+        .Some(cid)
+    } else {
+        y_find_key(entries, "types")
+    }
+    let raw_classes: Vec<(str, yaml.NodeId)> = if classes_node_opt is .Some(cls_id) {
         y_map_entries(doc, "classes", cls_id)?
     } else {
         []
@@ -1180,9 +1371,11 @@ pub fn parse_ontology_yaml(yaml_text: str) -> Ontology fails { EngineError } {
         }
     }
     if containment.is_none() {
-        if find_slot_in_vec(top_slots, "part_of") is .Some(po) {
-            if po.is_edge {
-                containment = .Some("part_of")
+        for c in classes {
+            for s in c.slots {
+                if containment.is_none() && s.is_edge && (s.containment || s.name == "part_of") {
+                    containment = .Some(s.name.clone())
+                }
             }
         }
     }
@@ -1200,6 +1393,12 @@ pub fn parse_ontology_yaml(yaml_text: str) -> Ontology fails { EngineError } {
     } else {
         "ontology"
     }
+    let version = if y_find_key(entries, "version") is .Some(vn) {
+        let vs = y_scalar_str(doc, vn).trim()
+        if vs.is_empty() { "1.0" } else { vs }
+    } else {
+        "1.0"
+    }
     let title = if y_find_key(entries, "title") is .Some(t) {
         let ts = collapse_ws(y_scalar_str(doc, t))
         if ts.is_empty() { name.clone() } else { ts }
@@ -1212,6 +1411,8 @@ pub fn parse_ontology_yaml(yaml_text: str) -> Ontology fails { EngineError } {
 
     let ont = Ontology {
         name,
+        version,
+        schema_hash: "",
         title,
         description: desc,
         classes,
@@ -1222,25 +1423,33 @@ pub fn parse_ontology_yaml(yaml_text: str) -> Ontology fails { EngineError } {
         skill_description: skill_desc,
     }
     ont.identifier = validate_ontology(ont)?
+    ont.schema_hash = compute_schema_hash(ont)
     ont
 }
 
-pub fn resolve_ontology_path(spec: str, base_dir: str) -> str needs { std.sys.Fs } fails { EngineError } {
+/// Loads an ontology from disk if `spec` resolves to a file, otherwise falls back seamlessly to the
+/// embedded single-binary ontology catalog so `dist/mem` needs zero external YAML files on disk.
+pub fn load_ontology_spec(spec: str, base_dir: str) -> Ontology needs { std.sys.Fs } fails { EngineError } {
     if std.sys.Fs.exists(spec) ?? false {
-        return spec.clone()
+        return load_ontology_file(spec)?
     }
     let candidates: Vec<str> = [
         std.path.join(base_dir, "${spec}_linkml.yaml"),
         std.path.join(base_dir, "${spec}.yaml"),
         "ontologies/${spec}_linkml.yaml",
+        "ontologies/${spec}.yaml",
         "../ontologies/${spec}_linkml.yaml",
+        "../ontologies/${spec}.yaml",
     ]
     for cand in move candidates {
         if std.sys.Fs.exists(cand) ?? false {
-            return cand
+            return load_ontology_file(cand)?
         }
     }
-    fail ont_err("Cannot find ontology `${spec}` (checked file path and bundled ontologies)")
+    if lookup_embedded_ontology_yaml(spec) is .Some(embedded_yaml) {
+        return parse_ontology_yaml(embedded_yaml)?
+    }
+    fail ont_err("Cannot find ontology `${spec}` (checked file path and embedded catalog)")
 }
 
 pub fn load_ontology_file(path: str) -> Ontology needs { std.sys.Fs } fails { EngineError } {
@@ -1249,6 +1458,84 @@ pub fn load_ontology_file(path: str) -> Ontology needs { std.sys.Fs } fails { En
         std.Malformed { .. } => fail ont_err("Ontology ${path} is not valid UTF-8"),
     }
     parse_ontology_yaml(text)?
+}
+
+// ── Schema Diff Engine (`mem schema-diff OLD NEW`) ────────────────────────────────────────────
+
+pub fn schema_diff_json(old_ont: Ontology, new_ont: Ontology) -> str {
+    let added_classes: Vec<str> = []
+    let removed_classes: Vec<str> = []
+    let added_slots: Vec<str> = []
+    let removed_slots: Vec<str> = []
+    let type_changes: Vec<(str, str, str, str)> = []
+
+    for nc in new_ont.concrete_classes() {
+        if old_ont.find_class_exact(nc.name) is .Some(oc) {
+            for ns in nc.slots {
+                if oc.find_slot(ns.name) is .Some(os) {
+                    let orng = std.text.join(os.ranges(), "|")
+                    let nrng = std.text.join(ns.ranges(), "|")
+                    if orng != nrng || os.multivalued != ns.multivalued || os.is_edge != ns.is_edge {
+                        type_changes.push((nc.name.clone(), ns.name.clone(), orng, nrng))
+                    }
+                } else {
+                    added_slots.push("${nc.name}.${ns.name}")
+                }
+            }
+            for os in oc.slots {
+                if nc.find_slot(os.name).is_none() {
+                    removed_slots.push("${nc.name}.${os.name}")
+                }
+            }
+        } else {
+            added_classes.push(nc.name.clone())
+        }
+    }
+    for oc in old_ont.concrete_classes() {
+        if new_ont.find_class_exact(oc.name).is_none() {
+            removed_classes.push(oc.name.clone())
+        }
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("old_version", old_ont.version)
+    w.field_str("new_version", new_ont.version)
+    w.field_str("old_hash", old_ont.schema_hash)
+    w.field_str("new_hash", new_ont.schema_hash)
+    w.field_bool("identical", old_ont.schema_hash == new_ont.schema_hash)
+    w.key("added_classes")
+    w.begin_array()
+    for c in added_classes { w.str(c) }
+    w.end_array()
+    w.key("removed_classes")
+    w.begin_array()
+    for c in removed_classes { w.str(c) }
+    w.end_array()
+    w.key("added_slots")
+    w.begin_array()
+    for s in added_slots { w.str(s) }
+    w.end_array()
+    w.key("removed_slots")
+    w.begin_array()
+    for s in removed_slots { w.str(s) }
+    w.end_array()
+    w.key("type_changes")
+    w.begin_array()
+    for tc in type_changes {
+        w.begin_object()
+        w.field_str("class", tc.0)
+        w.field_str("slot", tc.1)
+        w.field_str("from", tc.2)
+        w.field_str("to", tc.3)
+        w.field_str("migration", "auto_cast_or_quarantine_to__unmigrated")
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    pretty_json(raw)
 }
 
 // ── Bridges & Project Mode (`core/bridges.py` + `core/project.py`) ─────────────────────────────
@@ -1457,8 +1744,10 @@ pub fn prefix_ontology(domain: Ontology, prefix: str) -> Ontology fails { Engine
         .None => .None,
     }
 
-    Ontology {
+    let out = Ontology {
         name: domain.name.clone(),
+        version: domain.version.clone(),
+        schema_hash: "",
         title: domain.title.clone(),
         description: domain.description.clone(),
         classes: new_classes,
@@ -1468,6 +1757,8 @@ pub fn prefix_ontology(domain: Ontology, prefix: str) -> Ontology fails { Engine
         identifier: domain.identifier.clone(),
         skill_description: domain.skill_description.clone(),
     }
+    out.schema_hash = compute_schema_hash(out)
+    out
 }
 
 pub fn merge_ontologies(
@@ -1551,8 +1842,10 @@ pub fn merge_ontologies(
         enums.push(de)
     }
 
-    Ontology {
+    let merged = Ontology {
         name: project_name.clone(),
+        version: "${work.version}+${domain.version}",
+        schema_hash: "",
         title: project_name.clone(),
         description: work.description.clone(),
         classes,
@@ -1568,6 +1861,8 @@ pub fn merge_ontologies(
         }),
         bridges: recorded_bridges,
     }
+    merged.schema_hash = compute_schema_hash(merged)
+    merged
 }
 
 pub fn load_project_file(manifest_path: str) -> (Ontology, Option<str>) needs { std.sys.Fs } fails { EngineError } {
@@ -1585,7 +1880,7 @@ pub fn load_project_file(manifest_path: str) -> (Ontology, Option<str>) needs { 
     check_allowed_keys(
         "Project manifest `${manifest_path}`",
         entries,
-        ["name", "work", "domain", "domain_prefix", "bridges", "db"],
+        ["name", "work", "domain", "domain_prefix", "bridges", "db", "store"],
     )?
     let .Some(name_id) = y_find_key(entries, "name") else {
         fail ont_err("Project manifest `${manifest_path}` needs `name`")
@@ -1599,12 +1894,20 @@ pub fn load_project_file(manifest_path: str) -> (Ontology, Option<str>) needs { 
     }
     let work_spec = y_scalar_str(doc, work_id).trim()
     let mdir = std.path.parent(manifest_path) ?? "."
-    let work_path = resolve_ontology_path(work_spec, mdir)?
-    let work_ont = load_ontology_file(work_path)?
+    let work_ont = load_ontology_spec(work_spec, mdir)?
 
-    let db_override: Option<str> = if y_find_key(entries, "db") is .Some(db_id) {
+    let db_override: Option<str> = if y_find_key(entries, "store") is .Some(st_id) {
+        let sts = y_scalar_str(doc, st_id).trim()
+        if sts.is_empty() { .None } else { .Some(std.path.join(mdir, sts)) }
+    } else if y_find_key(entries, "db") is .Some(db_id) {
         let dbs = y_scalar_str(doc, db_id).trim()
-        if dbs.is_empty() { .None } else { .Some(std.path.join(mdir, dbs)) }
+        if dbs.is_empty() {
+            .None
+        } else if dbs.ends_with(".lbdb") {
+            .Some(std.path.join(mdir, "${dbs[0..dbs.len() - 5u64]}.jsonl"))
+        } else {
+            .Some(std.path.join(mdir, dbs))
+        }
     } else {
         .None
     }
@@ -1613,6 +1916,8 @@ pub fn load_project_file(manifest_path: str) -> (Ontology, Option<str>) needs { 
     if domain_spec.is_empty() {
         let work_only = Ontology {
             name: pname.clone(),
+            version: work_ont.version.clone(),
+            schema_hash: "",
             title: pname,
             description: work_ont.description.clone(),
             classes: work_ont.classes.clone(),
@@ -1624,11 +1929,11 @@ pub fn load_project_file(manifest_path: str) -> (Ontology, Option<str>) needs { 
             modules: .Some(ModuleMeta { work: work_ont.name.clone(), domain: .None, domain_prefix: .None }),
             bridges: [],
         }
+        work_only.schema_hash = compute_schema_hash(work_only)
         return (work_only, db_override)
     }
 
-    let domain_path = resolve_ontology_path(domain_spec, mdir)?
-    let domain_ont = load_ontology_file(domain_path)?
+    let domain_ont = load_ontology_spec(domain_spec, mdir)?
     let pfx = if y_find_key(entries, "domain_prefix") is .Some(pid) {
         let ps = y_scalar_str(doc, pid).trim()
         if ps.is_empty() { "dom" } else { ps }
@@ -1653,14 +1958,17 @@ pub fn load_project_file(manifest_path: str) -> (Ontology, Option<str>) needs { 
                     found_bpath = bc
                 }
             }
-            if found_bpath.is_empty() {
-                fail ont_err("Bridges file `${bspec}` does not exist")
+            if !found_bpath.is_empty() {
+                let btext = std.sys.Fs.read_text(found_bpath) catch {
+                    std.sys.IoError { .. } => fail ont_err("Cannot read bridges file ${found_bpath}"),
+                    std.Malformed { .. } => fail ont_err("Bridges file ${found_bpath} is not valid UTF-8"),
+                }
+                parse_bridges_yaml(btext, bspec, found_bpath)?
+            } else if lookup_embedded_bridges_yaml(bspec) is .Some(emb_b) {
+                parse_bridges_yaml(emb_b, bspec, bspec)?
+            } else {
+                fail ont_err("Bridges file `${bspec}` does not exist (checked disk and embedded catalog)")
             }
-            let btext = std.sys.Fs.read_text(found_bpath) catch {
-                std.sys.IoError { .. } => fail ont_err("Cannot read bridges file ${found_bpath}"),
-                std.Malformed { .. } => fail ont_err("Bridges file ${found_bpath} is not valid UTF-8"),
-            }
-            parse_bridges_yaml(btext, bspec, found_bpath)?
         }
     } else {
         []

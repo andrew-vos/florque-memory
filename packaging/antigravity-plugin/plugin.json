@@ -1,0 +1,12 @@
+{
+  "name": "florque-memory",
+  "author": {
+    "name": "Florque",
+    "url": "https://github.com/Florque/florque-memory"
+  },
+  "homepage": "https://github.com/Florque/florque-memory",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Florque/florque-memory.git"
+  }
+}

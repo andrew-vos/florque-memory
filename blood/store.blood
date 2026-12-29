@@ -1,14 +1,13 @@
-/// Git-friendly, capability-injected JSON graph store and database identity checking.
-/// Replaces the opaque binary `.lbdb` file with a deterministic, diffable JSON graph store while
-/// preserving exact GraphDriver semantics (identity stamp, node/edge upsert, single-vs-multi edges,
-/// filters, case-insensitive substring search, archived exclusion, and timestamp ordering).
+/// Git-native canonical `graph.jsonl` graph store, `IDENTITY_SCHEMA = 2` in-place domain upgrades,
+/// non-bricking `_unmigrated` field quarantine, advisory cross-process write locking, and `.bak` recovery.
 namespace florque_memory
 
 pub const META_ID: str = "__meta__"
+pub const IDENTITY_SCHEMA: u64 = 2
 
 @derive(Eq, Show)
 pub struct IdentityStamp {
-    pub schema: u64 = 1
+    pub schema: u64 = 2
     pub kind: str = "ontology"
     pub name: str = ""
     pub work: str = ""
@@ -16,15 +15,23 @@ pub struct IdentityStamp {
     pub domain_prefix: Option<str> = .None
 }
 
+@derive(Eq, Show)
+pub enum IdentityTransition {
+    ExactMatch
+    UpgradeWorkToDomain
+    RenameDomainPrefix { old_prefix: str, new_prefix: str }
+    Incompatible
+}
+
 pub fn identity_of(ont: Ontology) -> IdentityStamp {
     match ont.modules {
         .None => IdentityStamp {
-            schema: 1,
+            schema: IDENTITY_SCHEMA,
             kind: "ontology",
             name: ont.name.clone(),
         },
         .Some(m) => IdentityStamp {
-            schema: 1,
+            schema: IDENTITY_SCHEMA,
             kind: "project",
             name: ont.name.clone(),
             work: m.work.clone(),
@@ -44,26 +51,56 @@ pub fn describe_identity(st: IdentityStamp) -> str {
     }
 }
 
-pub fn check_identity(stored: IdentityStamp, current: IdentityStamp) fails { EngineError } {
-    if stored == current { return }
-    let issues: Vec<str> = [
-        "database was created for ${describe_identity(stored)}",
-        "it was opened with ${describe_identity(current)}",
-        "use a different project name or --db, or restore the ontology or manifest it was created with",
-    ]
-    fail mismatch_err(
-        "This database was created for a different ontology or project. Nothing was written.",
-        move issues,
-    )
+/// Classifies transitions between `stored` and `current` identities so upgrading a work-only DB
+/// to work+domain or renaming `domain_prefix` migrates seamlessly in place instead of bricking.
+pub fn classify_identity_change(stored: IdentityStamp, current: IdentityStamp) -> IdentityTransition {
+    if stored.kind == current.kind && stored.name == current.name
+        && stored.work == current.work && stored.domain == current.domain
+        && stored.domain_prefix == current.domain_prefix {
+        return .ExactMatch
+    }
+    // Standalone work ontology -> project with same work ontology (+ optional domain)
+    if stored.kind == "ontology" && current.kind == "project" && stored.name == current.work {
+        return .UpgradeWorkToDomain
+    }
+    // Work-only project -> project adding a domain ontology
+    if stored.kind == "project" && current.kind == "project"
+        && stored.work == current.work && stored.domain.is_none() && current.domain.is_some() {
+        return .UpgradeWorkToDomain
+    }
+    // Same work + domain, only domain_prefix changed
+    if stored.kind == "project" && current.kind == "project"
+        && stored.work == current.work && stored.domain == current.domain {
+        if stored.domain_prefix is .Some(old_p) {
+            if current.domain_prefix is .Some(new_p) {
+                if old_p != new_p {
+                    return .RenameDomainPrefix { old_prefix: old_p.clone(), new_prefix: new_p.clone() }
+                }
+            }
+        }
+    }
+    .Incompatible
+}
+
+pub fn check_or_plan_identity(stored: IdentityStamp, current: IdentityStamp) -> IdentityTransition fails { EngineError } {
+    let tr = classify_identity_change(stored, current)
+    if tr is .Incompatible {
+        let issues: Vec<str> = [
+            "database was created for ${describe_identity(stored)}",
+            "it was opened with ${describe_identity(current)}",
+            "use a different project name or --db, or restore the ontology or manifest it was created with",
+        ]
+        fail mismatch_err(
+            "This database was created for a different ontology or project. Nothing was written.",
+            move issues,
+        )
+    }
+    tr
 }
 
 pub fn write_identity_json(mut w: std.json.Writer, st: IdentityStamp) {
     w.begin_object()
-    w.field_u64("schema", st.schema)
-    w.field_str("kind", st.kind)
-    w.field_str("name", st.name)
     if st.kind == "project" {
-        w.field_str("work", st.work)
         match st.domain {
             .Some(d) => w.field_str("domain", d),
             .None => w.field_null("domain"),
@@ -73,15 +110,21 @@ pub fn write_identity_json(mut w: std.json.Writer, st: IdentityStamp) {
             .None => w.field_null("domain_prefix"),
         }
     }
+    w.field_str("kind", st.kind)
+    w.field_str("name", st.name)
+    w.field_u64("schema", st.schema)
+    if st.kind == "project" {
+        w.field_str("work", st.work)
+    }
     w.end_object()
 }
 
-priv fn parse_identity_json(v: std.json.Value) -> Option<IdentityStamp> {
+pub fn parse_identity_json(v: std.json.Value) -> Option<IdentityStamp> {
     if !v.is_object() { return .None }
     let kind: str = if v.get_view("kind") is .Some(kv) { kv.as_str() ?? "ontology" } else { "ontology" }
     let name: str = if v.get_view("name") is .Some(nv) { nv.as_str() ?? "" } else { "" }
     if name.is_empty() { return .None }
-    let schema: u64 = if v.get_view("schema") is .Some(sv) { sv.as_u64() ?? 1u64 } else { 1u64 }
+    let schema: u64 = if v.get_view("schema") is .Some(sv) { sv.as_u64() ?? IDENTITY_SCHEMA } else { IDENTITY_SCHEMA }
     let work: str = if v.get_view("work") is .Some(wv) { wv.as_str() ?? "" } else { "" }
     let domain: Option<str> = if v.get_view("domain") is .Some(dv) { dv.as_str() } else { .None }
     let domain_prefix: Option<str> = if v.get_view("domain_prefix") is .Some(pv) { pv.as_str() } else { .None }
@@ -93,6 +136,8 @@ pub struct StoredNode {
     pub id: str
     pub cls: str
     pub props: Map<str, PropVal>
+    pub unmigrated: Map<str, PropVal> = Map.new()
+    pub extra: Map<str, PropVal> = Map.new()
 }
 
 @derive(Eq, Show)
@@ -108,9 +153,12 @@ pub struct GraphStore {
     pub id_key: str = "id"
     pub read_only: bool = false
     pub identity: Option<IdentityStamp> = .None
+    pub schema_hash: str = ""
+    pub schema_version: str = "1.0"
     pub nodes: Vec<StoredNode> = []
     pub edges: Vec<StoredEdge> = []
     pub next_seq: u64 = 1
+    pub migrations_applied: u64 = 0
 }
 
 pub fn now_utc_iso() -> str needs { std.sys.Clock } {
@@ -118,7 +166,7 @@ pub fn now_utc_iso() -> str needs { std.sys.Clock } {
     std.time.format_datetime_utc(std.time.utc(std.time.Timestamp { ns }))
 }
 
-priv fn write_props_map(mut w: std.json.Writer, props: Map<str, PropVal>) {
+pub fn write_props_map(mut w: std.json.Writer, props: Map<str, PropVal>) {
     w.begin_object()
     let keys: Vec<str> = []
     for k in props.keys_view() {
@@ -136,7 +184,7 @@ priv fn write_props_map(mut w: std.json.Writer, props: Map<str, PropVal>) {
     w.end_object()
 }
 
-priv fn parse_props_map(v: std.json.Value) -> Map<str, PropVal> {
+pub fn parse_props_map(v: std.json.Value) -> Map<str, PropVal> {
     let out: Map<str, PropVal> = Map.new()
     match v {
         .Object { keys, values } => {
@@ -154,6 +202,267 @@ priv fn parse_props_map(v: std.json.Value) -> Map<str, PropVal> {
     out
 }
 
+/// Applies non-bricking schema migrations to a loaded node:
+/// - Known slots whose values cast cleanly to the current ontology range are normalized in `props`.
+/// - Known slots whose values cannot cast to a narrowed/changed type move to `unmigrated` (zero data loss!).
+priv fn migrate_node_to_ontology(node: StoredNode, ont: Ontology) -> (StoredNode, u64) {
+    let .Some(cls) = ont.find_class_exact(node.cls) else {
+        return (node.clone(), 0u64)
+    }
+    let clean_props: Map<str, PropVal> = Map.new()
+    let unmig = node.unmigrated.clone()
+    let extra = node.extra.clone()
+    let count: u64 = 0
+
+    for k in node.props.keys_view() {
+        if node.props.get_cloned(k) is .Some(pv) {
+            if k == ont.identifier || k == "created_at" || k == "updated_at" || k == "created_by" || k == "updated_by" {
+                clean_props.insert(k.clone(), move pv)
+            } else if cls.find_slot(k) is .Some(slot) {
+                if slot.is_edge {
+                    unmig.insert(k.clone(), move pv)
+                    count += 1u64
+                } else {
+                    let casted = try cast_prop_val_against_slot(slot, pv, ont)
+                    match move casted {
+                        .Ok(norm_val) => clean_props.insert(k.clone(), move norm_val),
+                        .Err(_) => {
+                            unmig.insert(k.clone(), move pv)
+                            count += 1u64
+                        },
+                    }
+                }
+            } else {
+                extra.insert(k.clone(), move pv)
+                count += 1u64
+            }
+        }
+    }
+
+    // Attempt auto-recovery of previously quarantined `_unmigrated` fields if schema widened back
+    let still_unmig: Map<str, PropVal> = Map.new()
+    for uk in unmig.keys_view() {
+        if unmig.get_cloned(uk) is .Some(upv) {
+            if !clean_props.contains(uk) {
+                if cls.find_slot(uk) is .Some(uslot) {
+                    if !uslot.is_edge {
+                        let retry = try cast_prop_val_against_slot(uslot, upv, ont)
+                        match move retry {
+                            .Ok(recovered) => {
+                                clean_props.insert(uk.clone(), move recovered)
+                                count += 1u64
+                            },
+                            .Err(_) => still_unmig.insert(uk.clone(), move upv),
+                        }
+                    } else {
+                        still_unmig.insert(uk.clone(), move upv)
+                    }
+                } else {
+                    still_unmig.insert(uk.clone(), move upv)
+                }
+            } else {
+                still_unmig.insert(uk.clone(), move upv)
+            }
+        }
+    }
+
+    clean_props.insert(ont.identifier.clone(), .Str { value: node.id.clone() })
+    (StoredNode { id: node.id.clone(), cls: node.cls.clone(), props: clean_props, unmigrated: still_unmig, extra }, count)
+}
+
+/// Parses canonical `graph.jsonl` text (or legacy pretty JSON object text) into `(identity, schema_hash, seq, nodes, edges)`.
+pub fn parse_graph_text(
+    raw: str,
+    id_key: str,
+    where_path: str,
+) -> (Option<IdentityStamp>, str, u64, Vec<StoredNode>, Vec<StoredEdge>) fails { EngineError } {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return (.None, "", 1u64, [], [])
+    }
+
+    // Detect legacy multi-line single JSON object (`.mem.json`) vs line-oriented `graph.jsonl`
+    let lines = trimmed.lines()
+    let is_jsonl = if !lines.is_empty() {
+        let first_line = lines[0].trim()
+        first_line.starts_with("{") && first_line.ends_with("}") && first_line.contains("\"_type\"")
+    } else {
+        false
+    }
+
+    if !is_jsonl {
+        let root = std.json.Value.parse(trimmed) catch {
+            std.json.Bad { .. } => fail db_err("Graph database at ${where_path} contains malformed JSON"),
+        }
+        let stored_id: Option<IdentityStamp> = if root.get_view("identity") is .Some(iv) {
+            parse_identity_json(iv.to_owned())
+        } else {
+            .None
+        }
+        let shash: str = if root.get_view("schema_hash") is .Some(hv) { hv.as_str() ?? "" } else { "" }
+        let nodes: Vec<StoredNode> = []
+        if root.get_view("nodes") is .Some(nv) {
+            match nv.to_owned() {
+                .List { items } => {
+                    for i in 0..items.len() {
+                        let item = items.get(i)
+                        let nid: str = if item.get_view("id") is .Some(idv) { idv.as_str() ?? "" } else { "" }
+                        let ncls: str = if item.get_view("class") is .Some(cv) { cv.as_str() ?? "" } else { "" }
+                        let nprops = if item.get_view("props") is .Some(pv) { parse_props_map(pv.to_owned()) } else { Map.new() }
+                        let nunmig = if item.get_view("_unmigrated") is .Some(uv) { parse_props_map(uv.to_owned()) } else { Map.new() }
+                        let nextra = if item.get_view("_extra") is .Some(ev) { parse_props_map(ev.to_owned()) } else { Map.new() }
+                        if !nid.is_empty() && !ncls.is_empty() {
+                            nprops.insert(id_key.clone(), .Str { value: nid.clone() })
+                            nodes.push(StoredNode { id: nid, cls: ncls, props: nprops, unmigrated: nunmig, extra: nextra })
+                        }
+                    }
+                },
+                _ => (),
+            }
+        }
+        let edges: Vec<StoredEdge> = []
+        if root.get_view("edges") is .Some(ev) {
+            match ev.to_owned() {
+                .List { items } => {
+                    for i in 0..items.len() {
+                        let item = items.get(i)
+                        let src: str = if item.get_view("src") is .Some(sv) { sv.as_str() ?? "" } else { "" }
+                        let rel: str = if item.get_view("rel") is .Some(rv) { rv.as_str() ?? "" } else { "" }
+                        let dst: str = if item.get_view("dst") is .Some(dv) { dv.as_str() ?? "" } else { "" }
+                        let eprops = if item.get_view("props") is .Some(pv) { parse_props_map(pv.to_owned()) } else { Map.new() }
+                        if !src.is_empty() && !rel.is_empty() && !dst.is_empty() {
+                            edges.push(StoredEdge { src, rel, dst, props: eprops })
+                        }
+                    }
+                },
+                _ => (),
+            }
+        }
+        let seq: u64 = if root.get_view("next_seq") is .Some(sq) { sq.as_u64() ?? (nodes.len() + 1u64) } else { nodes.len() + 1u64 }
+        return (stored_id, shash, seq, nodes, edges)
+    }
+
+    // Canonical `graph.jsonl` parser
+    let stored_id: Option<IdentityStamp> = .None
+    let shash: str = ""
+    let seq: u64 = 1
+    let nodes: Vec<StoredNode> = []
+    let edges: Vec<StoredEdge> = []
+
+    for line_idx in 0..lines.len() {
+        let ln = lines[line_idx].trim()
+        if !ln.is_empty() {
+            let rec = std.json.Value.parse(ln) catch {
+                std.json.Bad { .. } => fail db_err("Malformed JSONL record at ${where_path}:${line_idx + 1}"),
+            }
+            let rtype: str = if rec.get_view("_type") is .Some(tv) { tv.as_str() ?? "" } else { "" }
+            if rtype == "meta" {
+                if rec.get_view("identity") is .Some(iv) {
+                    stored_id = parse_identity_json(iv.to_owned())
+                }
+                if rec.get_view("schema_hash") is .Some(hv) {
+                    shash = hv.as_str() ?? ""
+                }
+                if rec.get_view("next_seq") is .Some(sq) {
+                    seq = sq.as_u64() ?? 1u64
+                }
+            } else if rtype == "node" {
+                let nid: str = if rec.get_view("id") is .Some(idv) { idv.as_str() ?? "" } else { "" }
+                let ncls: str = if rec.get_view("class") is .Some(cv) { cv.as_str() ?? "" } else { "" }
+                let nprops = if rec.get_view("props") is .Some(pv) { parse_props_map(pv.to_owned()) } else { Map.new() }
+                let nunmig = if rec.get_view("_unmigrated") is .Some(uv) { parse_props_map(uv.to_owned()) } else { Map.new() }
+                let nextra = if rec.get_view("_extra") is .Some(ev) { parse_props_map(ev.to_owned()) } else { Map.new() }
+                if !nid.is_empty() && !ncls.is_empty() {
+                    nprops.insert(id_key.clone(), .Str { value: nid.clone() })
+                    nodes.push(StoredNode { id: nid, cls: ncls, props: nprops, unmigrated: nunmig, extra: nextra })
+                }
+            } else if rtype == "edge" {
+                let src: str = if rec.get_view("src") is .Some(sv) { sv.as_str() ?? "" } else { "" }
+                let rel: str = if rec.get_view("rel") is .Some(rv) { rv.as_str() ?? "" } else { "" }
+                let dst: str = if rec.get_view("dst") is .Some(dv) { dv.as_str() ?? "" } else { "" }
+                let eprops = if rec.get_view("props") is .Some(pv) { parse_props_map(pv.to_owned()) } else { Map.new() }
+                if !src.is_empty() && !rel.is_empty() && !dst.is_empty() {
+                    edges.push(StoredEdge { src, rel, dst, props: eprops })
+                }
+            }
+        }
+    }
+    if seq <= nodes.len() {
+        seq = nodes.len() + 1u64
+    }
+    (stored_id, shash, seq, nodes, edges)
+}
+
+/// Serializes `store` into canonical deterministic sorted `graph.jsonl` text:
+/// - Line 1: `meta` header
+/// - Next N lines: `node` records sorted by `(class, id)`
+/// - Next M lines: `edge` records sorted by `(src, rel, dst)`
+pub fn serialize_graph_jsonl(store: GraphStore) -> str {
+    let out_lines: Vec<str> = Vec.with_capacity(1u64 + store.nodes.len() + store.edges.len())
+
+    let mw = std.json.Writer.new()
+    mw.begin_object()
+    mw.field_str("_type", "meta")
+    mw.field_u64("format", 2u64)
+    if store.identity is .Some(st) {
+        mw.key("identity")
+        write_identity_json(mut mw, st)
+    }
+    mw.field_u64("next_seq", store.next_seq)
+    mw.field_str("schema_hash", store.schema_hash)
+    mw.field_str("version", store.schema_version)
+    mw.end_object()
+    out_lines.push(std.json.Writer.finish(move mw))
+
+    let sorted_nodes = store.nodes.clone()
+    sorted_nodes.sort_by({ (a: StoredNode, b: StoredNode) -> Ordering =>
+        let c = std.text.cmp(a.cls, b.cls)
+        if c is .Equal { std.text.cmp(a.id, b.id) } else { c }
+    })
+    for n in sorted_nodes {
+        let nw = std.json.Writer.new()
+        nw.begin_object()
+        if !n.extra.is_empty() {
+            nw.key("_extra")
+            write_props_map(mut nw, n.extra)
+        }
+        nw.field_str("_type", "node")
+        if !n.unmigrated.is_empty() {
+            nw.key("_unmigrated")
+            write_props_map(mut nw, n.unmigrated)
+        }
+        nw.field_str("class", n.cls)
+        nw.field_str("id", n.id)
+        nw.key("props")
+        write_props_map(mut nw, n.props)
+        nw.end_object()
+        out_lines.push(std.json.Writer.finish(move nw))
+    }
+
+    let sorted_edges = store.edges.clone()
+    sorted_edges.sort_by({ (a: StoredEdge, b: StoredEdge) -> Ordering =>
+        let c1 = std.text.cmp(a.src, b.src)
+        if !(c1 is .Equal) { return c1 }
+        let c2 = std.text.cmp(a.rel, b.rel)
+        if !(c2 is .Equal) { return c2 }
+        std.text.cmp(a.dst, b.dst)
+    })
+    for e in sorted_edges {
+        let ew = std.json.Writer.new()
+        ew.begin_object()
+        ew.field_str("_type", "edge")
+        ew.field_str("dst", e.dst)
+        ew.key("props")
+        write_props_map(mut ew, e.props)
+        ew.field_str("rel", e.rel)
+        ew.field_str("src", e.src)
+        ew.end_object()
+        out_lines.push(std.json.Writer.finish(move ew))
+    }
+
+    "${std.text.join(out_lines, "\n")}\n"
+}
+
 pub fn GraphStore.open(
     path: str,
     ont: Ontology,
@@ -166,8 +475,11 @@ pub fn GraphStore.open(
             id_key: ont.identifier.clone(),
             read_only,
             identity: .Some(current_id),
+            schema_hash: ont.schema_hash.clone(),
+            schema_version: ont.version.clone(),
         }
     }
+
     let exists = std.sys.Fs.exists(path) ?? false
     if !exists {
         if read_only {
@@ -178,6 +490,8 @@ pub fn GraphStore.open(
             id_key: ont.identifier.clone(),
             read_only: false,
             identity: .Some(current_id),
+            schema_hash: ont.schema_hash.clone(),
+            schema_version: ont.version.clone(),
         }
         fresh.flush()?
         return fresh
@@ -187,78 +501,90 @@ pub fn GraphStore.open(
         std.sys.IoError { .. } => fail db_unavail_err("Cannot open graph database at ${path}"),
         std.Malformed { .. } => fail db_err("Graph database at ${path} is not valid UTF-8"),
     }
-    if raw.trim().is_empty() {
-        let fresh = GraphStore {
-            path: path.clone(),
-            id_key: ont.identifier.clone(),
-            read_only,
-            identity: .Some(current_id),
-        }
-        if !read_only { fresh.flush()? }
-        return fresh
+
+    let parsed_try = try parse_graph_text(raw, ont.identifier, path)
+    let (stored_identity, stored_hash, seq, raw_nodes, raw_edges) = match move parsed_try {
+        .Ok(tuple_ok) => tuple_ok,
+        .Err(parse_err) => {
+            // Self-healing fallback: try `<path>.bak` if main file was torn
+            let bak_path = "${path}.bak"
+            if (std.sys.Fs.exists(bak_path) ?? false) {
+                let bak_raw = std.sys.Fs.read_text(bak_path) catch {
+                    std.sys.IoError { .. } | std.Malformed { .. } => fail parse_err,
+                }
+                parse_graph_text(bak_raw, ont.identifier, bak_path)?
+            } else {
+                fail parse_err
+            }
+        },
     }
 
-    let root = std.json.Value.parse(raw) catch {
-        std.json.Bad { .. } => fail db_err("Graph database at ${path} contains malformed JSON"),
-    }
-    let stored_identity: Option<IdentityStamp> = if root.get_view("identity") is .Some(iv) {
-        parse_identity_json(iv.clone())
-    } else {
-        .None
-    }
+    let identity_dirty = false
+    let nodes = raw_nodes
+    let edges = raw_edges
+    let mig_count: u64 = 0
+
     if stored_identity is .Some(st) {
-        check_identity(st, current_id)?
-    }
-
-    let nodes: Vec<StoredNode> = []
-    if root.get_view("nodes") is .Some(nv) {
-        match nv.clone() {
-            .List { items } => {
-                for i in 0..items.len() {
-                    let item = items.get(i)
-                    let nid: str = if item.get_view("id") is .Some(idv) { idv.as_str() ?? "" } else { "" }
-                    let ncls: str = if item.get_view("class") is .Some(cv) { cv.as_str() ?? "" } else { "" }
-                    let nprops = if item.get_view("props") is .Some(pv) { parse_props_map(pv.clone()) } else { Map.new() }
-                    if !nid.is_empty() && !ncls.is_empty() {
-                        nprops.insert(ont.identifier.clone(), .Str { value: nid.clone() })
-                        nodes.push(StoredNode { id: nid, cls: ncls, props: nprops })
+        let tr = check_or_plan_identity(st, current_id)?
+        match move tr {
+            .ExactMatch => (),
+            .UpgradeWorkToDomain => {
+                identity_dirty = true
+                mig_count += 1u64
+            },
+            .RenameDomainPrefix { old_prefix, new_prefix } => {
+                identity_dirty = true
+                let old_cls_pfx = "${old_prefix}_"
+                let new_cls_pfx = "${new_prefix}_"
+                let old_rel_pfx = ascii_upper("${old_prefix}_")
+                let new_rel_pfx = ascii_upper("${new_prefix}_")
+                for i in 0..nodes.len() {
+                    if nodes[i].cls.starts_with(old_cls_pfx) {
+                        let tail = nodes[i].cls[old_cls_pfx.len()..nodes[i].cls.len()].clone()
+                        let upd = nodes[i].clone()
+                        upd.cls = "${new_cls_pfx}${tail}"
+                        nodes[i] = upd
+                        mig_count += 1u64
+                    }
+                }
+                for i in 0..edges.len() {
+                    if edges[i].rel.starts_with(old_rel_pfx) {
+                        let tail = edges[i].rel[old_rel_pfx.len()..edges[i].rel.len()].clone()
+                        let upd = edges[i].clone()
+                        upd.rel = "${new_rel_pfx}${tail}"
+                        edges[i] = upd
+                        mig_count += 1u64
                     }
                 }
             },
-            _ => (),
+            .Incompatible => (),
+        }
+    } else {
+        identity_dirty = true
+    }
+
+    // Run non-bricking field migration whenever schema_hash changed (or on unmigrated fields)
+    if stored_hash != ont.schema_hash {
+        for i in 0..nodes.len() {
+            let (migrated_node, mc) = migrate_node_to_ontology(nodes[i].clone(), ont)
+            nodes[i] = migrated_node
+            mig_count += mc
         }
     }
 
-    let edges: Vec<StoredEdge> = []
-    if root.get_view("edges") is .Some(ev) {
-        match ev.clone() {
-            .List { items } => {
-                for i in 0..items.len() {
-                    let item = items.get(i)
-                    let src: str = if item.get_view("src") is .Some(sv) { sv.as_str() ?? "" } else { "" }
-                    let rel: str = if item.get_view("rel") is .Some(rv) { rv.as_str() ?? "" } else { "" }
-                    let dst: str = if item.get_view("dst") is .Some(dv) { dv.as_str() ?? "" } else { "" }
-                    let eprops = if item.get_view("props") is .Some(pv) { parse_props_map(pv.clone()) } else { Map.new() }
-                    if !src.is_empty() && !rel.is_empty() && !dst.is_empty() {
-                        edges.push(StoredEdge { src, rel, dst, props: eprops })
-                    }
-                }
-            },
-            _ => (),
-        }
-    }
-
-    let seq: u64 = if root.get_view("next_seq") is .Some(sq) { sq.as_u64() ?? (nodes.len() + 1u64) } else { nodes.len() + 1u64 }
     let store = GraphStore {
         path: path.clone(),
         id_key: ont.identifier.clone(),
         read_only,
         identity: .Some(current_id),
+        schema_hash: ont.schema_hash.clone(),
+        schema_version: ont.version.clone(),
         nodes,
         edges,
         next_seq: seq,
+        migrations_applied: mig_count,
     }
-    if stored_identity.is_none() && !read_only {
+    if (identity_dirty || stored_hash != ont.schema_hash) && !read_only {
         store.flush()?
     }
     store
@@ -273,42 +599,32 @@ pub fn GraphStore.flush(store: GraphStore) needs { std.sys.Fs } fails { EngineEr
         }
     }
 
-    let w = std.json.Writer.new()
-    w.begin_object()
-    w.field_str("format", "florque-blood-graph/v1")
-    if store.identity is .Some(st) {
-        w.key("identity")
-        write_identity_json(mut w, st)
+    // Acquire non-blocking advisory lock (`<path>.lock`) when supported by Fs layer
+    let lock_path = "${store.path}.lock"
+    let lock_try = try std.sys.Fs.try_lock_path(lock_path, .Exclusive)
+    let lock_opt: Option<std.sys.Fs.Lock> = match move lock_try {
+        .Ok(.Some(lck)) => .Some(lck),
+        .Ok(.None) => fail db_busy_err("Database at ${store.path} is currently locked by another writer"),
+        .Err(_) => .None,
     }
-    w.field_u64("next_seq", store.next_seq)
-    w.key("nodes")
-    w.begin_array()
-    for n in store.nodes {
-        w.begin_object()
-        w.field_str("id", n.id)
-        w.field_str("class", n.cls)
-        w.key("props")
-        write_props_map(mut w, n.props)
-        w.end_object()
+
+    // Keep last known-good backup (`<path>.bak`) before atomic replace
+    if std.sys.Fs.exists(store.path) ?? false {
+        let _ = std.sys.Fs.copy_file(store.path, "${store.path}.bak") ?? 0u64
     }
-    w.end_array()
-    w.key("edges")
-    w.begin_array()
-    for e in store.edges {
-        w.begin_object()
-        w.field_str("src", e.src)
-        w.field_str("rel", e.rel)
-        w.field_str("dst", e.dst)
-        w.key("props")
-        write_props_map(mut w, e.props)
-        w.end_object()
+
+    let serialized = serialize_graph_jsonl(store)
+    let bytes: [u8] = serialized
+    let write_res = try std.sys.Fs.write_atomic(store.path, bytes)
+    match move lock_opt {
+        .Some(lck) => {
+            std.sys.Fs.Lock.release(move lck)
+            std.sys.Fs.remove(lock_path) ?? ()
+        },
+        .None => (),
     }
-    w.end_array()
-    w.end_object()
-    let raw = std.json.Writer.finish(move w)
-    let formatted = "${pretty_json(raw)}\n"
-    std.sys.write_text(store.path, formatted) catch {
-        std.sys.IoError { .. } => fail db_err("Failed to write graph database at ${store.path}"),
+    if write_res is .Err(_) {
+        fail db_err("Failed to atomically write graph store at ${store.path}")
     }
 }
 
@@ -446,7 +762,6 @@ pub fn GraphStore.find_nodes(
         }
     }
 
-    // Sort descending by coalesce(updated_at, created_at), ties broken by reverse insertion
     matched.sort_by({ (a: StoredNode, b: StoredNode) -> Ordering =>
         std.text.cmp(node_sort_stamp(b), node_sort_stamp(a))
     })
@@ -459,18 +774,15 @@ pub fn GraphStore.find_nodes(
     matched
 }
 
-pub fn GraphStore.write_node(
+pub fn GraphStore.write_node_in_memory(
     mut store: GraphStore,
     node_id: str,
     label: str,
     patch: Map<str, PropVal>,
     create_props: Map<str, PropVal>,
     replace_edges: Vec<(str, Vec<(str, Map<str, PropVal>)>)>,
-) needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
-    if store.read_only {
-        fail db_err("Database is opened read-only")
-    }
-    let now = now_utc_iso()
+    now: str,
+) fails { EngineError } {
     let existing_idx: Option<u64> = loop (i: u64 = 0) {
         if i >= store.nodes.len() { break .None }
         else if store.nodes[i].id == node_id { break .Some(i) }
@@ -488,6 +800,7 @@ pub fn GraphStore.write_node(
                     let _ = updated.props.shift_remove(k)
                 } else {
                     updated.props.insert(k.clone(), move pv)
+                    let _ = updated.unmigrated.shift_remove(k)
                 }
             }
         }
@@ -516,14 +829,12 @@ pub fn GraphStore.write_node(
         store.nodes.push(StoredNode { id: node_id.clone(), cls: label.clone(), props })
     }
 
-    // Replace outgoing edges for every rel named in `replace_edges`
     for rep in replace_edges {
         let rel = rep.0
         let targets = rep.1
         let target_ids: Vec<str> = []
         for t in targets { target_ids.push(t.0.clone()) }
 
-        // Keep unrelated edges and preserve `created_at` on kept `(node_id, rel, dst)` edges
         let prev_created: Map<str, PropVal> = Map.new()
         let remaining: Vec<StoredEdge> = []
         for e in move std.mem.take(mut store.edges) {
@@ -550,7 +861,21 @@ pub fn GraphStore.write_node(
         }
         store.edges = remaining
     }
+}
 
+pub fn GraphStore.write_node(
+    mut store: GraphStore,
+    node_id: str,
+    label: str,
+    patch: Map<str, PropVal>,
+    create_props: Map<str, PropVal>,
+    replace_edges: Vec<(str, Vec<(str, Map<str, PropVal>)>)>,
+) needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+    if store.read_only {
+        fail db_err("Database is opened read-only")
+    }
+    let now = now_utc_iso()
+    store.write_node_in_memory(node_id, label, patch, create_props, replace_edges, now)?
     store.flush()?
 }
 

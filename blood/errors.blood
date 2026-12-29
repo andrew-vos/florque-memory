@@ -1,4 +1,4 @@
-/// Error types, JSON envelopes, and shared string helpers for the Blood port of florque-memory.
+/// Error types, BLAKE3 hashing, JSON envelopes, and shared string helpers for Blood florque-memory.
 namespace florque_memory
 
 @derive(Copy, Eq, Show)
@@ -9,6 +9,7 @@ pub enum ErrorCode {
     DatabaseError
     DatabaseUnavailable
     OntologyMismatch
+    DatabaseBusy
     QueryFailed
     UnknownTool
 }
@@ -21,6 +22,7 @@ pub fn ErrorCode.wire_name(c: ErrorCode) -> str {
         .DatabaseError => "database_error",
         .DatabaseUnavailable => "database_unavailable",
         .OntologyMismatch => "ontology_mismatch",
+        .DatabaseBusy => "database_busy",
         .QueryFailed => "query_failed",
         .UnknownTool => "unknown_tool",
     }
@@ -28,7 +30,7 @@ pub fn ErrorCode.wire_name(c: ErrorCode) -> str {
 
 pub fn ErrorCode.exit_status(c: ErrorCode) -> u8 {
     match c {
-        .DatabaseError | .DatabaseUnavailable | .OntologyMismatch => 2u8,
+        .DatabaseError | .DatabaseUnavailable | .OntologyMismatch | .DatabaseBusy => 2u8,
         .OntologyError | .ValidationError | .NotFound | .QueryFailed | .UnknownTool => 1u8,
     }
 }
@@ -68,6 +70,10 @@ pub fn db_unavail_err(msg: str) -> EngineError {
     EngineError { code: .DatabaseUnavailable, message: msg.clone(), issues: [] }
 }
 
+pub fn db_busy_err(msg: str) -> EngineError {
+    EngineError { code: .DatabaseBusy, message: msg.clone(), issues: [] }
+}
+
 pub fn mismatch_err(msg: str, move issues: Vec<str>) -> EngineError {
     EngineError { code: .OntologyMismatch, message: msg.clone(), issues }
 }
@@ -76,7 +82,22 @@ pub fn unknown_tool_err(msg: str) -> EngineError {
     EngineError { code: .UnknownTool, message: msg.clone(), issues: [] }
 }
 
-// ── String & collection helpers ───────────────────────────────────────────────────────────────
+// ── Hashing, string & collection helpers ──────────────────────────────────────────────────────
+
+/// Computes a deterministic 16-hex-char (64-bit prefix) BLAKE3 digest of `s`.
+pub fn blake3_hex16(s: str) -> str {
+    let bytes: [u8] = s
+    let digest = std.hash.blake3(bytes)
+    let word: u64 = (digest[0].to_u64() << 56u64)
+        | (digest[1].to_u64() << 48u64)
+        | (digest[2].to_u64() << 40u64)
+        | (digest[3].to_u64() << 32u64)
+        | (digest[4].to_u64() << 24u64)
+        | (digest[5].to_u64() << 16u64)
+        | (digest[6].to_u64() << 8u64)
+        | digest[7].to_u64()
+    std.text.fmt_hex_u64(word, 16u64)
+}
 
 pub fn ascii_lower(s: str) -> str {
     let bytes: [u8] = s
@@ -203,6 +224,26 @@ pub fn is_alnum_prefix(s: str) -> bool {
     true
 }
 
+pub fn slugify_name(s: str) -> str {
+    let low = ascii_lower(s.trim())
+    let bytes: [u8] = low
+    let out: Vec<u8> = []
+    let prev_dash = true
+    for b in bytes {
+        if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') {
+            out.push(b)
+            prev_dash = false
+        } else if !prev_dash {
+            out.push('-')
+            prev_dash = true
+        }
+    }
+    while !out.is_empty() && out[out.len() - 1u64] == '-' {
+        let _ = out.pop() ?? 0u8
+    }
+    if out.is_empty() { "memory" } else { std.text.from_utf8_lossy(out) }
+}
+
 pub fn pretty_json(compact: str) -> str {
     std.json.format_pretty(compact) ?? compact.clone()
 }
@@ -225,6 +266,7 @@ pub fn error_envelope_json(err: EngineError) -> str {
         w.key("tools")
         w.begin_array()
         w.str("remember_entity")
+        w.str("remember_batch")
         w.str("link_entities")
         w.str("unlink_entities")
         w.str("recall_context")
@@ -232,6 +274,7 @@ pub fn error_envelope_json(err: EngineError) -> str {
         w.str("get_entity")
         w.str("get_context")
         w.str("validate_memory")
+        w.str("configure_memory_space")
         w.end_array()
     }
     w.end_object()

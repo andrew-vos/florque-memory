@@ -1,0 +1,483 @@
+/// Pure-Blood zero-API-key hybrid search engine (`mem search --mode hybrid|lexical|semantic --explain`):
+/// 1. 4-field graph-enriched document indexing (`id_tokens`, `title`, `body` + humanized enums, `edge_context`)
+/// 2. Field-weighted BM25 (k1=1.2, b=0.75) with English suffix stemmer + prefix token matching
+/// 3. 256-dim L2-normalized character-3gram + domain-concept semantic vector cosine similarity
+/// 4. Reciprocal Rank Fusion (k=60) + degree-damped (1/sqrt(deg(v))) 1-hop graph context boost
+namespace florque_memory
+
+pub const SEM_DIM: u64 = 256
+
+@derive(Eq, Show)
+pub struct SearchHit {
+    pub node: StoredNode
+    pub score: f64
+    pub bm25_score: f64
+    pub cosine_score: f64
+    pub graph_boost: f64
+}
+
+/// Tokenizes text on non-alphanumeric characters, splitting camelCase and snake_case/kebab-case.
+pub fn tokenize_search_terms(s: str) -> Vec<str> {
+    let bytes: [u8] = s
+    let out: Vec<str> = []
+    let cur: Vec<u8> = []
+    let prev_lower = false
+    for b in bytes {
+        let is_upper = b >= 'A' && b <= 'Z'
+        let is_low = b >= 'a' && b <= 'z'
+        let is_dig = b >= '0' && b <= '9'
+        if is_upper {
+            if prev_lower && !cur.is_empty() {
+                out.push(std.text.from_utf8_lossy(cur))
+                cur = []
+            }
+            cur.push(b + 32u8)
+            prev_lower = false
+        } else if is_low || is_dig {
+            cur.push(b)
+            prev_lower = is_low
+        } else {
+            if !cur.is_empty() {
+                out.push(std.text.from_utf8_lossy(cur))
+                cur = []
+            }
+            prev_lower = false
+        }
+    }
+    if !cur.is_empty() {
+        out.push(std.text.from_utf8_lossy(cur))
+    }
+    out
+}
+
+/// Lightweight deterministic English Porter-style stemmer so "retries" matches "retry",
+/// "authentication" matches "authenticate", "components" matches "component", etc.
+pub fn stem_token(tok: str) -> str {
+    let n = tok.len()
+    if n <= 3u64 { return tok.clone() }
+    if tok.ends_with("ies") && n > 4u64 {
+        return "${tok[0..n - 3u64]}y"
+    }
+    if tok.ends_with("ation") && n > 7u64 {
+        return tok[0..n - 5u64].clone()
+    }
+    if tok.ends_with("ments") && n > 7u64 {
+        return tok[0..n - 5u64].clone()
+    }
+    if tok.ends_with("ment") && n > 6u64 {
+        return tok[0..n - 4u64].clone()
+    }
+    if tok.ends_with("ing") && n > 5u64 {
+        return tok[0..n - 3u64].clone()
+    }
+    if tok.ends_with("ed") && n > 4u64 {
+        return tok[0..n - 2u64].clone()
+    }
+    if tok.ends_with("es") && n > 4u64 {
+        return tok[0..n - 2u64].clone()
+    }
+    if tok.ends_with("s") && !tok.ends_with("ss") && n > 3u64 {
+        return tok[0..n - 1u64].clone()
+    }
+    tok.clone()
+}
+
+/// Expands high-value technical/domain synonyms into shared semantic concept tokens so semantic
+/// vector cosine bridges vocabulary gaps ("db" <-> "database"/"sqlite"/"postgres", "auth" <-> "login"/"jwt", etc.).
+priv fn expand_concept_anchors(stemmed: Vec<str>) -> Vec<str> {
+    let extras: Vec<str> = []
+    for t in stemmed {
+        if t == "db" || t == "databas" || t == "sql" || t == "sqlite" || t == "postgr" || t == "ladybug" || t == "kuzu" || t == "store" || t == "storag" {
+            push_unique_str(mut extras, "#concept_storage_db")
+        }
+        if t == "auth" || t == "authent" || t == "login" || t == "oauth" || t == "jwt" || t == "token" || t == "credential" || t == "permission" {
+            push_unique_str(mut extras, "#concept_auth_security")
+        }
+        if t == "retri" || t == "retry" || t == "backoff" || t == "timeout" || t == "failover" || t == "resilienc" || t == "circuit" {
+            push_unique_str(mut extras, "#concept_reliability_retry")
+        }
+        if t == "ui" || t == "gui" || t == "frontend" || t == "studio" || t == "view" || t == "viewer" || t == "visual" || t == "canvas" || t == "browser" {
+            push_unique_str(mut extras, "#concept_ui_visual")
+        }
+        if t == "fast" || t == "latenc" || t == "speed" || t == "perform" || t == "sub" || t == "ms" || t == "bench" {
+            push_unique_str(mut extras, "#concept_performance_speed")
+        }
+        if t == "schema" || t == "ontolog" || t == "linkml" || t == "type" || t == "migrat" || t == "valid" || t == "rule" {
+            push_unique_str(mut extras, "#concept_schema_validation")
+        }
+        if t == "git" || t == "merg" || t == "branch" || t == "worktre" || t == "diff" || t == "jsonl" || t == "commit" {
+            push_unique_str(mut extras, "#concept_git_vcs")
+        }
+        if t == "payment" || t == "stripe" || t == "webhook" || t == "billing" || t == "invoic" {
+            push_unique_str(mut extras, "#concept_payments_webhook")
+        }
+    }
+    extras
+}
+
+/// Builds a 256-dim L2-normalized semantic feature vector from character 3-grams, word stems,
+/// and domain concept anchors using signed feature hashing (`std.hash.xxh64`).
+pub fn embed_semantic_vec(text: str) -> Vec<f64> {
+    let vec: Vec<f64> = Vec.filled<f64>(SEM_DIM, 0.0)
+    let raw_tokens = tokenize_search_terms(text)
+    let stems: Vec<str> = []
+
+    for tok in raw_tokens {
+        let st = stem_token(tok)
+        stems.push(st.clone())
+        // Word stem feature (weight 2.0)
+        let h = std.hash.xxh64(st, 0x517cc1b727220a95u64)
+        let bucket = h % SEM_DIM
+        let sign: f64 = if ((h >> 32u64) & 1u64) == 0u64 { 2.0 } else { -2.0 }
+        vec[bucket] = vec[bucket] + sign
+
+        // Character 3-grams with boundary markers (`^tok$`, weight 0.85)
+        let padded = "^${tok}$$"
+        let pb: [u8] = padded
+        if pb.len() >= 3u64 {
+            for i in 0..(pb.len() - 2u64) {
+                let gram = pb[i..i + 3u64]
+                let gh = std.hash.xxh64(gram, 0x9e3779b97f4a7c15u64)
+                let gbucket = gh % SEM_DIM
+                let gsign: f64 = if ((gh >> 32u64) & 1u64) == 0u64 { 0.85 } else { -0.85 }
+                vec[gbucket] = vec[gbucket] + gsign
+            }
+        }
+    }
+
+    // Concept anchors (weight 3.2) for semantic synonym bridging
+    for concept in move expand_concept_anchors(stems) {
+        let ch = std.hash.xxh64(concept, 0x243f6a8885a308d3u64)
+        let cbucket = ch % SEM_DIM
+        let csign: f64 = if ((ch >> 32u64) & 1u64) == 0u64 { 3.2 } else { -3.2 }
+        vec[cbucket] = vec[cbucket] + csign
+    }
+
+    // L2 normalize
+    let norm_sq: f64 = 0.0
+    for i in 0..SEM_DIM {
+        norm_sq = norm_sq + vec[i] * vec[i]
+    }
+    if norm_sq > 0.0000001 {
+        let inv_norm = 1.0 / std.f64.sqrt(norm_sq)
+        for i in 0..SEM_DIM {
+            vec[i] = vec[i] * inv_norm
+        }
+    }
+    vec
+}
+
+pub fn cosine_sim(a: Vec<f64>, b: Vec<f64>) -> f64 {
+    let n = std.num.min<u64>(a.len(), b.len())
+    let dot: f64 = 0.0
+    for i in 0..n {
+        dot = dot + a[i] * b[i]
+    }
+    if dot < 0.0 { 0.0 } else { dot }
+}
+
+priv struct IndexedDoc {
+    node: StoredNode
+    stems_id: Vec<str>
+    stems_title: Vec<str>
+    stems_body: Vec<str>
+    stems_edges: Vec<str>
+    all_raw_lower: str
+    sem_vec: Vec<f64>
+    doc_len: f64
+}
+
+priv fn count_stem_or_prefix(haystack: Vec<str>, q_stem: str, q_raw: str) -> f64 {
+    let hits: f64 = 0.0
+    for h in haystack {
+        if h == q_stem {
+            hits = hits + 1.0
+        } else if q_raw.len() >= 3u64 && h.starts_with(q_raw) {
+            hits = hits + 0.65
+        }
+    }
+    hits
+}
+
+priv fn build_indexed_doc(ont: Ontology, store: GraphStore, node: StoredNode) -> IndexedDoc {
+    let id_toks = tokenize_search_terms(node.id)
+    let stems_id: Vec<str> = []
+    for t in id_toks { stems_id.push(stem_token(t)) }
+
+    let title_parts: Vec<str> = [node.cls.clone()]
+    if node.props.get_view("title") is .Some(tv) { title_parts.push(tv.as_text()) }
+    if node.props.get_view("name") is .Some(nv) { title_parts.push(nv.as_text()) }
+    let title_str = std.text.join(title_parts, " ")
+    let stems_title: Vec<str> = []
+    for t in tokenize_search_terms(title_str) { stems_title.push(stem_token(t)) }
+
+    let body_parts: Vec<str> = []
+    for k in node.props.keys_view() {
+        if k != ont.identifier && k != "title" && k != "name" && !is_system_prop(k) {
+            if node.props.get_view(k) is .Some(pv) {
+                body_parts.push(pv.as_text().replace("_", " "))
+            }
+        }
+    }
+    let body_str = std.text.join(body_parts, " ")
+    let stems_body: Vec<str> = []
+    for t in tokenize_search_terms(body_str) { stems_body.push(stem_token(t)) }
+
+    let edge_parts: Vec<str> = []
+    for e in store.edges {
+        if e.src == node.id {
+            let sname = ont.slot_for_rel(e.rel) ?? e.rel.clone()
+            edge_parts.push(sname.replace("_", " "))
+            if store.get_node(e.dst) is .Some(dn) {
+                let dtitle = if dn.props.get_view("title") is .Some(dt) {
+                    dt.as_text()
+                } else if dn.props.get_view("name") is .Some(dnm) {
+                    dnm.as_text()
+                } else {
+                    dn.id.clone()
+                }
+                edge_parts.push(dtitle)
+            }
+        } else if e.dst == node.id {
+            let sname = ont.slot_for_rel(e.rel) ?? e.rel.clone()
+            edge_parts.push(sname.replace("_", " "))
+            if store.get_node(e.src) is .Some(sn) {
+                let stitle = if sn.props.get_view("title") is .Some(st) {
+                    st.as_text()
+                } else if sn.props.get_view("name") is .Some(snm) {
+                    snm.as_text()
+                } else {
+                    sn.id.clone()
+                }
+                edge_parts.push(stitle)
+            }
+        }
+    }
+    let edge_str = std.text.join(edge_parts, " ")
+    let stems_edges: Vec<str> = []
+    for t in tokenize_search_terms(edge_str) { stems_edges.push(stem_token(t)) }
+
+    let combined = "${node.id} ${title_str} ${body_str} ${edge_str}"
+    let dlen = (stems_id.len() + stems_title.len() + stems_body.len() + stems_edges.len()).to_f64()
+    IndexedDoc {
+        node: node.clone(),
+        stems_id,
+        stems_title,
+        stems_body,
+        stems_edges,
+        all_raw_lower: ascii_lower(combined),
+        sem_vec: embed_semantic_vec(combined),
+        doc_len: if dlen < 1.0 { 1.0 } else { dlen },
+    }
+}
+
+/// Runs hybrid (BM25 + Semantic Char-3gram/Concept Cosine + RRF + 1-Hop Degree-Damped Graph Boost),
+/// lexical-only, or semantic-only search across `eng`.
+pub fn run_hybrid_search(
+    eng: OntologyEngine,
+    query_text: str,
+    class_name: Option<str>,
+    mode: str,
+    limit: u64,
+    include_archived: bool,
+) -> Vec<SearchHit> fails { EngineError } {
+    let trimmed = query_text.trim()
+    if trimmed.is_empty() {
+        fail val_err("Search text is empty")
+    }
+    if mode != "hybrid" && mode != "lexical" && mode != "semantic" {
+        fail val_err("--mode must be `hybrid`, `lexical`, or `semantic`")
+    }
+
+    let allowed_labels: Vec<str> = match class_name {
+        .Some(cn) => {
+            let cls = eng.ontology.get_class(cn, false)?
+            eng.ontology.concrete_subclasses(cls.name)
+        },
+        .None => {
+            let all_l: Vec<str> = []
+            for c in move eng.ontology.concrete_classes() { all_l.push(c.name) }
+            all_l
+        },
+    }
+
+    let candidates = eng.store.find_nodes(
+        .Some(allowed_labels),
+        [],
+        [],
+        .None,
+        [],
+        !include_archived,
+        .None,
+    )
+    if candidates.is_empty() { return [] }
+
+    let docs: Vec<IndexedDoc> = Vec.with_capacity(candidates.len())
+    let total_len: f64 = 0.0
+    for cnode in candidates {
+        let idoc = build_indexed_doc(eng.ontology, eng.store, cnode)
+        total_len = total_len + idoc.doc_len
+        docs.push(idoc)
+    }
+    let n_docs = docs.len()
+    let avg_dl = total_len / n_docs.to_f64()
+
+    let q_raw_toks = tokenize_search_terms(trimmed)
+    let q_stems: Vec<str> = []
+    for qt in q_raw_toks { q_stems.push(stem_token(qt)) }
+    let q_low = ascii_lower(trimmed)
+    let q_vec = embed_semantic_vec(trimmed)
+
+    // 1. Field-weighted BM25 (k1 = 1.2, b = 0.75)
+    let bm25_scores: Vec<f64> = Vec.filled<f64>(n_docs, 0.0)
+    let k1: f64 = 1.2
+    let b_param: f64 = 0.75
+
+    for qi in 0..q_stems.len() {
+        let qs = q_stems[qi].clone()
+        let qr = q_raw_toks[qi].clone()
+        let df: u64 = 0
+        for di in 0..n_docs {
+            let present = count_stem_or_prefix(docs[di].stems_id, qs, qr) > 0.0
+                || count_stem_or_prefix(docs[di].stems_title, qs, qr) > 0.0
+                || count_stem_or_prefix(docs[di].stems_body, qs, qr) > 0.0
+                || count_stem_or_prefix(docs[di].stems_edges, qs, qr) > 0.0
+            if present { df += 1u64 }
+        }
+        if df > 0u64 {
+            let idf = std.f64.ln(1.0 + (n_docs.to_f64() - df.to_f64() + 0.5) / (df.to_f64() + 0.5))
+            for di in 0..n_docs {
+                let tf = 3.0 * count_stem_or_prefix(docs[di].stems_id, qs, qr)
+                    + 4.0 * count_stem_or_prefix(docs[di].stems_title, qs, qr)
+                    + 1.5 * count_stem_or_prefix(docs[di].stems_body, qs, qr)
+                    + 1.1 * count_stem_or_prefix(docs[di].stems_edges, qs, qr)
+                if tf > 0.0 {
+                    let denom = tf + k1 * (1.0 - b_param + b_param * (docs[di].doc_len / avg_dl))
+                    bm25_scores[di] = bm25_scores[di] + idf * ((tf * (k1 + 1.0)) / denom)
+                }
+            }
+        }
+    }
+    // Exact substring bonus on lexical channel
+    for di in 0..n_docs {
+        if docs[di].all_raw_lower.contains(q_low) {
+            bm25_scores[di] = bm25_scores[di] + 1.5
+        }
+    }
+
+    // 2. Semantic Cosine Similarity
+    let cos_scores: Vec<f64> = Vec.filled<f64>(n_docs, 0.0)
+    for di in 0..n_docs {
+        cos_scores[di] = cosine_sim(q_vec, docs[di].sem_vec)
+    }
+
+    // 3. Reciprocal Rank Fusion (RRF, k = 60)
+    let lex_order: Vec<u64> = []
+    let sem_order: Vec<u64> = []
+    for di in 0..n_docs {
+        if bm25_scores[di] > 0.0 { lex_order.push(di) }
+        if cos_scores[di] >= 0.14 { sem_order.push(di) }
+    }
+    lex_order.sort_by({ (a: u64, b: u64) -> Ordering =>
+        if bm25_scores[b] > bm25_scores[a] { .Greater }
+        else if bm25_scores[b] < bm25_scores[a] { .Less }
+        else { .Equal }
+    })
+    sem_order.sort_by({ (a: u64, b: u64) -> Ordering =>
+        if cos_scores[b] > cos_scores[a] { .Greater }
+        else if cos_scores[b] < cos_scores[a] { .Less }
+        else { .Equal }
+    })
+
+    let base_scores: Vec<f64> = Vec.filled<f64>(n_docs, 0.0)
+    if mode == "lexical" {
+        for r in 0..lex_order.len() {
+            let di = lex_order[r]
+            base_scores[di] = bm25_scores[di]
+        }
+    } else if mode == "semantic" {
+        for r in 0..sem_order.len() {
+            let di = sem_order[r]
+            base_scores[di] = cos_scores[di]
+        }
+    } else {
+        for r in 0..lex_order.len() {
+            let di = lex_order[r]
+            base_scores[di] = base_scores[di] + 1.0 / (60.0 + (r + 1u64).to_f64())
+        }
+        for r in 0..sem_order.len() {
+            let di = sem_order[r]
+            base_scores[di] = base_scores[di] + 0.85 / (60.0 + (r + 1u64).to_f64())
+        }
+    }
+
+    // 4. Degree-damped 1-hop graph context boost: gamma * sum_{v in N(u)} Base(v) / sqrt(max(1, deg(v)))
+    let idx_by_id: Map<str, u64> = Map.new()
+    let degrees: Vec<u64> = Vec.filled<u64>(n_docs, 0u64)
+    for di in 0..n_docs {
+        idx_by_id.insert(docs[di].node.id.clone(), di)
+    }
+    for e in eng.store.edges {
+        if idx_by_id.get_cloned(e.src) is .Some(si) {
+            degrees[si] = degrees[si] + 1u64
+        }
+        if idx_by_id.get_cloned(e.dst) is .Some(ti) {
+            degrees[ti] = degrees[ti] + 1u64
+        }
+    }
+
+    let graph_boosts: Vec<f64> = Vec.filled<f64>(n_docs, 0.0)
+    let gamma: f64 = if mode == "lexical" { 0.0 } else { 0.22 }
+    if gamma > 0.0 {
+        for e in eng.store.edges {
+            match (idx_by_id.get_cloned(e.src), idx_by_id.get_cloned(e.dst)) {
+                (.Some(si), .Some(ti)) => {
+                    if si != ti {
+                        let deg_t = std.num.max<u64>(1u64, degrees[ti]).to_f64()
+                        let deg_s = std.num.max<u64>(1u64, degrees[si]).to_f64()
+                        if base_scores[ti] > 0.0 {
+                            graph_boosts[si] = graph_boosts[si] + gamma * (base_scores[ti] / std.f64.sqrt(deg_t))
+                        }
+                        if base_scores[si] > 0.0 {
+                            graph_boosts[ti] = graph_boosts[ti] + gamma * (base_scores[si] / std.f64.sqrt(deg_s))
+                        }
+                    }
+                },
+                _ => (),
+            }
+        }
+    }
+
+    let hits: Vec<SearchHit> = []
+    for di in 0..n_docs {
+        // Require either a direct base match or a strong neighbor match when hybrid
+        let direct_hit = if mode == "lexical" {
+            bm25_scores[di] > 0.0
+        } else if mode == "semantic" {
+            cos_scores[di] >= 0.14
+        } else {
+            bm25_scores[di] > 0.0 || cos_scores[di] >= 0.18
+        }
+        if direct_hit {
+            let total = base_scores[di] + graph_boosts[di]
+            hits.push(SearchHit {
+                node: docs[di].node.clone(),
+                score: total,
+                bm25_score: bm25_scores[di],
+                cosine_score: cos_scores[di],
+                graph_boost: graph_boosts[di],
+            })
+        }
+    }
+
+    hits.sort_by({ (a: SearchHit, b: SearchHit) -> Ordering =>
+        if b.score > a.score { .Greater }
+        else if b.score < a.score { .Less }
+        else { std.text.cmp(a.node.id, b.node.id) }
+    })
+
+    if hits.len() > limit {
+        return hits.slice(0u64, limit)
+    }
+    hits
+}

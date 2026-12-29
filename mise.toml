@@ -1,0 +1,40 @@
+# Zero-Python, pinned Blood v0.0.26 developer workflow for florque-memory.
+# Run `mise run setup` once to fetch the SHA-256-verified Blood 0.0.26 compiler into `.toolchain/`,
+# then `mise run build` to produce the standalone <1.5 MB native `dist/mem` binary.
+
+[env]
+BLOOD_VERSION = "0.0.26"
+BLOOD_CACHE_DIR = "/tmp/florque-blood-cache-0.0.26"
+PATH = "{{config_root}}/.toolchain/blood-0.0.26:{{config_root}}/dist:{{env.PATH}}"
+
+[tasks.setup]
+description = "Download and SHA-256-verify the pinned Blood 0.0.26 compiler into .toolchain/"
+run = "make setup"
+
+[tasks.check]
+description = "Run incremental Blood type & ownership checking (<10ms warm)"
+run = "make check"
+
+[tasks.lint]
+description = "Run Blood soundness, style, and dead-code lints"
+run = "make lint"
+
+[tasks.test]
+description = "Run unit, MemFs integration, and shrinking property-based tests natively"
+run = "make test"
+
+[tasks.build]
+description = "Compile standalone LTO size-optimized native binary to dist/mem"
+run = "make build"
+
+[tasks.doctor]
+description = "Run self-healing diagnostics against the current workspace"
+run = "make doctor"
+
+[tasks.ui]
+description = "Launch the zero-Docker 4-Lens Ontology & Blast-Radius Studio on http://127.0.0.1:8420"
+run = "make ui"
+
+[tasks.install-local]
+description = "Install dist/mem into ~/.local/bin/mem and initialize canonical .agents/.claude skills"
+run = "make install-local"

@@ -8,7 +8,11 @@ build/
 .env
 .DS_Store
 
-# project-local memory: database files and the machine-specific skill link
+# project-local memory: legacy binary db, local toolchain/cache, and skill symlinks
+.toolchain/
+.blood/
 *.lbdb
 *.lbdb.wal
+*.jsonl.lock
+*.jsonl.bak
 .claude/skills/

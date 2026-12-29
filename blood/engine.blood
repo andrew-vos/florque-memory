@@ -1,4 +1,6 @@
-/// OntologyEngine & guidance renderer (port of `core/engine.py` and `core/guide.py`).
+/// OntologyEngine & guidance renderer — upgraded for progressive validation (`--draft` / `proposed`
+/// warnings vs strict `active`/`done` enforcement), atomic multi-node `remember_batch`, hybrid
+/// BM25 + semantic + 1-hop graph search, and `_unmigrated` quarantine visibility.
 namespace florque_memory
 
 pub const STATUS_SLOT: str = "status"
@@ -16,6 +18,12 @@ pub struct ValidatedLink {
     pub dst: str
     pub target: Option<StoredNode>
     pub props: Map<str, PropVal>
+}
+
+@derive(Eq, Show)
+pub struct NodeCheckSplit {
+    pub hard_errors: Vec<str> = []
+    pub completeness_warnings: Vec<str> = []
 }
 
 pub fn node_label_with_disc(ont: Ontology, node: StoredNode) -> str {
@@ -94,14 +102,17 @@ priv fn check_single_link(
     issues
 }
 
-/// Checks every way a node with `props` and outgoing `links` violates `ont`.
-pub fn check_node(
+/// Splits node validation into structural `hard_errors` (always rejected) vs `completeness_warnings`
+/// (which become non-blocking warnings in `--draft` mode while `status == "proposed"`, and hard
+/// errors in strict mode or whenever `status == "active" | "done"`).
+pub fn check_node_split(
     ont: Ontology,
     cls: ClassDef,
     props: Map<str, PropVal>,
     links: Map<str, Vec<ValidatedLink>>,
-) -> Vec<str> {
-    let issues: Vec<str> = []
+) -> NodeCheckSplit {
+    let hard: Vec<str> = []
+    let soft: Vec<str> = []
     let disc_val: str = match cls.discriminator {
         .Some(d) => if props.get_view(d) is .Some(dv) { dv.as_text() } else { "" },
         .None => "",
@@ -109,30 +120,32 @@ pub fn check_node(
 
     for key in props.keys_view() {
         if !is_system_prop(key) && cls.find_slot(key).is_none() {
-            issues.push("`${key}` is not a property of ${cls.name}")
+            hard.push("`${key}` is not a property of ${cls.name}")
         }
     }
 
     for slot in cls.properties() {
         if !slot.identifier && !is_system_prop(slot.name) {
+            let is_disc = cls.discriminator == .Some(slot.name.clone())
             if props.get_cloned(slot.name) is .Some(cur) {
                 if cur.is_empty_val() {
                     if slot.required {
-                        issues.push("`${slot.name}` is required")
+                        if is_disc { hard.push("`${slot.name}` is required") }
+                        else { soft.push("`${slot.name}` is required") }
                     }
                 } else {
                     let chk = try cast_prop_val_against_slot(slot, cur, ont)
                     if chk is .Err(ce) {
-                        issues.push("`${slot.name}`: ${ce.detail}")
+                        hard.push("`${slot.name}`: ${ce.detail}")
                     }
                 }
             } else if slot.required {
-                issues.push("`${slot.name}` is required")
+                if is_disc { hard.push("`${slot.name}` is required") }
+                else { soft.push("`${slot.name}` is required") }
             }
         }
     }
 
-    // Edge slot -> why it is required
     let required_reasons: Map<str, str> = Map.new()
     let disc_name: str = cls.discriminator ?? ""
     for req_edge in move ont.required_edges(cls.name, disc_val) {
@@ -171,7 +184,7 @@ pub fn check_node(
                             .Some(v) => v.is_empty_val(),
                         }
                         if missing {
-                            issues.push("`${rname}` is ${reason}")
+                            soft.push("`${rname}` is ${reason}")
                         }
                     }
                 }
@@ -188,20 +201,36 @@ pub fn check_node(
                 } else {
                     "`${slot.name}` is required (${reason})"
                 }
-                issues.push(move msg)
+                soft.push(move msg)
             }
         }
         if found.len() > 1u64 && !slot.multivalued {
-            issues.push("`${slot.name}` takes one target, got ${found.len()}")
+            hard.push("`${slot.name}` takes one target, got ${found.len()}")
         }
         let allowed = ont.allowed_targets(cls.name, slot.name, disc_val)
         for lnk in found {
             for li in move check_single_link(ont, slot, lnk, allowed) {
-                issues.push(li)
+                hard.push(li)
             }
         }
     }
-    issues
+
+    NodeCheckSplit { hard_errors: hard, completeness_warnings: soft }
+}
+
+/// Combined strict ontology check returning all violations.
+pub fn check_node(
+    ont: Ontology,
+    cls: ClassDef,
+    props: Map<str, PropVal>,
+    links: Map<str, Vec<ValidatedLink>>,
+) -> Vec<str> {
+    let sp = check_node_split(ont, cls, props, links)
+    let out = sp.hard_errors
+    for w in move sp.completeness_warnings {
+        out.push(w)
+    }
+    out
 }
 
 // ── Engine struct & methods ────────────────────────────────────────────────────────────────────
@@ -210,6 +239,7 @@ pub struct OntologyEngine {
     pub ontology: Ontology
     pub store: GraphStore
     pub actor: Option<str> = .None
+    pub progressive: bool = false
 }
 
 pub fn OntologyEngine.containment_rel(eng: OntologyEngine) -> Option<str> {
@@ -296,7 +326,10 @@ priv fn OntologyEngine.cycle_issues(eng: OntologyEngine, node_id: str, new_paren
     issues
 }
 
-priv fn OntologyEngine.guard_change(
+/// Validates a node mutation and returns non-blocking warnings when `allow_draft` is true and
+/// the resulting status is `"proposed"` (while ALWAYS rejecting structural errors, cycles, and
+/// any rule violation on `status == "active" | "done"`!).
+priv fn OntologyEngine.guard_change_progressive(
     eng: OntologyEngine,
     cls: ClassDef,
     node_id: str,
@@ -304,18 +337,40 @@ priv fn OntologyEngine.guard_change(
     after_props: Map<str, PropVal>,
     after_edges: Map<str, Vec<(str, Map<str, PropVal>)>>,
     new_parents: Vec<str>,
-) fails { EngineError } {
-    let raw_issues = check_node(eng.ontology, cls, after_props, eng.resolve_links(after_edges))
+    allow_draft: bool,
+) -> Vec<str> fails { EngineError } {
+    let split = check_node_split(eng.ontology, cls, after_props, eng.resolve_links(after_edges))
+    let status_text: str = if after_props.get_view(STATUS_SLOT) is .Some(sv) { sv.as_text() } else { "" }
+    let is_draft_eligible = (allow_draft || eng.progressive)
+        && (status_text.is_empty() || status_text == "proposed" || status_text == "draft")
+
+    let candidate_errors = split.hard_errors
+    let warnings: Vec<str> = []
+    if is_draft_eligible {
+        warnings = split.completeness_warnings
+    } else {
+        for cw in move split.completeness_warnings {
+            candidate_errors.push(cw)
+        }
+    }
+
     let filtered: Vec<str> = []
     if before is .Some(prev) {
         let pre_existing = check_node(eng.ontology, cls, prev.0, eng.resolve_links(prev.1))
-        for iss in move raw_issues {
-            if !vec_contains_str(pre_existing, iss) {
-                filtered.push(iss)
+        // If promoting status to `active` or `done`, pre-existing completeness debt MUST be paid!
+        let prev_status: str = if prev.0.get_view(STATUS_SLOT) is .Some(psv) { psv.as_text() } else { "" }
+        let promoting = (status_text == "active" || status_text == "done") && status_text != prev_status
+        if promoting {
+            filtered = candidate_errors
+        } else {
+            for iss in move candidate_errors {
+                if !vec_contains_str(pre_existing, iss) {
+                    filtered.push(iss)
+                }
             }
         }
     } else {
-        filtered = raw_issues
+        filtered = candidate_errors
     }
     for cyc in move eng.cycle_issues(node_id, new_parents) {
         filtered.push(cyc)
@@ -326,6 +381,7 @@ priv fn OntologyEngine.guard_change(
             move filtered,
         )
     }
+    warnings
 }
 
 priv fn parse_target_item(
@@ -381,7 +437,6 @@ priv fn parse_edge_targets(
         .List { items } => {
             for i in 0..items.len() {
                 let parsed = parse_target_item(ont, slot, items.get(i))?
-                // Deduplicate by target id (last wins, matching Python dict)
                 let replaced = false
                 for j in 0..out.len() {
                     if out[j].0 == parsed.0 {
@@ -416,7 +471,6 @@ pub fn write_node_json(mut w: std.json.Writer, ont: Ontology, node: StoredNode) 
             }
         }
     }
-    // Any remaining non-system properties sorted alphabetically
     let extras: Vec<str> = []
     for k in node.props.keys_view() {
         if !is_system_prop(k) && !vec_contains_str(written, k) {
@@ -430,7 +484,10 @@ pub fn write_node_json(mut w: std.json.Writer, ont: Ontology, node: StoredNode) 
             write_prop_val(mut w, pv.clone())
         }
     }
-    // System properties last in sorted order
+    if !node.unmigrated.is_empty() {
+        w.key("_unmigrated")
+        write_props_map(mut w, node.unmigrated)
+    }
     let sys_keys: Vec<str> = ["created_at", "created_by", "updated_at", "updated_by"]
     for sk in sys_keys {
         if node.props.get_view(sk) is .Some(pv) {
@@ -447,6 +504,8 @@ priv fn write_brief_json(mut w: std.json.Writer, ont: Ontology, node: StoredNode
     w.field_str("class", node_label_with_disc(ont, node))
     if node.props.get_view("title") is .Some(tv) {
         w.field_str("title", tv.as_text())
+    } else if node.props.get_view("name") is .Some(nv) {
+        w.field_str("title", nv.as_text())
     }
     w.end_object()
 }
@@ -470,7 +529,7 @@ priv fn write_edge_dict_json(mut w: std.json.Writer, ont: Ontology, edge: Stored
     w.end_object()
 }
 
-// ── Public Engine Operations (returning JSON envelopes matching `cli.py` / `tools.py`) ────────
+// ── Public Engine Operations ───────────────────────────────────────────────────────────────────
 
 pub fn OntologyEngine.init_json(eng: OntologyEngine) -> str needs { std.sys.Fs } fails { EngineError } {
     eng.store.flush()?
@@ -478,6 +537,8 @@ pub fn OntologyEngine.init_json(eng: OntologyEngine) -> str needs { std.sys.Fs }
     w.begin_object()
     w.field_str("status", "success")
     w.field_str("ontology", eng.ontology.name)
+    w.field_str("version", eng.ontology.version)
+    w.field_str("schema_hash", eng.ontology.schema_hash)
     w.key("labels")
     w.begin_array()
     for c in eng.ontology.concrete_classes() {
@@ -491,10 +552,11 @@ pub fn OntologyEngine.init_json(eng: OntologyEngine) -> str needs { std.sys.Fs }
     pretty_json(raw)
 }
 
-pub fn OntologyEngine.remember_json(
+pub fn OntologyEngine.remember_with_mode_json(
     mut eng: OntologyEngine,
     class_name: str,
     payload: std.json.Value,
+    draft_mode: bool,
 ) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
     let cls = eng.ontology.get_class(class_name, true)?
     if !payload.is_object() {
@@ -610,7 +672,15 @@ pub fn OntologyEngine.remember_json(
     } else {
         .None
     }
-    eng.guard_change(cls, node_id, before_pair, after_props, after_edges, new_parents)?
+    let warnings = eng.guard_change_progressive(
+        cls,
+        node_id,
+        before_pair,
+        after_props,
+        after_edges,
+        new_parents,
+        draft_mode,
+    )?
 
     let create_props: Map<str, PropVal> = Map.new()
     if eng.actor is .Some(act) {
@@ -637,6 +707,258 @@ pub fn OntologyEngine.remember_json(
     w.field_bool("created", existing.is_none())
     w.key("node")
     write_node_json(mut w, eng.ontology, saved)
+    if !warnings.is_empty() {
+        w.key("warnings")
+        w.begin_array()
+        for wn in warnings { w.str(wn) }
+        w.end_array()
+    }
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    pretty_json(raw)
+}
+
+pub fn OntologyEngine.remember_json(
+    mut eng: OntologyEngine,
+    class_name: str,
+    payload: std.json.Value,
+) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+    eng.remember_with_mode_json(class_name, payload, false)?
+}
+
+/// Atomic multi-node + mutual-link batch upsert (`mem remember-batch -j '[...]'` / `remember_batch`).
+/// Stages node shells first so nodes in the same batch can reference one another regardless of order,
+/// validates every node & edge against the ontology, and commits once (rolling back on any error).
+pub fn OntologyEngine.remember_batch_json(
+    mut eng: OntologyEngine,
+    items_val: std.json.Value,
+    draft_mode: bool,
+) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+    if eng.store.read_only {
+        fail db_err("Database is opened read-only")
+    }
+    let items_list: Vec<std.json.Value> = match items_val {
+        .List { items } => {
+            let out: Vec<std.json.Value> = Vec.with_capacity(items.len())
+            for i in 0..items.len() { out.push(items.get(i).clone()) }
+            out
+        },
+        _ => fail val_err("remember-batch requires a JSON array of node objects"),
+    }
+    if items_list.is_empty() {
+        fail val_err("remember-batch array cannot be empty")
+    }
+
+    // Snapshot store for atomic rollback on any failure
+    let saved_nodes = eng.store.nodes.clone()
+    let saved_edges = eng.store.edges.clone()
+    let saved_seq = eng.store.next_seq
+    let now = now_utc_iso()
+    let id_key = eng.ontology.identifier.clone()
+
+    // Pass 1: parse class, properties, and edge targets for each entry, staging node properties first
+    let batch_ids: Vec<str> = []
+    let batch_classes: Vec<ClassDef> = []
+    let batch_edges: Vec<Map<str, Vec<(str, Map<str, PropVal>)>>> = []
+    let batch_created: Vec<bool> = []
+    let batch_before: Vec<Option<(Map<str, PropVal>, Map<str, Vec<(str, Map<str, PropVal>)>>)>> = []
+
+    for idx in 0..items_list.len() {
+        let entry = items_list[idx].clone()
+        if !entry.is_object() {
+            eng.store.nodes = saved_nodes
+            eng.store.edges = saved_edges
+            eng.store.next_seq = saved_seq
+            fail val_err("batch item ${idx + 1} must be a JSON object")
+        }
+        let cls_raw: str = if entry.get_view("class") is .Some(cv) {
+            cv.as_str() ?? ""
+        } else if entry.get_view("entity_type") is .Some(ev) {
+            ev.as_str() ?? ""
+        } else if entry.get_view("type") is .Some(tv) {
+            tv.as_str() ?? ""
+        } else {
+            ""
+        }
+        if cls_raw.is_empty() {
+            eng.store.nodes = saved_nodes
+            eng.store.edges = saved_edges
+            eng.store.next_seq = saved_seq
+            fail val_err("batch item ${idx + 1} needs `class` (or `type`)")
+        }
+        let cls_try = try eng.ontology.get_class(cls_raw, true)
+        let cls = match move cls_try {
+            .Ok(c) => c,
+            .Err(e) => {
+                eng.store.nodes = saved_nodes
+                eng.store.edges = saved_edges
+                eng.store.next_seq = saved_seq
+                fail e
+            },
+        }
+
+        let node_id = ""
+        let patch: Map<str, PropVal> = Map.new()
+        let parsed_edges: Map<str, Vec<(str, Map<str, PropVal>)>> = Map.new()
+        let prop_issues: Vec<str> = []
+
+        match entry {
+            .Object { keys, values } => {
+                let n = std.num.min<u64>(keys.len(), values.len())
+                for i in 0..n {
+                    let key = keys.get(i).clone()
+                    let val = values.get(i)
+                    if key == "class" || key == "entity_type" || (key == "type" && cls.find_slot("type").is_none()) {
+                        // consumed as class discriminator
+                    } else if key == id_key {
+                        node_id = (val.as_str() ?? "").trim()
+                    } else if is_system_prop(key) {
+                        prop_issues.push("`${key}` is managed by the engine")
+                    } else if cls.find_slot(key) is .Some(slot) {
+                        if slot.is_edge {
+                            let te = try parse_edge_targets(eng.ontology, slot, val)
+                            match move te {
+                                .Ok(targets) => parsed_edges.insert(key, move targets),
+                                .Err(ce) => prop_issues.push("`${key}`: ${ce.detail}"),
+                            }
+                        } else if val.is_null() {
+                            patch.insert(key, .Null)
+                        } else {
+                            let tc = try cast_slot_json(slot, val, eng.ontology)
+                            match move tc {
+                                .Ok(pv) => patch.insert(key, move pv),
+                                .Err(ce) => prop_issues.push("`${key}`: ${ce.detail}"),
+                            }
+                        }
+                    } else {
+                        prop_issues.push("`${key}` is not a slot of ${cls.name}")
+                    }
+                }
+            },
+            _ => (),
+        }
+        if !prop_issues.is_empty() {
+            eng.store.nodes = saved_nodes
+            eng.store.edges = saved_edges
+            eng.store.next_seq = saved_seq
+            fail val_err_issues("Invalid ${cls.name} in batch item ${idx + 1}", move prop_issues)
+        }
+        if node_id.is_empty() {
+            node_id = eng.store.mint_id(cls.name)
+        }
+        let existing = eng.store.get_node(node_id)
+        if existing.is_none() && !patch.contains(STATUS_SLOT) {
+            if cls.find_slot(STATUS_SLOT) is .Some(st_slot) {
+                let def_try = try cast_slot_json(st_slot, .Str { value: DEFAULT_STATUS.clone() }, eng.ontology)
+                if def_try is .Ok(def_pv) {
+                    patch.insert(STATUS_SLOT.clone(), move def_pv)
+                }
+            }
+        }
+        let bpair: Option<(Map<str, PropVal>, Map<str, Vec<(str, Map<str, PropVal>)>>)> = match existing.clone() {
+            .Some(ex) => .Some((ex.props, eng.out_edge_map(node_id))),
+            .None => .None,
+        }
+        let create_props: Map<str, PropVal> = Map.new()
+        if eng.actor is .Some(act) {
+            patch.insert("updated_by", .Str { value: act.clone() })
+            if existing.is_none() {
+                create_props.insert("created_by", .Str { value: act.clone() })
+            }
+        }
+
+        let stage_res = try eng.store.write_node_in_memory(node_id, cls.name, patch, create_props, [], now)
+        if stage_res is .Err(se) {
+            eng.store.nodes = saved_nodes
+            eng.store.edges = saved_edges
+            eng.store.next_seq = saved_seq
+            fail se
+        }
+        batch_ids.push(node_id)
+        batch_classes.push(cls)
+        batch_edges.push(parsed_edges)
+        batch_created.push(existing.is_none())
+        batch_before.push(bpair)
+    }
+
+    // Pass 2: wire edges now that all batch node shells exist, then validate every touched node!
+    for idx in 0..batch_ids.len() {
+        let nid = batch_ids[idx].clone()
+        let cls = batch_classes[idx].clone()
+        let pedges = batch_edges[idx].clone()
+        let replace_rels: Vec<(str, Vec<(str, Map<str, PropVal>)>)> = []
+        for sname in pedges.keys_view() {
+            if cls.find_slot(sname) is .Some(eslot) {
+                let targets = pedges.get_cloned(sname) ?? []
+                replace_rels.push((eslot.rel_type(), targets))
+            }
+        }
+        if !replace_rels.is_empty() {
+            let wire_res = try eng.store.write_node_in_memory(nid, cls.name, Map.new(), Map.new(), replace_rels, now)
+            if wire_res is .Err(we) {
+                eng.store.nodes = saved_nodes
+                eng.store.edges = saved_edges
+                eng.store.next_seq = saved_seq
+                fail we
+            }
+        }
+    }
+
+    let all_warnings: Vec<str> = []
+    for idx in 0..batch_ids.len() {
+        let nid = batch_ids[idx].clone()
+        let cls = batch_classes[idx].clone()
+        let pedges = batch_edges[idx].clone()
+        let cur_node = eng.require_node(nid)?
+        let cur_edges = eng.out_edge_map(nid)
+        let new_parents: Vec<str> = []
+        if eng.ontology.containment is .Some(cont) {
+            if pedges.get_cloned(cont) is .Some(ptargets) {
+                for pt in move ptargets { new_parents.push(pt.0) }
+            }
+        }
+        let gres = try eng.guard_change_progressive(
+            cls,
+            nid,
+            batch_before[idx].clone(),
+            cur_node.props,
+            cur_edges,
+            new_parents,
+            draft_mode,
+        )
+        match move gres {
+            .Ok(ws) => {
+                for wn in move ws { all_warnings.push("${nid}: ${wn}") }
+            },
+            .Err(ge) => {
+                eng.store.nodes = saved_nodes
+                eng.store.edges = saved_edges
+                eng.store.next_seq = saved_seq
+                fail ge
+            },
+        }
+    }
+
+    eng.store.flush()?
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_u64("count", batch_ids.len())
+    w.key("nodes")
+    w.begin_array()
+    for idx in 0..batch_ids.len() {
+        if eng.store.get_node(batch_ids[idx]) is .Some(sn) {
+            write_node_json(mut w, eng.ontology, sn)
+        }
+    }
+    w.end_array()
+    if !all_warnings.is_empty() {
+        w.key("warnings")
+        w.begin_array()
+        for wn in all_warnings { w.str(wn) }
+        w.end_array()
+    }
     w.end_object()
     let raw = std.json.Writer.finish(move w)
     pretty_json(raw)
@@ -665,7 +987,6 @@ pub fn OntologyEngine.link_json(
         fail val_err("${cls.name} has no edge `${slot_name}`; its edges: ${std.text.join(allowed_e, ", ")}")
     }
 
-    // Build target object `{id_key: dst, ...props_json}` and validate edge properties
     let tw = std.json.Writer.new()
     tw.begin_object()
     tw.field_str(eng.ontology.identifier, dst)
@@ -711,7 +1032,7 @@ pub fn OntologyEngine.link_json(
     } else {
         []
     }
-    eng.guard_change(cls, src, .Some((node.props.clone(), before)), node.props, after, new_parents)?
+    let _ = eng.guard_change_progressive(cls, src, .Some((node.props.clone(), before)), node.props, after, new_parents, false)?
 
     eng.store.add_edge(src, slot.rel_type(), clean_dst, edge_props, !slot.multivalued)?
 
@@ -782,7 +1103,7 @@ pub fn OntologyEngine.unlink_json(
     }
     let after = before.clone()
     after.insert(slot.name.clone(), move remaining)
-    eng.guard_change(cls, src, .Some((node.props.clone(), before)), node.props, after, [])?
+    let _ = eng.guard_change_progressive(cls, src, .Some((node.props.clone(), before)), node.props, after, [], false)?
     let _ = eng.store.remove_edge(src, slot.rel_type(), dst)?
 
     let w = std.json.Writer.new()
@@ -872,6 +1193,47 @@ pub fn OntologyEngine.recall_json(
     pretty_json(raw)
 }
 
+@derive(Copy)
+pub struct SearchQueryOptions {
+    pub limit: u64 = 25
+    pub include_archived: bool = false
+    pub explain: bool = false
+}
+
+pub fn OntologyEngine.search_with_options_json(
+    eng: OntologyEngine,
+    text: str,
+    class_name: Option<str>,
+    mode: str,
+    opts: SearchQueryOptions,
+) -> str fails { EngineError } {
+    let hits = run_hybrid_search(eng, text, class_name, mode, opts.limit, opts.include_archived)?
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("mode", mode)
+    w.key("data")
+    w.begin_array()
+    for h in hits {
+        if !opts.explain {
+            write_node_json(mut w, eng.ontology, h.node)
+        } else {
+            w.begin_object()
+            w.key("node")
+            write_node_json(mut w, eng.ontology, h.node)
+            w.field_f64("score", h.score)
+            w.field_f64("bm25", h.bm25_score)
+            w.field_f64("cosine", h.cosine_score)
+            w.field_f64("graph_boost", h.graph_boost)
+            w.end_object()
+        }
+    }
+    w.end_array()
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    pretty_json(raw)
+}
+
 pub fn OntologyEngine.search_json(
     eng: OntologyEngine,
     text: str,
@@ -879,53 +1241,12 @@ pub fn OntologyEngine.search_json(
     limit: u64,
     include_archived: bool,
 ) -> str fails { EngineError } {
-    let trimmed = text.trim()
-    if trimmed.is_empty() {
-        fail val_err("Search text is empty")
-    }
-    let labels: Vec<str> = match class_name {
-        .Some(cn) => {
-            let cls = eng.ontology.get_class(cn, false)?
-            eng.ontology.concrete_subclasses(cls.name)
-        },
-        .None => {
-            let all_l: Vec<str> = []
-            for c in move eng.ontology.concrete_classes() { all_l.push(c.name) }
-            all_l
-        },
-    }
-    let keys: Vec<str> = [eng.ontology.identifier.clone()]
-    for label in labels {
-        if eng.ontology.find_class_exact(label) is .Some(cdef) {
-            for s in cdef.properties() {
-                if is_text_slot(s) {
-                    push_unique_str(mut keys, s.name)
-                }
-            }
-        }
-    }
-    let nodes = eng.store.find_nodes(
-        .Some(labels),
-        [],
-        [],
-        .Some(trimmed),
-        keys,
-        !include_archived,
-        .Some(limit),
-    )
-
-    let w = std.json.Writer.new()
-    w.begin_object()
-    w.field_str("status", "success")
-    w.key("data")
-    w.begin_array()
-    for n in nodes {
-        write_node_json(mut w, eng.ontology, n)
-    }
-    w.end_array()
-    w.end_object()
-    let raw = std.json.Writer.finish(move w)
-    pretty_json(raw)
+    eng.search_with_options_json(
+        text,
+        class_name,
+        "hybrid",
+        SearchQueryOptions { limit, include_archived, explain: false },
+    )?
 }
 
 pub fn OntologyEngine.get_json(
@@ -1143,6 +1464,8 @@ pub fn OntologyEngine.validate_json(eng: OntologyEngine) -> str {
     let issue_ids: Vec<str> = []
     let issue_classes: Vec<str> = []
     let issue_msgs: Vec<str> = []
+    let mig_warnings: Vec<str> = []
+    let quarantined_count: u64 = 0
 
     let out_links: Map<str, Map<str, Vec<ValidatedLink>>> = Map.new()
     for e in edges {
@@ -1164,6 +1487,9 @@ pub fn OntologyEngine.validate_json(eng: OntologyEngine) -> str {
     }
 
     for n in nodes {
+        if !n.unmigrated.is_empty() {
+            quarantined_count += n.unmigrated.len()
+        }
         if eng.ontology.find_class_exact(n.cls) is .Some(cls) {
             if cls.abstract_cls {
                 issue_ids.push(n.id.clone())
@@ -1183,6 +1509,9 @@ pub fn OntologyEngine.validate_json(eng: OntologyEngine) -> str {
                     issue_classes.push(n.cls.clone())
                     issue_msgs.push(prob)
                 }
+                for uk in n.unmigrated.keys_view() {
+                    mig_warnings.push("${n.id}: quarantined field `_unmigrated.${uk}` needs migration to current slot type")
+                }
             }
         } else {
             issue_ids.push(n.id.clone())
@@ -1191,7 +1520,6 @@ pub fn OntologyEngine.validate_json(eng: OntologyEngine) -> str {
         }
     }
 
-    // Containment cycle audit across stored containment edges
     if eng.containment_rel() is .Some(crel) {
         let parent_map: Map<str, str> = Map.new()
         for e in eng.store.edges {
@@ -1231,6 +1559,7 @@ pub fn OntologyEngine.validate_json(eng: OntologyEngine) -> str {
     w.begin_object()
     w.field_u64("nodes", eng.store.nodes.len())
     w.field_u64("edges", eng.store.edges.len())
+    w.field_u64("quarantined_fields", quarantined_count)
     w.end_object()
     w.key("issues")
     w.begin_array()
@@ -1244,6 +1573,12 @@ pub fn OntologyEngine.validate_json(eng: OntologyEngine) -> str {
         w.end_object()
     }
     w.end_array()
+    if !mig_warnings.is_empty() {
+        w.key("migration_warnings")
+        w.begin_array()
+        for mw in mig_warnings { w.str(mw) }
+        w.end_array()
+    }
     w.end_object()
     let raw = std.json.Writer.finish(move w)
     pretty_json(raw)
@@ -1274,7 +1609,7 @@ pub fn render_describe_markdown(ont: Ontology, class_name: Option<str>) -> str f
         .Some(cn) => [ont.get_class(cn, true)?],
         .None => ont.concrete_classes(),
     }
-    let lines: Vec<str> = ["# Memory ontology: ${ont.title}", ""]
+    let lines: Vec<str> = ["# Memory schema: ${ont.title} (v${ont.version})", ""]
     let def_st = ontology_default_status(ont)
 
     if class_name.is_none() {
@@ -1282,22 +1617,18 @@ pub fn render_describe_markdown(ont: Ontology, class_name: Option<str>) -> str f
         lines.push("")
         lines.push("## How writes work")
         lines.push("")
-        lines.push("- Nodes are identified by `${ont.identifier}`. Omit it on create to get a generated id; pass it to update (upsert, never duplicates).")
-        lines.push("- One `remember` call sets properties and outgoing edges together. An edge slot given in the payload replaces that slot's edges; omitted edge slots are kept.")
-        lines.push("- Edge values are a target id, a list of ids, or `{\"id\": ..., <edge props>}` objects.")
-        lines.push("- Unknown slots, wrong enum values and broken rules are rejected with the reason.")
+        lines.push("- Items are identified by `${ont.identifier}`. Omit it on create to mint an id; pass it to update (upsert, never duplicates).")
+        lines.push("- Use `remember-batch` to create multiple linked items in one atomic call, or `remember --draft` while sketching `proposed` items.")
+        lines.push("- Promoting `status` to `active` or `done` enforces all required links and rules (e.g., `Deliverable` proof of work).")
         if def_st is .Some(ds) {
-            lines.push("- New nodes get `${STATUS_SLOT}: ${ds}` unless you set it. Set `null` to clear an optional property.")
-        } else {
-            lines.push("- Set `null` to clear an optional property.")
+            lines.push("- New items default to `${STATUS_SLOT}: ${ds}`. Set `null` to clear an optional field.")
         }
-        lines.push("- Engine-managed: `created_at`, `created_by`, `updated_at`, `updated_by`.")
         if ont.root is .Some(rt) {
             let cont = ont.containment ?? "part_of"
-            lines.push("- `${rt}` is the root. Most other nodes hang off it through `${cont}`.")
+            lines.push("- `${rt}` is the root container via `${cont}`.")
         }
         lines.push("")
-        lines.push("## Classes")
+        lines.push("## Types")
         lines.push("")
     }
 
@@ -1310,7 +1641,7 @@ pub fn render_describe_markdown(ont: Ontology, class_name: Option<str>) -> str f
         if !cls.use_when.is_empty() { lines.push("- **Use when:** ${cls.use_when}") }
         if !cls.not_for.is_empty() { lines.push("- **Not for:** ${cls.not_for}") }
         lines.push("")
-        lines.push("**Properties**")
+        lines.push("**Fields**")
         lines.push("")
         lines.push("| name | type | required | description |")
         lines.push("|---|---|---|---|")
@@ -1334,9 +1665,9 @@ pub fn render_describe_markdown(ont: Ontology, class_name: Option<str>) -> str f
 
         let c_edges = cls.edges()
         if !c_edges.is_empty() {
-            lines.push("**Edges** (outgoing; pass target ids)")
+            lines.push("**Links** (outgoing; pass target ids)")
             lines.push("")
-            lines.push("| slot | targets | cardinality | required | description |")
+            lines.push("| link | targets | cardinality | required | description |")
             lines.push("|---|---|---|---|---|")
             for s in c_edges {
                 let card: str = if s.multivalued { "many" } else { "one" }
@@ -1435,7 +1766,10 @@ pub fn render_describe_json(ont: Ontology, class_name: Option<str>) -> str fails
     w.begin_object()
     w.field_str("status", "success")
     w.field_str("ontology", ont.name)
+    w.field_str("version", ont.version)
+    w.field_str("schema_hash", ont.schema_hash)
     w.field_str("title", ont.title)
+    w.field_str("description", ont.description)
     w.field_str("identifier", ont.identifier)
     match ont.containment {
         .Some(c) => w.field_str("containment", c),
@@ -1445,12 +1779,27 @@ pub fn render_describe_json(ont: Ontology, class_name: Option<str>) -> str fails
         .Some(r) => w.field_str("root", r),
         .None => w.field_null("root"),
     }
+    w.key("bridges")
+    w.begin_array()
+    for b in ont.bridges {
+        w.begin_object()
+        w.field_str("name", b.name)
+        w.field_str("from", b.source)
+        w.key("to")
+        w.begin_array()
+        for bt in b.targets { w.str(bt) }
+        w.end_array()
+        w.field_str("description", b.description)
+        w.end_object()
+    }
+    w.end_array()
     w.key("classes")
     w.begin_object()
     for cls in classes {
         w.key(cls.name)
         w.begin_object()
         w.field_str("description", cls.description)
+        w.field_str("branch", cls.branch)
         match cls.discriminator {
             .Some(d) => w.field_str("discriminator", d),
             .None => w.field_null("discriminator"),

@@ -1,15 +1,15 @@
-/// CLI & agent tool surface for the Blood port of `florque-memory` (`mem`).
-/// Matches Python `cli.py` and `tools.py` JSON envelopes and exit codes (0 = ok, 1 = rejected, 2 = db error),
-/// plus `export-ui` for zero-Docker interactive graph visualization.
+/// Single-Binary CLI, MCP, HTTP/SSE Studio, and ChatGPT Actions entry point for `florque-memory` (`mem`).
+/// Zero Python, zero runtime sidecars: every ontology, bridge set, and Studio UI ships compiled inside `mem`.
 namespace florque_memory
 
-pub const VERSION: str = "0.1.0-blood"
+pub const VERSION: str = "0.2.0-blood"
 
 pub struct CliConfig {
     pub ontology_arg: Option<str> = .None
     pub project_arg: Option<str> = .None
     pub db_arg: Option<str> = .None
     pub actor_arg: Option<str> = .None
+    pub progressive_arg: bool = false
     pub cmd: str = ""
     pub rest: Vec<str> = []
     pub help: bool = false
@@ -17,26 +17,40 @@ pub struct CliConfig {
 }
 
 pub fn usage_text() -> str {
-    r#"florque-memory (Blood port v0.1.0-blood) — Ontology-governed graph memory for coding agents.
+    r#"mem (florque-memory v0.2.0-blood) — Zero-dependency single-binary graph memory for AI agents & humans.
 
 Usage:
-  florque-memory [--ontology NAME|FILE | --project MANIFEST] [--db FILE] [--actor ID] <command> [args]
+  mem [--ontology NAME|FILE | --project MANIFEST] [--db FILE] [--actor ID] [--progressive] <command> [args]
 
-Commands:
-  init                                    Create or verify the ontology graph database & identity stamp
-  describe [--class CLS] [--format md|json] Explain ontology classes, properties, edges, enums & rules
-  remember CLASS [-j JSON] [-p k=v ...]   Create or update a validated node and its outgoing edges
-  link FROM_ID SLOT TO_ID [-p k=v ...]    Add a validated edge between two nodes
-  unlink FROM_ID SLOT TO_ID               Remove an edge unless required by the ontology
-  recall CLASS [-w k=v ...] [--limit N] [--include-archived]
-  search TEXT [--class CLS] [--limit N] [--include-archived]
-  get ID [--depth 0..3]                   Node + multi-hop neighbourhood
-  context ID [--include-archived]         Ancestors, children, and inherited/direct non-containment links
-  validate                                Audit every stored node, edge, rule, and containment chain
-  call TOOL [JSON]                        Invoke an agent tool by name (remember_entity, get_context, ...)
-  tools                                   List available agent tools and parameter schemas as JSON
-  db-path                                 Show resolved database path and ontology identity stamp
-  export-ui [--out FILE]                  Generate a zero-Docker interactive HTML5 Graph Studio
+Core Memory Commands:
+  init                                    Initialize canonical Git-friendly graph.jsonl & identity stamp
+  describe [--class CLS] [--format md|json] Explain types, fields, links, allowed values & rules
+  remember TYPE [-j JSON] [-p k=v ...] [--draft]  Create/update a validated item & its links
+  remember-batch -j JSON_ARRAY [--draft]  Atomically create/update multiple linked items in 1 call
+  link FROM_ID LINK TO_ID [-p k=v ...]    Add a validated link between two items
+  unlink FROM_ID LINK TO_ID               Remove a link unless required by active rules
+  recall TYPE [-w k=v ...] [--limit N] [--include-archived]
+  search TEXT [--class TYPE] [--mode hybrid|lexical|semantic] [--limit N] [--explain]
+  get ID [--depth 0..3]                   Item + multi-hop neighbourhood
+  context ID [--include-archived]         Ancestors, children, goals, and cross-domain bridges
+  validate                                Audit every stored node, link, rule, and quarantined field
+  schema-diff OLD_ONT NEW_ONT             Compare two schemas and preview auto-migrations
+
+Lifecycle, Git, MCP, UI & ChatGPT Commands:
+  install [-y] [--dir DIR] [--preset P]   1-command workspace setup + canonical .agents/.claude symlinks
+  doctor [--fix] [--dir DIR]              6-point self-healing workspace & symlink health check
+  update [--check]                        Show binary version & atomic self-update status
+  git-init [--dir DIR]                    Configure .gitattributes for semantic 3-way graph merges
+  merge-driver BASE OURS THEIRS           Semantic 3-way Git merge driver for graph.jsonl
+  mcp                                     Run native JSON-RPC 2.0 stdio MCP server (Claude / Antigravity)
+  ui [--port 8420] [--host IP]            Launch zero-Docker 4-Lens Studio + live SSE + Actions server
+  serve [--port 8420] [--host IP] [--token T] Serve HTTP Studio + ChatGPT Custom GPT /openapi.json & REST
+  openapi [--server-url URL]              Print dynamic OpenAPI 3.1.0 schema for ChatGPT Custom GPTs
+  export-ui [--out FILE]                  Export self-contained offline HTML5 Graph Studio
+  export-bloodshot [--out film.blood]     Export deterministic anomalyco/bloodshot film scene (.blood)
+  call TOOL [JSON]                        Invoke any agent tool by name
+  tools                                   List available agent tools as JSON
+  db-path                                 Show resolved store path, schema hash, and identity stamp
 "#
 }
 
@@ -50,6 +64,9 @@ pub fn parse_global_cli(args: Vec<str>) -> CliConfig fails { EngineError } {
             i += 1
         } else if a == "-V" || a == "--version" {
             cfg.version = true
+            i += 1
+        } else if a == "--progressive" {
+            cfg.progressive_arg = true
             i += 1
         } else if a == "--ontology" {
             if i + 1u64 >= args.len() { fail val_err("--ontology requires a value") }
@@ -84,8 +101,6 @@ pub fn parse_global_cli(args: Vec<str>) -> CliConfig fails { EngineError } {
     cfg
 }
 
-/// Parses `key=value` CLI pairs into a `std.json.Value.Object`; repeated keys become JSON arrays,
-/// and values starting with `[` or `{` or equal to `null` are parsed as JSON (matching `cli.py`).
 pub fn parse_kv_pairs_to_json(pairs: Vec<str>) -> std.json.Value fails { EngineError } {
     let grouped_keys: Vec<str> = []
     let grouped_vals: Map<str, Vec<std.json.Value>> = Map.new()
@@ -179,10 +194,9 @@ pub fn merge_json_objects(base: std.json.Value, overrides: std.json.Value) -> st
     }
 }
 
-priv fn parse_json_arg(raw_opt: Option<str>) -> std.json.Value needs { std.sys.Stdio } fails { EngineError } {
+priv fn parse_json_any_arg(raw_opt: Option<str>) -> std.json.Value needs { std.sys.Stdio } fails { EngineError } {
     let .Some(raw) = raw_opt else {
-        let empty = std.json.Value.parse("{}") catch { std.json.Bad { .. } => .Null }
-        return empty
+        return std.json.Value.parse("{}") ?? .Null
     }
     let text: str = if raw == "-" {
         let bytes = std.sys.Stdio.read_all_bytes(16_777_216u64) catch {
@@ -194,9 +208,13 @@ priv fn parse_json_arg(raw_opt: Option<str>) -> std.json.Value needs { std.sys.S
     } else {
         raw.clone()
     }
-    let parsed = std.json.Value.parse(text) catch {
+    std.json.Value.parse(text) catch {
         std.json.Bad { .. } => fail val_err("invalid JSON payload"),
     }
+}
+
+priv fn parse_json_arg(raw_opt: Option<str>) -> std.json.Value needs { std.sys.Stdio } fails { EngineError } {
+    let parsed = parse_json_any_arg(raw_opt)?
     if !parsed.is_object() {
         fail val_err("JSON payload must be an object")
     }
@@ -212,13 +230,15 @@ pub fn tools_catalog_json() -> str {
 
     let defs: Vec<(str, str)> = [
         ("remember_entity", "Create or update a node, with its properties and outgoing edges, in one validated write."),
+        ("remember_batch", "Atomically create or update multiple mutually-linked nodes in one transaction."),
         ("link_entities", "Add an edge between two existing nodes."),
         ("unlink_entities", "Remove an edge, unless the source node requires it."),
         ("recall_context", "List nodes of a class matching exact filters (property values, or edge slot -> target id)."),
-        ("search_memory", "Case-insensitive text search over ids and free-text properties."),
+        ("search_memory", "Hybrid BM25 + semantic cosine + 1-hop graph search over ids, text, enums, and neighbor titles."),
         ("get_entity", "A node with its neighbours up to `depth` hops."),
         ("get_context", "Everything to know before working on a node: ancestors, children, goals, owners, documents, signals."),
         ("validate_memory", "Check the whole graph against the ontology."),
+        ("configure_memory_space", "Zero-YAML starter preset or custom JSON domain configurator for non-technical users."),
     ]
     for d in defs {
         w.begin_object()
@@ -248,7 +268,16 @@ pub fn dispatch_tool_call(
         let .Some(et_v) = args_obj.get_view("entity_type") else { fail val_err("Missing argument `entity_type`") }
         let et = et_v.as_str() ?? ""
         let .Some(props_v) = args_obj.get_view("properties") else { fail val_err("Missing argument `properties`") }
-        eng.remember_json(et, props_v.clone())?
+        let draft: bool = if args_obj.get_view("draft") is .Some(dv) { dv.as_bool() ?? false } else { false }
+        if draft {
+            eng.remember_with_mode_json(et, props_v.to_owned(), true)?
+        } else {
+            eng.remember_json(et, props_v.to_owned())?
+        }
+    } else if tool_name == "remember_batch" {
+        let .Some(items_v) = args_obj.get_view("items") else { fail val_err("Missing argument `items`") }
+        let draft: bool = if args_obj.get_view("draft") is .Some(dv) { dv.as_bool() ?? false } else { false }
+        eng.remember_batch_json(items_v.to_owned(), draft)?
     } else if tool_name == "link_entities" {
         let .Some(f_v) = args_obj.get_view("from_id") else { fail val_err("Missing argument `from_id`") }
         let .Some(r_v) = args_obj.get_view("relation_type") else { fail val_err("Missing argument `relation_type`") }
@@ -269,9 +298,20 @@ pub fn dispatch_tool_call(
     } else if tool_name == "search_memory" {
         let .Some(tx_v) = args_obj.get_view("text") else { fail val_err("Missing argument `text`") }
         let cls_opt: Option<str> = if args_obj.get_view("entity_type") is .Some(ev) { ev.as_str() } else { .None }
+        let mode: str = if args_obj.get_view("mode") is .Some(mv) { mv.as_str() ?? "hybrid" } else { "hybrid" }
         let lim: u64 = if args_obj.get_view("limit") is .Some(lv) { lv.as_u64() ?? 25u64 } else { 25u64 }
         let inc: bool = if args_obj.get_view("include_archived") is .Some(iv) { iv.as_bool() ?? false } else { false }
-        eng.search_json(tx_v.as_str() ?? "", cls_opt, lim, inc)?
+        let exp: bool = if args_obj.get_view("explain") is .Some(xv) { xv.as_bool() ?? false } else { false }
+        if mode == "hybrid" && !exp {
+            eng.search_json(tx_v.as_str() ?? "", cls_opt, lim, inc)?
+        } else {
+            eng.search_with_options_json(
+                tx_v.as_str() ?? "",
+                cls_opt,
+                mode,
+                SearchQueryOptions { limit: lim, include_archived: inc, explain: exp },
+            )?
+        }
     } else if tool_name == "get_entity" {
         let .Some(id_v) = args_obj.get_view("id") else { fail val_err("Missing argument `id`") }
         let dep: u64 = if args_obj.get_view("depth") is .Some(dv) { dv.as_u64() ?? 1u64 } else { 1u64 }
@@ -282,31 +322,51 @@ pub fn dispatch_tool_call(
         eng.context_json(id_v.as_str() ?? "", inc)?
     } else if tool_name == "validate_memory" {
         eng.validate_json()
+    } else if tool_name == "configure_memory_space" {
+        configure_space_on_engine(mut eng, args_obj)?
     } else {
         fail unknown_tool_err("Unknown memory tool: ${tool_name}")
     }
 }
 
-priv fn load_configured_ontology(cfg: CliConfig) -> (Ontology, str, Option<str>) needs { std.sys.Fs, std.sys.Env } fails { EngineError } {
+priv fn load_configured_ontology(cfg: CliConfig) -> (Ontology, str, Option<str>, bool) needs { std.sys.Fs, std.sys.Env } fails { EngineError } {
     let proj_opt: Option<str> = match cfg.project_arg {
         .Some(p) => .Some(p.clone()),
-        .None => std.sys.Env.var("MEMORY_PROJECT"),
+        .None => match std.sys.Env.var("MEMORY_PROJECT") {
+            .Some(ep) => .Some(ep),
+            .None => if cfg.ontology_arg.is_none() && std.sys.Env.var("MEMORY_ONTOLOGY").is_none() && (std.sys.Fs.exists(".agents/memory/project.yaml") ?? false) {
+                .Some(".agents/memory/project.yaml")
+            } else {
+                .None
+            },
+        },
     }
     let ont_opt: Option<str> = match cfg.ontology_arg {
         .Some(o) => .Some(o.clone()),
-        .None => std.sys.Env.var("MEMORY_ONTOLOGY"),
+        .None => match std.sys.Env.var("MEMORY_ONTOLOGY") {
+            .Some(eo) => .Some(eo),
+            .None => if proj_opt.is_none() && (std.sys.Fs.exists(".agents/memory/schema.yaml") ?? false) {
+                .Some(".agents/memory/schema.yaml")
+            } else {
+                .None
+            },
+        },
     }
     let actor_opt: Option<str> = match cfg.actor_arg {
         .Some(a) => .Some(a.clone()),
         .None => std.sys.Env.var("MEMORY_ACTOR"),
+    }
+    let prog_env = if std.sys.Env.var("MEMORY_VALIDATION") is .Some(mv) {
+        ascii_lower(mv.trim()) == "progressive"
+    } else {
+        false
     }
 
     let (ont, manifest_db): (Ontology, Option<str>) = if proj_opt is .Some(pfile) {
         load_project_file(pfile)?
     } else {
         let spec = ont_opt ?? "workgraph"
-        let resolved = resolve_ontology_path(spec, "ontologies")?
-        (load_ontology_file(resolved)?, .None)
+        (load_ontology_spec(spec, "ontologies")?, .None)
     }
 
     let db_path: str = match cfg.db_arg {
@@ -314,18 +374,31 @@ priv fn load_configured_ontology(cfg: CliConfig) -> (Ontology, str, Option<str>)
         .None => match std.sys.Env.var("MEMORY_DB_PATH") {
             .Some(ed) => ed,
             .None => match manifest_db {
-                .Some(mdb) => "${mdb}.json",
-                .None => ".agents/memory/${ont.name}.mem.json",
+                .Some(mdb) => mdb,
+                .None => ".agents/memory/${ont.name}.jsonl",
             },
         },
     }
-    (ont, db_path, actor_opt)
+    (ont, db_path, actor_opt, cfg.progressive_arg || prog_env)
 }
 
-priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { EngineError } {
+priv fn is_read_only_cli_cmd(cmd: str, rest: Vec<str>) -> bool {
+    if cmd == "recall" || cmd == "search" || cmd == "get" || cmd == "context"
+        || cmd == "validate" || cmd == "export-ui" || cmd == "export-bloodshot" || cmd == "openapi" {
+        return true
+    }
+    if cmd == "call" && !rest.is_empty() {
+        let t = rest[0]
+        return t == "recall_context" || t == "search_memory" || t == "get_entity"
+            || t == "get_context" || t == "validate_memory"
+    }
+    false
+}
+
+priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net } fails { EngineError } {
     let cfg = parse_global_cli(args)?
     if cfg.version {
-        return "florque-memory ${VERSION}"
+        return "mem ${VERSION} (Blood 0.0.26 native single binary)"
     }
     if cfg.help || cfg.cmd.is_empty() {
         return usage_text()
@@ -333,8 +406,84 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
     if cfg.cmd == "tools" {
         return tools_catalog_json()
     }
+    if cfg.cmd == "engine-probe" {
+        return r#"{"status":"success","engine":"blood-native","version":"0.2.0-blood","python_required":false}"#
+    }
+    if cfg.cmd == "update" {
+        let check_only = !cfg.rest.is_empty() && cfg.rest[0] == "--check"
+        return run_update_status_json(check_only)
+    }
 
-    let (ont, db_path, actor) = load_configured_ontology(cfg)?
+    if cfg.cmd == "install" {
+        let dir: str = "."
+        let preset_opt: Option<str> = .None
+        let domain_opt: Option<str> = .None
+        let i: u64 = 0
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "-y" || a == "--yes" {
+                i += 1
+            } else if a == "--dir" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--dir requires a directory") }
+                dir = cfg.rest[i + 1u64].clone()
+                i += 2
+            } else if a == "--preset" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--preset requires a preset name") }
+                preset_opt = .Some(cfg.rest[i + 1u64].clone())
+                i += 2
+            } else if a == "--domain" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--domain requires architecture or none") }
+                domain_opt = .Some(cfg.rest[i + 1u64].clone())
+                i += 2
+            } else {
+                fail val_err("Unexpected argument `${a}` for install")
+            }
+        }
+        return run_install_workspace(dir, preset_opt, domain_opt)?
+    }
+
+    if cfg.cmd == "doctor" {
+        let dir: str = "."
+        let fix = false
+        let i: u64 = 0
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--fix" {
+                fix = true
+                i += 1
+            } else if a == "--dir" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--dir requires a directory") }
+                dir = cfg.rest[i + 1u64].clone()
+                i += 2
+            } else {
+                fail val_err("Unexpected argument `${a}` for doctor")
+            }
+        }
+        return run_doctor_json(dir, fix)?
+    }
+
+    if cfg.cmd == "git-init" {
+        let dir: str = if cfg.rest.len() >= 2u64 && cfg.rest[0] == "--dir" { cfg.rest[1].clone() } else { "." }
+        return ensure_gitattributes_merge_rule(dir)?
+    }
+
+    if cfg.cmd == "schema-diff" {
+        if cfg.rest.len() != 2u64 {
+            fail val_err("schema-diff requires OLD_ONT NEW_ONT")
+        }
+        let old_o = load_ontology_spec(cfg.rest[0], "ontologies")?
+        let new_o = load_ontology_spec(cfg.rest[1], "ontologies")?
+        return schema_diff_json(old_o, new_o)
+    }
+
+    let (ont, db_path, actor, prog) = load_configured_ontology(cfg)?
+
+    if cfg.cmd == "merge-driver" {
+        if cfg.rest.len() != 3u64 {
+            fail val_err("merge-driver requires BASE OURS THEIRS")
+        }
+        return run_merge_driver_files(ont, cfg.rest[0], cfg.rest[1], cfg.rest[2])?
+    }
 
     if cfg.cmd == "db-path" {
         let exists = db_path != ":memory:" && (std.sys.Fs.exists(db_path) ?? false)
@@ -342,7 +491,9 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         w.begin_object()
         w.field_str("status", "success")
         w.field_str("ontology", ont.name)
-        w.field_str("backend", "blood-json")
+        w.field_str("version", ont.version)
+        w.field_str("schema_hash", ont.schema_hash)
+        w.field_str("backend", "blood-jsonl")
         w.field_str("path", db_path)
         w.field_bool("exists", exists)
         w.field_str("blood_version", "0.0.26")
@@ -380,15 +531,70 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         }
     }
 
-    let read_only = cfg.cmd == "validate"
-    let store = GraphStore.open(db_path, ont, read_only)?
-    let eng = OntologyEngine { ontology: ont, store, actor }
+    let read_only = is_read_only_cli_cmd(cfg.cmd, cfg.rest)
+    // Allow read-only `openapi` and `export-ui` / `export-bloodshot` to work even before `graph.jsonl` exists on disk!
+    let store = if read_only && db_path != ":memory:" && !(std.sys.Fs.exists(db_path) ?? false)
+        && (cfg.cmd == "openapi" || cfg.cmd == "export-ui" || cfg.cmd == "export-bloodshot") {
+        GraphStore.open(":memory:", ont, true)?
+    } else {
+        GraphStore.open(db_path, ont, read_only)?
+    }
+    let eng = OntologyEngine { ontology: ont, store, actor, progressive: prog }
 
     if cfg.cmd == "init" {
         return eng.init_json()?
     }
     if cfg.cmd == "validate" {
         return eng.validate_json()
+    }
+    if cfg.cmd == "openapi" {
+        let srv_url: str = if cfg.rest.len() >= 2u64 && cfg.rest[0] == "--server-url" {
+            cfg.rest[1].clone()
+        } else {
+            "http://127.0.0.1:8420"
+        }
+        return generate_openapi_31_json(eng, srv_url, std.sys.Env.var("MEMORY_API_TOKEN").is_some())
+    }
+    if cfg.cmd == "mcp" {
+        run_mcp_stdio_server(mut eng)
+        return ""
+    }
+    if cfg.cmd == "ui" || cfg.cmd == "serve" {
+        let host: str = "127.0.0.1"
+        let port: u16 = 8420u16
+        let token_opt: Option<str> = std.sys.Env.var("MEMORY_API_TOKEN")
+        let max_reqs: u64 = 0u64
+        let i: u64 = 0
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--host" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--host requires IP") }
+                host = cfg.rest[i + 1u64].clone()
+                i += 2
+            } else if a == "--port" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--port requires port") }
+                let p64 = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("--port must be 1..65535"),
+                }
+                if p64 == 0u64 || p64 > 65535u64 { fail val_err("--port must be 1..65535") }
+                port = p64.to_u16()
+                i += 2
+            } else if a == "--token" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--token requires value") }
+                token_opt = .Some(cfg.rest[i + 1u64].clone())
+                i += 2
+            } else if a == "--max-requests" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--max-requests requires count") }
+                max_reqs = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("invalid --max-requests"),
+                }
+                i += 2
+            } else {
+                fail val_err("Unexpected argument `${a}` for ${cfg.cmd}")
+            }
+        }
+        serve_http_studio(mut eng, host, port, token_opt, max_reqs)?
+        return ""
     }
     if cfg.cmd == "export-ui" {
         let out_path: str = if cfg.rest.len() >= 2u64 && cfg.rest[0] == "--out" {
@@ -397,7 +603,8 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
             "${eng.store.path}.html"
         }
         let html = render_explorer_html(eng)
-        std.sys.write_text(out_path, html) catch {
+        let bytes: [u8] = html
+        std.sys.Fs.write_atomic(out_path, bytes) catch {
             std.sys.IoError { .. } => fail db_err("Cannot write UI HTML to ${out_path}"),
         }
         let w = std.json.Writer.new()
@@ -408,12 +615,32 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         let raw = std.json.Writer.finish(move w)
         return pretty_json(raw)
     }
+    if cfg.cmd == "export-bloodshot" {
+        let out_path: str = if cfg.rest.len() >= 2u64 && cfg.rest[0] == "--out" {
+            cfg.rest[1].clone()
+        } else {
+            "${slugify_name(eng.ontology.name)}_replay.blood"
+        }
+        let code = render_bloodshot_film_source(eng)
+        let bytes: [u8] = code
+        std.sys.Fs.write_atomic(out_path, bytes) catch {
+            std.sys.IoError { .. } => fail db_err("Cannot write Bloodshot film scene to ${out_path}"),
+        }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("status", "success")
+        w.field_str("bloodshot_scene", out_path)
+        w.end_object()
+        let raw = std.json.Writer.finish(move w)
+        return pretty_json(raw)
+    }
 
     if cfg.cmd == "remember" {
-        if cfg.rest.is_empty() { fail val_err("remember requires CLASS") }
+        if cfg.rest.is_empty() { fail val_err("remember requires TYPE") }
         let cls_name = cfg.rest[0].clone()
         let raw_json: Option<str> = .None
         let pairs: Vec<str> = []
+        let draft = false
         let i: u64 = 1
         while i < cfg.rest.len() {
             let a = cfg.rest[i].clone()
@@ -425,6 +652,9 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
                 if i + 1u64 >= cfg.rest.len() { fail val_err("--prop requires key=value") }
                 pairs.push(cfg.rest[i + 1u64].clone())
                 i += 2
+            } else if a == "--draft" {
+                draft = true
+                i += 1
             } else {
                 fail val_err("Unexpected argument `${a}` for remember")
             }
@@ -432,7 +662,35 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         let base_json = parse_json_arg(raw_json)?
         let pair_json = parse_kv_pairs_to_json(pairs)?
         let payload = merge_json_objects(base_json, pair_json)?
-        return eng.remember_json(cls_name, payload)?
+        if draft {
+            return eng.remember_with_mode_json(cls_name, payload, true)?
+        } else {
+            return eng.remember_json(cls_name, payload)?
+        }
+    }
+
+    if cfg.cmd == "remember-batch" {
+        let raw_json: Option<str> = .None
+        let draft = false
+        let i: u64 = 0
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "-j" || a == "--json" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--json requires a JSON array") }
+                raw_json = .Some(cfg.rest[i + 1u64].clone())
+                i += 2
+            } else if a == "--draft" {
+                draft = true
+                i += 1
+            } else if raw_json.is_none() && !a.starts_with("-") {
+                raw_json = .Some(a)
+                i += 1
+            } else {
+                fail val_err("Unexpected argument `${a}` for remember-batch")
+            }
+        }
+        let arr_val = parse_json_any_arg(raw_json)?
+        return eng.remember_batch_json(arr_val, draft)?
     }
 
     if cfg.cmd == "link" {
@@ -462,7 +720,7 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
     }
 
     if cfg.cmd == "recall" {
-        if cfg.rest.is_empty() { fail val_err("recall requires CLASS") }
+        if cfg.rest.is_empty() { fail val_err("recall requires TYPE") }
         let cls_name = cfg.rest[0].clone()
         let pairs: Vec<str> = []
         let limit: u64 = 25
@@ -495,14 +753,20 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         if cfg.rest.is_empty() { fail val_err("search requires TEXT") }
         let query_text = cfg.rest[0].clone()
         let cls_opt: Option<str> = .None
+        let mode: str = "hybrid"
         let limit: u64 = 25
         let inc_arch = false
+        let explain = false
         let i: u64 = 1
         while i < cfg.rest.len() {
             let a = cfg.rest[i].clone()
             if a == "--class" {
-                if i + 1u64 >= cfg.rest.len() { fail val_err("--class requires CLASS") }
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--class requires TYPE") }
                 cls_opt = .Some(cfg.rest[i + 1u64].clone())
+                i += 2
+            } else if a == "--mode" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--mode requires hybrid|lexical|semantic") }
+                mode = cfg.rest[i + 1u64].clone()
                 i += 2
             } else if a == "--limit" {
                 if i + 1u64 >= cfg.rest.len() { fail val_err("--limit requires an integer") }
@@ -513,11 +777,22 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
             } else if a == "--include-archived" {
                 inc_arch = true
                 i += 1
+            } else if a == "--explain" {
+                explain = true
+                i += 1
             } else {
                 fail val_err("Unexpected argument `${a}` for search")
             }
         }
-        return eng.search_json(query_text, cls_opt, limit, inc_arch)?
+        if mode == "hybrid" && !explain {
+            return eng.search_json(query_text, cls_opt, limit, inc_arch)?
+        }
+        return eng.search_with_options_json(
+            query_text,
+            cls_opt,
+            mode,
+            SearchQueryOptions { limit, include_archived: inc_arch, explain },
+        )?
     }
 
     if cfg.cmd == "get" {
@@ -574,12 +849,14 @@ pub fn main() -> u8 {
         let args = std.os.args()
         match try run_cli(args) {
             .Ok(out) => {
-                let tail: str = if out.ends_with("\n") { "" } else { "\n" }
-                std.sys.Stdio.write_out("${out}${tail}") ?? ()
+                if !out.is_empty() {
+                    let tail: str = if out.ends_with("\n") { "" } else { "\n" }
+                    std.sys.Stdio.write_out("${out}${tail}") ?? ()
+                }
                 0u8
             },
             .Err(err) => {
-                let env_str = error_envelope_json(err.clone())
+                let env_str = error_envelope_json(err)
                 std.sys.Stdio.write_out("${env_str}\n") ?? ()
                 err.code.exit_status()
             },

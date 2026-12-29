@@ -358,3 +358,340 @@ test "property: randomized valid workgraph tasks preserve graph validity" (seed:
         assert verdict.contains("\"valid\": true")
     }
 }
+
+test "friendly zero-LinkML schema syntax, embedded presets, and schema_diff_json" {
+    provide { std.sys.Host } {
+        let lite = load_ontology_file("../ontologies/workgraph_lite.yaml")?
+        assert lite.name == "workgraph_lite"
+        assert lite.root == .Some("Project")
+        assert lite.containment == .Some("part_of")
+        assert lite.concrete_classes().len() == 4u64
+        assert !lite.schema_hash.is_empty()
+
+        // Verify all embedded single-binary starter presets parse with zero external files
+        let presets: Vec<str> = [
+            "workgraph",
+            "architecture",
+            "projects_tasks",
+            "story_worldbuilding",
+            "marketing_claims",
+            "genealogy_research",
+            "compliance_audit",
+        ]
+        for p in presets {
+            let emb = lookup_embedded_ontology_yaml(p)
+            assert emb.is_some()
+            if emb is .Some(yml) {
+                let parsed = parse_ontology_yaml(yml)?
+                assert !parsed.concrete_classes().is_empty()
+            }
+        }
+
+        let v2_yaml = r#"
+name: workgraph_lite
+version: "2.0"
+enums:
+  Status: [proposed, active, done, archived]
+types:
+  Project:
+    branch: root
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      owner_email: {type: string}
+  NewArtifact:
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+    links:
+      part_of: {to: Project, required: true}
+"#
+        let lite_v2 = parse_ontology_yaml(v2_yaml)?
+        let diff = schema_diff_json(lite, lite_v2)
+        assert diff.contains("\"NewArtifact\"")
+        assert diff.contains("\"Project.owner_email\"")
+    }
+}
+
+test "canonical graph.jsonl deterministic sort, identity upgrade/rename, and _unmigrated quarantine" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+        let v1_work = parse_ontology_yaml(r#"
+name: wg_mig
+version: "1.0"
+enums:
+  Status: [proposed, active, done, archived]
+types:
+  Project:
+    branch: root
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      estimate: {type: string}
+      status: {type: Status, required: true}
+"#)?
+        let store1 = GraphStore.open("/mem/graph.jsonl", v1_work, false)?
+        let eng1 = OntologyEngine { ontology: v1_work.clone(), store: store1, actor: .Some("tester") }
+        let _ = eng1.remember_json(
+            "Project",
+            std.json.Value.parse(r#"{"id":"p-1","title":"Alpha","estimate":"three-days","status":"active"}"#)?,
+        )?
+
+        let raw_jsonl = std.sys.Fs.read_text("/mem/graph.jsonl")?
+        assert raw_jsonl.contains("\"_type\":\"meta\"")
+        assert raw_jsonl.contains("\"_type\":\"node\"")
+
+        // 1. Auto-upgrade standalone work ontology -> merged work + domain project ontology
+        let dom_ont = parse_ontology_yaml(r#"
+name: arch_mig
+types:
+  Service:
+    branch: root
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+"#)?
+        let merged_dom = merge_ontologies("proj_mig", v1_work, dom_ont, "dom", [])?
+        let store2 = GraphStore.open("/mem/graph.jsonl", merged_dom, false)?
+        let eng2 = OntologyEngine { ontology: merged_dom, store: store2, actor: .Some("tester") }
+        let _ = eng2.remember_json(
+            "Service",
+            std.json.Value.parse(r#"{"id":"svc-1","title":"Auth API"}"#)?,
+        )?
+
+        // 2. Rename domain_prefix from `dom` -> `sys` in place
+        let v1_work_again = parse_ontology_yaml(r#"
+name: wg_mig
+version: "1.0"
+enums:
+  Status: [proposed, active, done, archived]
+types:
+  Project:
+    branch: root
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      estimate: {type: integer}
+      status: {type: Status, required: true}
+"#)?
+        let merged_sys = merge_ontologies("proj_mig", v1_work_again, dom_ont, "sys", [])?
+        let store3 = GraphStore.open("/mem/graph.jsonl", merged_sys, false)?
+        assert store3.get_node("svc-1").is_some()
+        if store3.get_node("svc-1") is .Some(sn) {
+            assert sn.cls == "sys_Service"
+        }
+        // `estimate: "three-days"` could not cast to narrowed `integer`, so it was quarantined into `_unmigrated`!
+        if store3.get_node("p-1") is .Some(pn) {
+            assert pn.unmigrated.contains("estimate")
+        }
+        let eng3 = OntologyEngine { ontology: merged_sys, store: store3, actor: .Some("tester") }
+        let v3 = eng3.validate_json()
+        assert v3.contains("\"valid\": true")
+        assert v3.contains("\"quarantined_fields\": 1")
+        assert v3.contains("\"migration_warnings\"")
+    }
+}
+
+test "3-way semantic graph.jsonl merge driver: LWW, list union, cycle break, and rule downgrade" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+        let ont = parse_ontology_yaml(r#"
+name: merge_test
+enums:
+  Status: [proposed, active, done, archived]
+types:
+  Task:
+    branch: root
+    fields:
+      id: {identifier: true}
+      title: {required: true}
+      tags: {type: string, list: true}
+      proof_uri: {type: string}
+      status: {type: Status, required: true}
+    links:
+      part_of: {to: Task, containment: true}
+    rules:
+      - description: Done task needs proof_uri.
+        when: {status: done}
+        require: [proof_uri]
+"#)?
+        let base = GraphStore.open("/mem/base.jsonl", ont, false)?
+        let e_base = OntologyEngine { ontology: ont.clone(), store: base, actor: .Some("base") }
+        let _ = e_base.remember_json("Task", std.json.Value.parse(r#"{"id":"t1","title":"Base","tags":["core"],"proof_uri":"pr://1","status":"active"}"#)?)?
+        let _ = e_base.remember_json("Task", std.json.Value.parse(r#"{"id":"t2","title":"Two","status":"active"}"#)?)?
+
+        let raw_base = std.sys.Fs.read_text("/mem/base.jsonl")?
+        std.sys.Fs.write_atomic("/mem/ours.jsonl", raw_base)?
+        std.sys.Fs.write_atomic("/mem/theirs.jsonl", raw_base)?
+
+        // Branch `ours`: marks `t1` status=done, adds tag "blood", sets `t1 part_of t2`
+        let ours_st = GraphStore.open("/mem/ours.jsonl", ont, false)?
+        let e_ours = OntologyEngine { ontology: ont.clone(), store: ours_st, actor: .Some("ours") }
+        let _ = e_ours.remember_json("Task", std.json.Value.parse(r#"{"id":"t1","tags":["core","blood"],"status":"done","part_of":"t2"}"#)?)?
+
+        // Branch `theirs`: clears `proof_uri` on `t1` (clashing with `status=done` rule!), adds tag "fast", and sets `t2 part_of t1` (cross-branch cycle!)
+        let theirs_st = GraphStore.open("/mem/theirs.jsonl", ont, false)?
+        let e_theirs = OntologyEngine { ontology: ont.clone(), store: theirs_st, actor: .Some("theirs") }
+        let _ = e_theirs.remember_json("Task", std.json.Value.parse(r#"{"id":"t1","tags":["core","fast"],"proof_uri":null}"#)?)?
+        let _ = e_theirs.remember_json("Task", std.json.Value.parse(r#"{"id":"t2","part_of":"t1"}"#)?)?
+
+        let m_out = run_merge_driver_files(ont, "/mem/base.jsonl", "/mem/ours.jsonl", "/mem/theirs.jsonl")?
+        assert m_out.contains("\"status\": \"success\"")
+        assert m_out.contains("cycle")
+        assert m_out.contains("downgraded `t1` to `status=proposed`")
+
+        let final_st = GraphStore.open("/mem/ours.jsonl", ont, true)?
+        let e_final = OntologyEngine { ontology: ont, store: final_st, actor: .None }
+        let v_final = e_final.validate_json()
+        assert v_final.contains("\"valid\": true")
+        let t1_json = e_final.get_json("t1", 0u64)?
+        assert t1_json.contains("\"blood\"")
+        assert t1_json.contains("\"fast\"")
+        assert t1_json.contains("\"status\": \"proposed\"")
+    }
+}
+
+test "progressive draft validation, out-of-order remember-batch, and hybrid search RRF" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+        let ont = parse_ontology_yaml(MINI_WORKGRAPH_YAML)?
+        let store = GraphStore.open(":memory:", ont, false)?
+        let eng = OntologyEngine { ontology: ont, store, actor: .Some("agent-x") }
+
+        let _ = eng.remember_json(
+            "Project",
+            std.json.Value.parse(r#"{"id":"proj-1","title":"Resilient Storage","summary":"SQLite failover architecture"}"#)?,
+        )?
+
+        // 1. Progressive `--draft`: initiative missing `serves` is accepted as `proposed` with warnings!
+        let draft_out = eng.remember_with_mode_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"init-draft","title":"Database Retries","summary":"Exponential retry backoff","kind":"initiative","part_of":"proj-1"}"#)?,
+            true,
+        )?
+        assert draft_out.contains("\"status\": \"proposed\"")
+        assert draft_out.contains("\"warnings\"")
+
+        // Promoting `init-draft` to `active` without `serves` is strictly blocked
+        let promote_fail = try eng.remember_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"init-draft","status":"active"}"#)?,
+        )
+        assert promote_fail.is_err()
+
+        // 2. Atomic `remember-batch` where `WorkItem(status=done)` references `Deliverable` declared AFTER it in the batch!
+        let _ = eng.remember_json(
+            "Goal",
+            std.json.Value.parse(r#"{"id":"g-1","title":"Reliability","summary":"Zero data loss","level":"objective","part_of":"proj-1"}"#)?,
+        )?
+        let _ = eng.remember_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"init-draft","status":"active","serves":"g-1"}"#)?,
+        )?
+        let batch_ok = eng.remember_batch_json(
+            std.json.Value.parse(r#"[
+                {"class":"WorkItem","id":"task-b1","title":"Implement retry jitter","summary":"Handles transient SQLite busy locks","kind":"task","status":"done","part_of":"init-draft","produces":["deliv-b1"]},
+                {"class":"Deliverable","id":"deliv-b1","title":"PR #42","summary":"Retry implementation","kind":"commit","uri":"pr://42","part_of":"proj-1"}
+            ]"#)?,
+            false,
+        )?
+        assert batch_ok.contains("\"count\": 2")
+
+        // Atomic rollback test: if item 2 in batch is invalid, item 1 is NOT committed
+        let bad_batch = try eng.remember_batch_json(
+            std.json.Value.parse(r#"[
+                {"class":"Deliverable","id":"deliv-ghost","title":"Ghost","summary":"Should rollback","kind":"commit","part_of":"proj-1"},
+                {"class":"WorkItem","id":"task-bad","title":"Broken","summary":"Done with no deliverable","kind":"task","status":"done","part_of":"init-draft"}
+            ]"#)?,
+            false,
+        )
+        assert bad_batch.is_err()
+        assert eng.store.get_node("deliv-ghost").is_none()
+
+        // 3. Hybrid search: stemmed "retries" -> "retry", concept "database" -> "SQLite", and `--explain`
+        let explained = eng.search_with_options_json(
+            "database retries",
+            .None,
+            "hybrid",
+            SearchQueryOptions { limit: 5u64, include_archived: false, explain: true },
+        )?
+        assert explained.contains("\"bm25\"")
+        assert explained.contains("\"cosine\"")
+        assert explained.contains("\"graph_boost\"")
+        assert explained.contains("\"init-draft\"")
+    }
+}
+
+test "installer, doctor --fix, MCP configure_memory_space, and HTTP OpenAPI / Studio routes" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+        // 1. Zero-Python workspace installer + doctor (standalone domain preset + bridged work+domain preset)
+        let inst_out = run_install_workspace("/mem/ws", .Some("story_worldbuilding"), .None)?
+        assert inst_out.contains("\"status\": \"success\"")
+        assert std.sys.Fs.exists("/mem/ws/.agents/memory/schema.yaml")?
+        assert std.sys.Fs.exists("/mem/ws/.gitattributes")?
+
+        let inst_arch = run_install_workspace("/mem/ws_arch", .Some("software_architecture"), .None)?
+        assert inst_arch.contains("\"status\": \"success\"")
+        assert std.sys.Fs.exists("/mem/ws_arch/.agents/memory/project.yaml")?
+
+        let doc_out = run_doctor_json("/mem/ws", true)?
+        assert doc_out.contains("\"healthy\": true")
+
+        // 2. MCP JSON-RPC 2.0 + zero-YAML `configure_memory_space`
+        let ont = parse_ontology_yaml(EMBEDDED_WORKGRAPH_LITE_YAML)?
+        let st = GraphStore.open("/mem/ws/.agents/memory/podcast.jsonl", ont, false)?
+        let eng = OntologyEngine { ontology: ont, store: st, actor: .Some("chatgpt") }
+
+        let init_reply = handle_mcp_jsonrpc_line(
+            mut eng,
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+        )
+        assert init_reply.is_some()
+        if init_reply is .Some(ir) {
+            assert ir.contains("\"florque-memory\"")
+        }
+
+        let list_reply = handle_mcp_jsonrpc_line(
+            mut eng,
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#,
+        )
+        if list_reply is .Some(lr) {
+            assert lr.contains("\"configure_memory_space\"")
+            assert lr.contains("\"remember_batch\"")
+        }
+
+        let cfg_reply = handle_mcp_jsonrpc_line(
+            mut eng,
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"configure_memory_space","arguments":{"name":"Podcast Tracker","custom_types":[{"name":"Show","root":true},{"name":"Episode","fields":[{"name":"guest","type":"string","required":true}],"links":[{"name":"part_of","to":"Show","many":false,"required":true}]}]}}}"#,
+        )
+        if cfg_reply is .Some(cr) {
+            assert cr.contains("\"isError\":false")
+            assert cr.contains("Episode")
+            assert cr.contains("podcast_tracker")
+        }
+
+        // 3. HTTP Studio + ChatGPT Custom GPT OpenAPI 3.1 + Bearer auth
+        let studio_resp = route_http_request(mut eng, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", "http://127.0.0.1:8420", .Some("secret-tok"))
+        assert studio_resp.starts_with("HTTP/1.1 200 OK")
+        assert studio_resp.contains("Epistemic Quarantine Inbox")
+
+        let oa_resp = route_http_request(mut eng, "GET /openapi.json HTTP/1.1\r\nHost: localhost\r\n\r\n", "http://127.0.0.1:8420", .Some("secret-tok"))
+        assert oa_resp.starts_with("HTTP/1.1 200 OK")
+        assert oa_resp.contains("\"3.1.0\"")
+        assert oa_resp.contains("/v1/tools/remember_entity")
+
+        let unauth_resp = route_http_request(
+            mut eng,
+            "POST /v1/tools/validate_memory HTTP/1.1\r\nHost: localhost\r\n\r\n{}",
+            "http://127.0.0.1:8420",
+            .Some("secret-tok"),
+        )
+        assert unauth_resp.starts_with("HTTP/1.1 401 Unauthorized")
+
+        let authed_create = route_http_request(
+            mut eng,
+            "POST /v1/tools/remember_entity HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer secret-tok\r\n\r\n{\"entity_type\":\"Show\",\"properties\":{\"id\":\"show-1\",\"title\":\"Blood Systems Podcast\"}}",
+            "http://127.0.0.1:8420",
+            .Some("secret-tok"),
+        )
+        assert authed_create.starts_with("HTTP/1.1 200 OK")
+        assert authed_create.contains("\"show-1\"")
+    }
+}

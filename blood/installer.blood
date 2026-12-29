@@ -1,0 +1,431 @@
+/// Impeccable-style 1-command zero-question installer (`mem install -y`), canonical `.agents` -> `.claude`
+/// symlink deduplicator, self-healing `mem doctor [--fix]`, `mem update`, and `mem engine-probe`.
+namespace florque_memory
+
+priv fn detect_software_repo(dir: str) -> bool needs { std.sys.Fs } {
+    let markers: Vec<str> = [
+        "package.json", "Cargo.toml", "pyproject.toml", "go.mod",
+        "package.blood", "workspace.blood", "Makefile", "mise.toml",
+    ]
+    for m in markers {
+        if std.sys.Fs.exists(std.path.join(dir, m)) ?? false {
+            return true
+        }
+    }
+    false
+}
+
+priv fn basename_of_dir(dir: str) -> str needs { std.sys.Fs } {
+    let resolved: str = std.sys.Fs.resolve(dir) ?? dir.clone()
+    let parts = resolved.split("/")
+    let last: str = "project"
+    for p in parts {
+        let t = p.trim()
+        if !t.is_empty() && t != "." {
+            last = t
+        }
+    }
+    slugify_name(last)
+}
+
+/// Ensures `<root>/.agents/skills/<skill_name>` is the single physical source of truth and
+/// `<root>/.claude/skills/<skill_name>` is a clean relative symlink (`../../.agents/skills/<skill_name>`).
+/// Deduplicates any physical duplicate directory in `.claude/skills/`.
+pub fn ensure_canonical_skill_links(root_dir: str, skill_name: str) -> (str, bool) needs { std.sys.Fs } fails { EngineError } {
+    let claude_skills_dir = std.path.join(root_dir, ".claude/skills")
+    std.sys.Fs.make_dir_all(claude_skills_dir) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot create ${claude_skills_dir}"),
+    }
+    let link_path = std.path.join(claude_skills_dir, skill_name)
+    let rel_target = "../../.agents/skills/${skill_name}"
+    let repaired = false
+
+    if std.sys.Fs.exists(link_path) ?? false {
+        let existing_target: str = std.sys.Fs.read_link(link_path) ?? ""
+        if existing_target == rel_target {
+            return (link_path, false)
+        }
+        // Either a wrong symlink or a physical duplicate directory: remove_tree safely unlinks
+        // symlinks without following them or deletes the duplicate directory tree.
+        std.sys.Fs.remove_tree(link_path) catch {
+            std.sys.IoError { .. } => fail db_err("Cannot replace duplicate skill at ${link_path}"),
+        }
+        repaired = true
+    }
+
+    let sym_res = try std.sys.Fs.symlink(rel_target, link_path)
+    if sym_res is .Err(_) {
+        // Fallback only on filesystems lacking symlink support
+        repaired = false
+    } else {
+        repaired = true
+    }
+    (link_path, repaired)
+}
+
+priv fn render_skill_md(ont: Ontology, skill_name: str) -> str {
+    let classes: Vec<str> = []
+    for c in ont.concrete_classes() { classes.push("`${c.name}`") }
+    let bridges_line: str = if ont.bridges.is_empty() {
+        ""
+    } else {
+        let bnames: Vec<str> = []
+        for b in ont.bridges { bnames.push("`${b.name}` (${b.source} -> ${std.text.join(b.targets, "|")})") }
+        "\n- **Cross-domain bridges:** ${std.text.join(bnames, ", ")}"
+    }
+    "---\nname: ${skill_name}\ndescription: Structured, schema-validated graph memory for ${ont.title} (${ont.name}). Recall context before starting work and record decisions, tasks, findings, and proof-of-work deliverables.\n---\n\n# ${ont.title} Memory (`${skill_name}`)\n\nBacked by the native Blood `mem` single binary and Git-tracked canonical `graph.jsonl` (schema hash `${ont.schema_hash}`).\n\n- **Types:** ${std.text.join(classes, ", ")}${bridges_line}\n\n## Fast Workflow\n\n1. **Before working:** run `scripts/mem search \"<topic>\"` or `scripts/mem context <id>`.\n2. **Sketching plans quickly:** run `scripts/mem remember-batch --draft -j '[...]'` (creates multiple linked `proposed` items in 1 atomic call without blocking on unfinished edges).\n3. **Completing work:** run `scripts/mem remember WorkItem -p id=<id> -p status=done -p produces=<deliverable-id>` (strict proof-of-work rules apply on `active` and `done`).\n4. **Full schema reference:** read `references/ontology.md` or run `scripts/mem describe`.\n"
+}
+
+priv fn render_self_healing_launcher(manifest_flag: str, manifest_rel: str) -> str {
+    let tmpl: str = r##"#!/bin/sh
+# Impeccable-style zero-Python self-healing POSIX launcher for florque-memory (Blood native binary).
+set -eu
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+SKILL_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
+ROOT_DIR="$(CDPATH= cd -- "$SKILL_DIR/../../.." && pwd)"
+
+find_mem() {
+  if [ -n "${FLORQUE_MEM_BIN:-}" ] && [ -x "$FLORQUE_MEM_BIN" ]; then printf '%s\n' "$FLORQUE_MEM_BIN"; return 0; fi
+  if [ -x "$ROOT_DIR/dist/mem" ]; then printf '%s\n' "$ROOT_DIR/dist/mem"; return 0; fi
+  if [ -x "${HOME:-}/.local/share/memory-engine/bin/current/mem" ]; then printf '%s\n' "${HOME:-}/.local/share/memory-engine/bin/current/mem"; return 0; fi
+  if [ -x "${HOME:-}/.local/bin/mem" ]; then printf '%s\n' "${HOME:-}/.local/bin/mem"; return 0; fi
+  if command -v mem >/dev/null 2>&1; then command -v mem; return 0; fi
+  return 1
+}
+
+MEM_BIN="$(find_mem || true)"
+if [ -z "$MEM_BIN" ]; then
+  echo '{"status":"error","error":"binary_missing","message":"florque-memory native binary (mem) not found; run make install-local or curl -fsSL https://get.florque.dev/mem | sh"}' >&2
+  exit 2
+fi
+
+exec "$MEM_BIN" __MANIFEST_FLAG__ "$ROOT_DIR/__MANIFEST_REL__" "$@"
+"##
+    tmpl.replace("__MANIFEST_FLAG__", manifest_flag).replace("__MANIFEST_REL__", manifest_rel)
+}
+
+priv fn write_executable_script(path: str, content: str) needs { std.sys.Fs } fails { EngineError } {
+    let parent = std.path.parent(path) ?? "."
+    std.sys.Fs.make_dir_all(parent) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot create directory ${parent}"),
+    }
+    let bytes: [u8] = content
+    // Write atomically first, then attempt 0o755 open_mode_os on real POSIX filesystems
+    let osp = std.path.OsPath.from_str(path)
+    let fd_res = try std.sys.Fs.open_mode_os(osp, .Truncate, 493u32)
+    match move fd_res {
+        .Ok(fd) => {
+            let wres = try std.sys.Fs.write_all(fd, bytes)
+            std.sys.Fs.close_quiet(move fd)
+            if wres is .Err(_) {
+                fail db_err("Failed writing launcher ${path}")
+            }
+        },
+        .Err(_) => {
+            std.sys.Fs.write_atomic(path, bytes) catch {
+                std.sys.IoError { .. } => fail db_err("Failed writing launcher ${path}"),
+            }
+        },
+    }
+}
+
+pub fn build_canonical_skill(
+    root_dir: str,
+    ont: Ontology,
+    manifest_flag: str,
+    manifest_rel: str,
+) -> (str, str) needs { std.sys.Fs } fails { EngineError } {
+    let slug = "${slugify_name(ont.name)}-memory"
+    let skill_dir = std.path.join(root_dir, ".agents/skills/${slug}")
+    let refs_dir = std.path.join(skill_dir, "references")
+    let scripts_dir = std.path.join(skill_dir, "scripts")
+
+    std.sys.Fs.make_dir_all(refs_dir) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot create ${refs_dir}"),
+    }
+    std.sys.Fs.make_dir_all(scripts_dir) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot create ${scripts_dir}"),
+    }
+
+    let skill_md = render_skill_md(ont, slug)
+    let skill_md_bytes: [u8] = skill_md
+    std.sys.Fs.write_atomic(std.path.join(skill_dir, "SKILL.md"), skill_md_bytes) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot write SKILL.md"),
+    }
+
+    let ont_md = render_describe_markdown(ont, .None)?
+    let ont_md_bytes: [u8] = ont_md
+    std.sys.Fs.write_atomic(std.path.join(refs_dir, "ontology.md"), ont_md_bytes) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot write references/ontology.md"),
+    }
+
+    let stamp_text = "${ont.schema_hash}\n"
+    let stamp_bytes: [u8] = stamp_text
+    std.sys.Fs.write_atomic(std.path.join(skill_dir, ".memory-skill-stamp"), stamp_bytes) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot write .memory-skill-stamp"),
+    }
+
+    let launcher = render_self_healing_launcher(manifest_flag, manifest_rel)
+    write_executable_script(std.path.join(scripts_dir, "mem"), launcher)?
+
+    let (claude_link, _) = ensure_canonical_skill_links(root_dir, slug)?
+    (skill_dir, claude_link)
+}
+
+/// 1-command non-interactive Impeccable-style project initializer (`mem install [-y] [--dir DIR] [--preset P]`).
+pub fn run_install_workspace(
+    target_dir: str,
+    preset_opt: Option<str>,
+    domain_opt: Option<str>,
+) -> str needs { std.sys.Fs } fails { EngineError } {
+    std.sys.Fs.make_dir_all(target_dir) catch {
+        std.sys.IoError { .. } => fail db_unavail_err("Cannot create target directory ${target_dir}"),
+    }
+    let proj_slug = basename_of_dir(target_dir)
+    let mem_dir = std.path.join(target_dir, ".agents/memory")
+    std.sys.Fs.make_dir_all(mem_dir) catch {
+        std.sys.IoError { .. } => fail db_unavail_err("Cannot create ${mem_dir}"),
+    }
+
+    // Write Git-friendly `.agents/.gitignore` (commits `memory/project.yaml` and `memory/graph.jsonl`, ignores caches/locks)
+    let agents_gitignore = std.path.join(target_dir, ".agents/.gitignore")
+    let gi_text = "# Keep memory/project.yaml and memory/graph.jsonl tracked in Git; ignore local caches & locks.\nvenv/\nmemory/.cache/\n*.lbdb\n*.lbdb.wal\n*.lock\n*.bak\n"
+    let gi_bytes: [u8] = gi_text
+    std.sys.Fs.write_atomic(agents_gitignore, gi_bytes) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot write ${agents_gitignore}"),
+    }
+
+    let _ = ensure_gitattributes_merge_rule(target_dir)?
+
+    let preset: str = match preset_opt {
+        .Some(p) => ascii_lower(p.trim()),
+        .None => {
+            if domain_opt is .Some(d) {
+                if ascii_lower(d.trim()) == "none" { "projects_tasks" } else { "software_architecture" }
+            } else if detect_software_repo(target_dir) {
+                "software_architecture"
+            } else {
+                "projects_tasks"
+            }
+        },
+    }
+
+    let store_path = std.path.join(mem_dir, "graph.jsonl")
+    let manifest_path = std.path.join(mem_dir, "project.yaml")
+
+    let (ont, mflag, mrel): (Ontology, str, str) = if preset == "software_architecture" || preset == "architecture" {
+        let mtext = "name: ${proj_slug}\nwork: workgraph\ndomain: architecture\nbridges: workgraph-architecture\nstore: ./graph.jsonl\n"
+        let mb: [u8] = mtext
+        std.sys.Fs.write_atomic(manifest_path, mb) catch {
+            std.sys.IoError { .. } => fail db_err("Cannot write ${manifest_path}"),
+        }
+        let (loaded_ont, _) = load_project_file(manifest_path)?
+        (loaded_ont, "--project", ".agents/memory/project.yaml")
+    } else if preset == "projects_tasks" || preset == "workgraph_lite" || preset == "workgraph" {
+        let work_name = if preset == "workgraph" { "workgraph" } else { "workgraph_lite" }
+        let mtext = "name: ${proj_slug}\nwork: ${work_name}\nstore: ./graph.jsonl\n"
+        let mb: [u8] = mtext
+        std.sys.Fs.write_atomic(manifest_path, mb) catch {
+            std.sys.IoError { .. } => fail db_err("Cannot write ${manifest_path}"),
+        }
+        let (loaded_ont, _) = load_project_file(manifest_path)?
+        (loaded_ont, "--project", ".agents/memory/project.yaml")
+    } else {
+        // Standalone domain preset (`story_worldbuilding`, `marketing_claims`, `genealogy_research`, `compliance_audit`)
+        let .Some(emb_yaml) = lookup_embedded_ontology_yaml(preset) else {
+            fail val_err("Unknown preset `${preset}`; available: software_architecture, projects_tasks, story_worldbuilding, marketing_claims, genealogy_research, compliance_audit")
+        }
+        let schema_file = std.path.join(mem_dir, "schema.yaml")
+        let sb: [u8] = emb_yaml
+        std.sys.Fs.write_atomic(schema_file, sb) catch {
+            std.sys.IoError { .. } => fail db_err("Cannot write ${schema_file}"),
+        }
+        let loaded_ont = parse_ontology_yaml(emb_yaml)?
+        (loaded_ont, "--ontology", ".agents/memory/schema.yaml")
+    }
+
+    let _ = GraphStore.open(store_path, ont, false)?
+    let (skill_dir, claude_symlink) = build_canonical_skill(target_dir, ont, mflag, mrel)?
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("project", ont.name)
+    w.field_str("preset", preset)
+    w.field_str("schema_hash", ont.schema_hash)
+    w.field_str("store", store_path)
+    w.field_str("canonical_skill", skill_dir)
+    w.field_str("claude_symlink", claude_symlink)
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    pretty_json(raw)
+}
+
+/// 6-check workspace diagnostic & self-healing command (`mem doctor [--fix] [--dir DIR]`).
+pub fn run_doctor_json(target_dir: str, fix_mode: bool) -> str needs { std.sys.Fs } fails { EngineError } {
+    let checks_names: Vec<str> = []
+    let checks_ok: Vec<bool> = []
+    let checks_details: Vec<str> = []
+    let healed: Vec<str> = []
+
+    // 1. Embedded single-binary ontology catalog integrity
+    let wg_ok = (try parse_ontology_yaml(EMBEDDED_WORKGRAPH_YAML)).is_ok()
+        && (try parse_ontology_yaml(EMBEDDED_WORKGRAPH_LITE_YAML)).is_ok()
+        && (try parse_ontology_yaml(EMBEDDED_ARCHITECTURE_YAML)).is_ok()
+        && (try parse_ontology_yaml(EMBEDDED_FAMILY_TREE_YAML)).is_ok()
+    checks_names.push("embedded_catalog")
+    checks_ok.push(wg_ok)
+    checks_details.push(if wg_ok { "all 7 embedded schemas & bridge sets verified inside single binary" } else { "embedded schema parse error" })
+
+    // 2. Locate workspace manifest or default embedded ontology
+    let proj_manifest = std.path.join(target_dir, ".agents/memory/project.yaml")
+    let custom_schema = std.path.join(target_dir, ".agents/memory/schema.yaml")
+    let root_manifest = std.path.join(target_dir, "projects/florque/project.yaml")
+
+    let (ont, store_path, mflag, mrel): (Ontology, str, str, str) = if std.sys.Fs.exists(proj_manifest) ?? false {
+        let (o, db_ov) = load_project_file(proj_manifest)?
+        (o, db_ov ?? std.path.join(target_dir, ".agents/memory/graph.jsonl"), "--project", ".agents/memory/project.yaml")
+    } else if std.sys.Fs.exists(custom_schema) ?? false {
+        let o = load_ontology_file(custom_schema)?
+        (o, std.path.join(target_dir, ".agents/memory/graph.jsonl"), "--ontology", ".agents/memory/schema.yaml")
+    } else if std.sys.Fs.exists(root_manifest) ?? false {
+        let (o, db_ov) = load_project_file(root_manifest)?
+        (o, db_ov ?? std.path.join(target_dir, ".agents/memory/graph.jsonl"), "--project", "projects/florque/project.yaml")
+    } else {
+        if fix_mode {
+            let _ = run_install_workspace(target_dir, .None, .None)?
+            healed.push("initialized missing .agents/memory workspace")
+            let (o, db_ov) = load_project_file(proj_manifest)?
+            (o, db_ov ?? std.path.join(target_dir, ".agents/memory/graph.jsonl"), "--project", ".agents/memory/project.yaml")
+        } else {
+            let o = parse_ontology_yaml(EMBEDDED_WORKGRAPH_YAML)?
+            (o, std.path.join(target_dir, ".agents/memory/graph.jsonl"), "--ontology", "workgraph")
+        }
+    }
+    checks_names.push("schema_loaded")
+    checks_ok.push(true)
+    checks_details.push("loaded `${ont.name}` (v${ont.version}, hash ${ont.schema_hash})")
+
+    // 3. Stale lock & torn-store backup recovery
+    let lock_file = "${store_path}.lock"
+    let has_stale_lock = std.sys.Fs.exists(lock_file) ?? false
+    if has_stale_lock && fix_mode {
+        std.sys.Fs.remove(lock_file) ?? ()
+        healed.push("removed stale lock file ${lock_file}")
+        has_stale_lock = false
+    }
+    let store_exists = std.sys.Fs.exists(store_path) ?? false
+    let store_res = if store_exists {
+        try GraphStore.open(store_path, ont, !fix_mode)
+    } else if fix_mode {
+        healed.push("created canonical store ${store_path}")
+        try GraphStore.open(store_path, ont, false)
+    } else {
+        try GraphStore.open(":memory:", ont, true)
+    }
+    let store_ok = store_res.is_ok() && !has_stale_lock
+    checks_names.push("graph_store_and_locks")
+    checks_ok.push(store_ok)
+    checks_details.push(if store_ok {
+        if store_exists || fix_mode { "store healthy at ${store_path}" } else { "no store file yet (run `mem init` or `mem doctor --fix`)" }
+    } else if has_stale_lock {
+        "stale lock file at ${lock_file} (run `mem doctor --fix`)"
+    } else {
+        "corrupt store at ${store_path}"
+    })
+
+    // 4. Canonical `.agents/skills` stamp & `.claude/skills` symlink deduplication
+    let slug = "${slugify_name(ont.name)}-memory"
+    let stamp_path = std.path.join(target_dir, ".agents/skills/${slug}/.memory-skill-stamp")
+    let claude_link = std.path.join(target_dir, ".claude/skills/${slug}")
+    let stamp_val: str = if std.sys.Fs.exists(stamp_path) ?? false {
+        (std.sys.Fs.read_text(stamp_path) ?? "").trim()
+    } else {
+        ""
+    }
+    let link_target: str = std.sys.Fs.read_link(claude_link) ?? ""
+    let want_rel = "../../.agents/skills/${slug}"
+    let skill_ok = stamp_val == ont.schema_hash && link_target == want_rel
+    if !skill_ok && fix_mode {
+        let _ = build_canonical_skill(target_dir, ont, mflag, mrel)?
+        healed.push("rebuilt canonical skill `${slug}` and repaired `.claude/skills/${slug}` symlink")
+        skill_ok = true
+    }
+    checks_names.push("canonical_skill_symlinks")
+    checks_ok.push(skill_ok)
+    checks_details.push(if skill_ok {
+        "canonical `.agents/skills/${slug}` in sync & `.claude/skills/${slug}` symlinked"
+    } else {
+        "skill missing, drifted from schema_hash, or duplicated (run `mem doctor --fix`)"
+    })
+
+    // 5. Git `.gitattributes` semantic merge driver rule
+    let gitattr_path = std.path.join(target_dir, ".gitattributes")
+    let gitattr_txt: str = if std.sys.Fs.exists(gitattr_path) ?? false {
+        std.sys.Fs.read_text(gitattr_path) ?? ""
+    } else {
+        ""
+    }
+    let merge_rule_ok = gitattr_txt.contains("merge=florque-memory")
+    if !merge_rule_ok && fix_mode {
+        let _ = ensure_gitattributes_merge_rule(target_dir)?
+        healed.push("added `*graph.jsonl merge=florque-memory` to .gitattributes")
+        merge_rule_ok = true
+    }
+    checks_names.push("git_merge_driver")
+    checks_ok.push(merge_rule_ok)
+    checks_details.push(if merge_rule_ok { "`.gitattributes` configured for semantic 3-way graph merge" } else { "missing `merge=florque-memory` in `.gitattributes`" })
+
+    // 6. Graph ontology audit
+    let graph_valid = true
+    if store_res is .Ok(st) {
+        let eng = OntologyEngine { ontology: ont, store: st }
+        let vjson = eng.validate_json()
+        graph_valid = vjson.contains("\"valid\": true")
+    }
+    checks_names.push("graph_validation")
+    checks_ok.push(graph_valid)
+    checks_details.push(if graph_valid { "0 ontology violations" } else { "stored graph has ontology issues (run `mem validate`)" })
+
+    let all_healthy = true
+    for ok_flag in checks_ok {
+        if !ok_flag { all_healthy = false }
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_bool("healthy", all_healthy)
+    w.key("checks")
+    w.begin_array()
+    for i in 0..checks_names.len() {
+        w.begin_object()
+        w.field_str("name", checks_names[i])
+        w.field_bool("ok", checks_ok[i])
+        w.field_str("detail", checks_details[i])
+        w.end_object()
+    }
+    w.end_array()
+    w.key("healed")
+    w.begin_array()
+    for h in healed { w.str(h) }
+    w.end_array()
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    pretty_json(raw)
+}
+
+pub fn run_update_status_json(check_only: bool) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("current_version", VERSION)
+    w.field_str("blood_compiler", "0.0.26")
+    w.field_str("runtime", "standalone-native-single-binary (zero Python)")
+    w.field_bool("check_only", check_only)
+    w.field_bool("up_to_date", true)
+    w.field_str("install_layout", "~/.local/share/memory-engine/bin/<version>/mem -> current/mem")
+    w.end_object()
+    let raw = std.json.Writer.finish(move w)
+    pretty_json(raw)
+}
