@@ -765,6 +765,7 @@ pub fn GraphStore.flush(store: GraphStore) needs { std.sys.Fs } fails { EngineEr
         if !write_err_msg.is_empty() {
             fail db_err(write_err_msg)
         }
+        sync_overview_markdown_for_store(store)
         return
     }
 
@@ -802,6 +803,162 @@ pub fn GraphStore.flush(store: GraphStore) needs { std.sys.Fs } fails { EngineEr
     if write_res is .Err(_) {
         fail db_err("Failed to atomically write graph store at ${store.path}")
     }
+    sync_overview_markdown_for_store(store)
+}
+
+priv fn mermaid_safe_node_id(raw_id: str) -> str {
+    let out = "n_"
+    for i in 0..raw_id.len() {
+        let b = raw_id.byte(i)
+        let is_alnum = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+        if is_alnum {
+            out.push(std.text.from_utf8_lossy([b]))
+        } else {
+            out.push("_")
+        }
+    }
+    out
+}
+
+priv fn clean_md_table_cell(raw: str, max_chars: u64) -> str {
+    let clean = collapse_ws(raw).replace("|", "/").replace("\"", "'")
+    if clean.len() <= max_chars { return clean }
+    let cut = clean.floor_char_boundary(max_chars - 3u64)
+    "${clean[0..cut]}..."
+}
+
+/// Renders a zero-server GitHub-Mobile-ready Markdown + Mermaid visual map (`.agents/memory/OVERVIEW.md`).
+pub fn render_overview_markdown(store: GraphStore) -> str {
+    let proj_name = match store.identity.clone() {
+        .Some(idst) => idst.name,
+        .None => "Project",
+    }
+    let lines: Vec<str> = [
+        "# ${proj_name} memory overview",
+        "",
+        "Auto-generated visual map and review status from `.agents/memory/shards/`. Open directly on GitHub mobile or in any Markdown preview with zero servers.",
+        "",
+        "## Memory graph",
+        "",
+        "```mermaid",
+        "flowchart LR",
+    ]
+
+    let visible_ids: Vec<str> = []
+    for n in store.nodes {
+        let st = if n.props.get_view("status") is .Some(sv) { sv.as_text() } else { "active" }
+        if st != "archived" && st != "superseded" && visible_ids.len() < 36u64 {
+            visible_ids.push(n.id.clone())
+            let mid = mermaid_safe_node_id(n.id)
+            let title_s = if n.props.get_view("title") is .Some(tv) {
+                tv.as_text()
+            } else if n.props.get_view("name") is .Some(nv) {
+                nv.as_text()
+            } else {
+                n.id.clone()
+            }
+            let short_cls = if n.cls.starts_with("dom_") { n.cls[4..n.cls.len()].clone() } else { n.cls.clone() }
+            let lbl = clean_md_table_cell("${short_cls}: ${title_s} (${st})", 52u64)
+            lines.push("  ${mid}[\"${lbl}\"]")
+        }
+    }
+    if visible_ids.is_empty() {
+        lines.push("  empty_map[\"Empty memory graph\"]")
+    } else {
+        let edge_cnt: u64 = 0u64
+        for e in store.edges {
+            if edge_cnt < 56u64 && vec_contains_str(visible_ids, e.src) && vec_contains_str(visible_ids, e.dst) {
+                let rel_low = ascii_lower(e.rel)
+                if rel_low != "part_of" || store.edges.len() <= 16u64 {
+                    let s_mid = mermaid_safe_node_id(e.src)
+                    let d_mid = mermaid_safe_node_id(e.dst)
+                    let rel_lbl = clean_md_table_cell(rel_low, 20u64)
+                    lines.push("  ${s_mid} -->|\"${rel_lbl}\"| ${d_mid}")
+                    edge_cnt += 1u64
+                }
+            }
+        }
+    }
+    lines.push("```")
+    lines.push("")
+
+    // 1. Pending Review Table
+    lines.push("## Pending review")
+    lines.push("")
+    let pending_rows: Vec<str> = []
+    for n in store.nodes {
+        let st = if n.props.get_view("status") is .Some(sv) { sv.as_text() } else { "active" }
+        if st == "proposed" {
+            let t = if n.props.get_view("title") is .Some(tv) { tv.as_text() } else if n.props.get_view("name") is .Some(nv) { nv.as_text() } else { n.id.clone() }
+            let s = if n.props.get_view("summary") is .Some(sv) { sv.as_text() } else if n.props.get_view("description") is .Some(dv) { dv.as_text() } else { "" }
+            let short_cls = if n.cls.starts_with("dom_") { n.cls[4..n.cls.len()].clone() } else { n.cls.clone() }
+            pending_rows.push("| `${n.id}` | ${short_cls} | ${clean_md_table_cell(t, 44u64)} | ${clean_md_table_cell(s, 64u64)} |")
+        }
+    }
+    if pending_rows.is_empty() {
+        lines.push("No proposed drafts waiting for review.")
+    } else {
+        lines.push("| ID | Type | Title | Summary |")
+        lines.push("|---|---|---|---|")
+        for pr in move pending_rows { lines.push(pr) }
+    }
+    lines.push("")
+
+    // 2. Active Work Table
+    lines.push("## Active tasks and goals")
+    lines.push("")
+    let work_rows: Vec<str> = []
+    for n in store.nodes {
+        let st = if n.props.get_view("status") is .Some(sv) { sv.as_text() } else { "active" }
+        if (n.cls == "WorkItem" || n.cls == "Goal") && st != "archived" && st != "superseded" && st != "rejected" {
+            let t = if n.props.get_view("title") is .Some(tv) { tv.as_text() } else { n.id.clone() }
+            let k = if n.props.get_view("kind") is .Some(kv) { kv.as_text() } else if n.props.get_view("level") is .Some(lv) { lv.as_text() } else { ascii_lower(n.cls) }
+            work_rows.push("| `${n.id}` | ${k} | ${st} | ${clean_md_table_cell(t, 56u64)} |")
+        }
+    }
+    if work_rows.is_empty() {
+        lines.push("No active tasks or goals recorded yet.")
+    } else {
+        lines.push("| ID | Kind | Status | Title |")
+        lines.push("|---|---|---|---|")
+        for wr in move work_rows { lines.push(wr) }
+    }
+    lines.push("")
+
+    // 3. Key Decisions & Documents Table (`hard` / `soft` / `bet`)
+    lines.push("## Key decisions and documents")
+    lines.push("")
+    let dec_rows: Vec<str> = []
+    for n in store.nodes {
+        let st = if n.props.get_view("status") is .Some(sv) { sv.as_text() } else { "active" }
+        if is_decision_or_doc_class(n.cls) && st != "archived" && st != "superseded" && st != "rejected" {
+            let t = if n.props.get_view("title") is .Some(tv) { tv.as_text() } else if n.props.get_view("name") is .Some(nv) { nv.as_text() } else { n.id.clone() }
+            let rig = node_effective_rigidity(n)
+            let asp = node_effective_aspect(n)
+            dec_rows.push("| `${n.id}` | `${rig}` | `${asp}` | ${st} | ${clean_md_table_cell(t, 52u64)} |")
+        }
+    }
+    if dec_rows.is_empty() {
+        lines.push("No active decisions or documents recorded yet.")
+    } else {
+        lines.push("| ID | Rigidity | Aspect | Status | Title |")
+        lines.push("|---|---|---|---|---|")
+        for dr in move dec_rows { lines.push(dr) }
+    }
+    lines.push("")
+    std.text.join(lines, "\n")
+}
+
+/// Automatically updates `.agents/memory/OVERVIEW.md` whenever a store inside `.agents/memory/` flushes.
+pub fn sync_overview_markdown_for_store(store: GraphStore) needs { std.sys.Fs } {
+    if store.path == ":memory:" || store.path.is_empty() { return }
+    if !store.path.contains(".agents/memory") { return }
+    let mem_dir = std.path.parent(store.path) ?? ""
+    if mem_dir.is_empty() { return }
+    let ov_path = std.path.join(mem_dir, "OVERVIEW.md")
+    let md_body = render_overview_markdown(store)
+    let md_bytes: [u8] = md_body
+    std.sys.Fs.write_atomic(ov_path, md_bytes) ?? ()
 }
 
 pub fn GraphStore.mint_id(mut store: GraphStore, cls_name: str) -> str {
@@ -889,7 +1046,7 @@ pub fn GraphStore.find_nodes(
         }
         if ok && exclude_archived {
             if n.props.get_view("status") is .Some(sv) {
-                if sv.as_text() == "archived" {
+                if sv.as_text() == "archived" || sv.as_text() == "superseded" {
                     ok = false
                 }
             }

@@ -637,6 +637,9 @@ pub fn OntologyEngine.remember_with_mode_json(
             }
         }
     }
+    if existing.is_none() {
+        populate_default_governance_props(eng.ontology, cls, node_id, mut patch)
+    }
 
     let before_props: Map<str, PropVal> = match existing {
         .Some(ex) => ex.props.clone(),
@@ -871,6 +874,9 @@ pub fn OntologyEngine.remember_batch_json(
                     patch.insert("kind", move k_pv)
                 }
             }
+        }
+        if existing.is_none() {
+            populate_default_governance_props(eng.ontology, cls, node_id, mut patch)
         }
         let bpair: Option<(Map<str, PropVal>, Map<str, Vec<(str, Map<str, PropVal>)>>)> = match existing.clone() {
             .Some(ex) => .Some((ex.props, eng.out_edge_map(node_id))),
@@ -1338,7 +1344,8 @@ pub fn OntologyEngine.get_json(
 priv fn is_visible_node(node: StoredNode, include_archived: bool) -> bool {
     if include_archived { return true }
     if node.props.get_view(STATUS_SLOT) is .Some(sv) {
-        return sv.as_text() != ARCHIVED_STATUS
+        let st = sv.as_text()
+        return st != ARCHIVED_STATUS && st != "superseded"
     }
     true
 }
@@ -1923,10 +1930,34 @@ pub fn OntologyEngine.brief_json(
     limit: u64,
     repo_dir: str,
 ) -> str needs { std.sys.Fs, std.sys.Env } fails { EngineError } {
-    let capped = std.num.clamp<u64>(limit, 1u64, 12u64)
-    let hits = run_hybrid_search(eng, topic, .None, "hybrid", capped, false)?
+    eng.brief_with_opts_json(topic, BriefWildOpts { limit, wild: false }, "", repo_dir)?
+}
+
+/// Wild-capable compact `<350`-token briefing (`mem brief "<topic>" [--wild] [--drop <aspect>]`):
+/// when `opts.wild` is true, masks `soft` and `bet` cards in `drop_aspect` (or inferred aspect)
+/// into short `anti_anchors` while keeping `voice` rules and `hard` invariants intact.
+pub fn OntologyEngine.brief_with_opts_json(
+    eng: OntologyEngine,
+    topic: str,
+    opts: BriefWildOpts,
+    drop_aspect: str,
+    repo_dir: str,
+) -> str needs { std.sys.Fs, std.sys.Env } fails { EngineError } {
+    let capped = std.num.clamp<u64>(opts.limit, 1u64, 12u64)
+    let fetch_cap = if opts.wild { std.num.min<u64>(capped + 6u64, 16u64) } else { capped }
+    let hits = run_hybrid_search(eng, topic, .None, "hybrid", fetch_cap, false)?
     let involved_ids: Vec<str> = []
     let rules_seen: Vec<str> = []
+    let anti_anchors: Vec<str> = []
+    let masked_cnt: u64 = 0u64
+
+    let eff_drop = if !opts.wild {
+        ""
+    } else if drop_aspect.is_empty() || drop_aspect == "auto" {
+        infer_aspect_only(topic, "all")
+    } else {
+        ascii_lower(drop_aspect.trim())
+    }
 
     let pending_cnt: u64 = 0u64
     for sn in eng.store.nodes {
@@ -1939,58 +1970,95 @@ pub fn OntologyEngine.brief_json(
     w.begin_object()
     w.field_str("status", "success")
     w.field_str("topic", topic)
+    if opts.wild {
+        w.field_bool("wild_mode", true)
+    }
     w.field_u64("pending_review", pending_cnt)
     w.key("matches")
     w.begin_array()
 
+    let emitted: u64 = 0u64
     for h in hits {
         let nd = h.node.clone()
-        push_unique_str(mut involved_ids, nd.id)
-        let title_s = if nd.props.get_view("title") is .Some(tv) {
-            tv.as_text()
-        } else if nd.props.get_view("name") is .Some(nv) {
-            nv.as_text()
-        } else {
-            nd.id.clone()
-        }
-        let st_s = if nd.props.get_view(STATUS_SLOT) is .Some(sv) { sv.as_text() } else { "active" }
+        let is_gov = is_decision_or_doc_class(nd.cls)
+            || nd.props.contains("rigidity")
+            || nd.props.contains("dom_rigidity")
+            || nd.extra.contains("rigidity")
+        let n_asp = if is_gov { node_effective_aspect(nd) } else { "" }
+        let n_rig = if is_gov { node_effective_rigidity(nd) } else { "" }
 
-        if eng.ontology.find_class_exact(nd.cls) is .Some(cdef) {
-            for r in cdef.rules {
-                if !r.description.is_empty() {
-                    push_unique_str(mut rules_seen, "${cdef.name}: ${r.description}")
+        let should_mask = opts.wild
+            && is_gov
+            && n_asp != "voice"
+            && n_rig != "hard"
+            && (eff_drop == "all" || eff_drop == n_asp)
+
+        if should_mask {
+            anti_anchors.push(short_anti_anchor_label(nd))
+            masked_cnt += 1u64
+        } else if emitted < capped {
+            emitted += 1u64
+            push_unique_str(mut involved_ids, nd.id)
+            let title_s = if nd.props.get_view("title") is .Some(tv) {
+                tv.as_text()
+            } else if nd.props.get_view("name") is .Some(nv) {
+                nv.as_text()
+            } else {
+                nd.id.clone()
+            }
+            let st_s = if nd.props.get_view(STATUS_SLOT) is .Some(sv) { sv.as_text() } else { "active" }
+
+            if eng.ontology.find_class_exact(nd.cls) is .Some(cdef) {
+                for r in cdef.rules {
+                    if !r.description.is_empty() {
+                        push_unique_str(mut rules_seen, "${cdef.name}: ${r.description}")
+                    }
                 }
             }
-        }
 
-        let neighbors: Vec<str> = []
-        for e in eng.store.edges {
-            if e.src == nd.id && neighbors.len() < 4u64 {
-                let sname = eng.ontology.slot_for_rel(e.rel) ?? e.rel.clone()
-                push_unique_str(mut involved_ids, e.dst)
-                neighbors.push("${sname}->${e.dst}")
-            } else if e.dst == nd.id && neighbors.len() < 4u64 {
-                let sname = eng.ontology.slot_for_rel(e.rel) ?? e.rel.clone()
-                push_unique_str(mut involved_ids, e.src)
-                neighbors.push("${e.src}->${sname}")
+            let neighbors: Vec<str> = []
+            for e in eng.store.edges {
+                if e.src == nd.id && neighbors.len() < 4u64 {
+                    let sname = eng.ontology.slot_for_rel(e.rel) ?? e.rel.clone()
+                    push_unique_str(mut involved_ids, e.dst)
+                    neighbors.push("${sname}->${e.dst}")
+                } else if e.dst == nd.id && neighbors.len() < 4u64 {
+                    let sname = eng.ontology.slot_for_rel(e.rel) ?? e.rel.clone()
+                    push_unique_str(mut involved_ids, e.src)
+                    neighbors.push("${e.src}->${sname}")
+                }
             }
-        }
 
-        w.begin_object()
-        w.field_str("id", nd.id)
-        w.field_str("type", nd.cls)
-        w.field_str("status", st_s)
-        w.field_str("title", title_s)
-        w.field_str("summary", compact_node_summary(nd))
-        if !neighbors.is_empty() {
-            w.key("connections")
-            w.begin_array()
-            for nb in neighbors { w.str(nb) }
-            w.end_array()
+            w.begin_object()
+            w.field_str("id", nd.id)
+            w.field_str("type", nd.cls)
+            w.field_str("status", st_s)
+            if is_gov {
+                w.field_str("rigidity", n_rig)
+                w.field_str("aspect", n_asp)
+            }
+            w.field_str("title", title_s)
+            w.field_str("summary", compact_node_summary(nd))
+            if !neighbors.is_empty() {
+                w.key("connections")
+                w.begin_array()
+                for nb in neighbors { w.str(nb) }
+                w.end_array()
+            }
+            w.end_object()
         }
-        w.end_object()
     }
     w.end_array()
+
+    if opts.wild {
+        w.field_u64("masked_soft_card_count", masked_cnt)
+        if !anti_anchors.is_empty() {
+            w.key("anti_anchors")
+            w.begin_array()
+            for aa in anti_anchors { w.str(aa) }
+            w.end_array()
+        }
+    }
 
     if !rules_seen.is_empty() {
         w.key("rules")
@@ -2238,6 +2306,38 @@ pub fn OntologyEngine.pending_json(eng: OntologyEngine) -> str {
     pretty_json(std.json.Writer.finish(move w))
 }
 
+/// Maps an abstract lifecycle status (`active`, `rejected`, `archived`, `done`) onto the valid
+/// enum value defined by `cls_name`'s status slot (e.g. `accepted` or `rejected` on `dom_Decision`,
+/// `active` or `archived` on `WorkItem`, `open` or `wont_fix` on `dom_Finding`).
+pub fn resolve_target_status_for_class(ont: Ontology, cls_name: str, requested_status: str) -> str {
+    let req = ascii_lower(requested_status.trim())
+    let .Some(cls) = ont.find_class_exact(cls_name) else { return req }
+    let .Some(st_slot) = cls.find_slot(STATUS_SLOT) else { return req }
+    let sr = st_slot.ranges()
+    if sr.is_empty() { return req }
+    let .Some(ed) = ont.find_enum(sr[0]) else { return req }
+    if ed.find_value(req).is_some() {
+        return req
+    }
+    if req == "rejected" || req == "archived" || req == "discard" {
+        let reject_cands: Vec<str> = ["rejected", "archived", "wont_fix", "deprecated", "cancelled", "superseded"]
+        for c in reject_cands {
+            if ed.find_value(c).is_some() { return c.clone() }
+        }
+    } else if req == "active" || req == "accepted" {
+        let active_cands: Vec<str> = ["active", "accepted", "in_use", "open", "planned"]
+        for c in active_cands {
+            if ed.find_value(c).is_some() { return c.clone() }
+        }
+    } else if req == "done" || req == "resolved" {
+        let done_cands: Vec<str> = ["done", "resolved", "accepted", "active"]
+        for c in done_cands {
+            if ed.find_value(c).is_some() { return c.clone() }
+        }
+    }
+    req
+}
+
 /// Promotes one (`mem approve <id>`) or all ready (`mem approve --all`) `proposed` cards to `active`.
 pub fn OntologyEngine.approve_json(
     mut eng: OntologyEngine,
@@ -2249,10 +2349,11 @@ pub fn OntologyEngine.approve_json(
             fail val_err("approve requires an <id> or --all")
         }
         let existing = eng.require_node(nid)?
+        let target_st = resolve_target_status_for_class(eng.ontology, existing.cls, "active")
         let pw = std.json.Writer.new()
         pw.begin_object()
         pw.field_str(eng.ontology.identifier, nid)
-        pw.field_str("status", "active")
+        pw.field_str("status", target_st)
         pw.end_object()
         let pval = std.json.Value.parse(std.json.Writer.finish(move pw)) ?? .Null
         return eng.remember_with_mode_json(existing.cls, pval, false)?
@@ -2270,10 +2371,11 @@ pub fn OntologyEngine.approve_json(
     let approved: Vec<str> = []
     let blocked: Vec<(str, str)> = []
     for pair in move candidate_ids {
+        let target_st = resolve_target_status_for_class(eng.ontology, pair.1, "active")
         let pw = std.json.Writer.new()
         pw.begin_object()
         pw.field_str(eng.ontology.identifier, pair.0)
-        pw.field_str("status", "active")
+        pw.field_str("status", target_st)
         pw.end_object()
         let pval = std.json.Value.parse(std.json.Writer.finish(move pw)) ?? .Null
         match try eng.remember_with_mode_json(pair.1, pval, false) {
@@ -2303,19 +2405,30 @@ pub fn OntologyEngine.approve_json(
     pretty_json(std.json.Writer.finish(move w))
 }
 
-/// Archives a rejected `proposed` draft (`mem reject <id>`).
+/// Archives or rejects a `proposed` draft (`mem reject <id>`).
 pub fn OntologyEngine.reject_json(
     mut eng: OntologyEngine,
     node_id: str,
 ) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
     let existing = eng.require_node(node_id)?
-    let pw = std.json.Writer.new()
-    pw.begin_object()
-    pw.field_str(eng.ontology.identifier, node_id)
-    pw.field_str("status", "archived")
-    pw.end_object()
-    let pval = std.json.Value.parse(std.json.Writer.finish(move pw)) ?? .Null
-    eng.remember_with_mode_json(existing.cls, pval, true)?
+    let target_st = resolve_target_status_for_class(eng.ontology, existing.cls, "rejected")
+    for idx in 0..eng.store.nodes.len() {
+        if eng.store.nodes[idx].id == node_id {
+            let upd = eng.store.nodes[idx].clone()
+            upd.props.insert(STATUS_SLOT.clone(), .Str { value: target_st.clone() })
+            upd.props.insert("updated_at", .Str { value: now_utc_iso() })
+            eng.store.nodes[idx] = upd
+        }
+    }
+    eng.store.flush()?
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("action", "rejected")
+    w.field_str("id", node_id)
+    w.field_str("new_status", target_st)
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
 }
 
 /// Migrates a single-file `graph.jsonl` store into a sharded `.agents/memory/shards/` directory (`mem shard`).

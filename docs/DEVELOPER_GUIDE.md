@@ -144,13 +144,30 @@ mem doctor --fix
 
 During open-ended questions or code exploration, the generated `SKILL.md` instructs agents to run at most one `mem brief "<topic>"` lookup and write zero nodes until a decision is agreed or code ships.
 
-## 6. Universal human and agent TUI (`mem tui` and `mem rex tui`)
+## 6. Zero-command anti-reskin divergence and conversational pivots (`rigidity`, `aspect`, `mem diverge`, `mem pivot`)
+
+Persistent project memory has a classic failure mode during brainstorming: when you ask an agent for 8 options, existing ADRs anchor the model onto your current design and produce 8 shallow CSS or parameter reskins. Florque solves this directly from natural conversation without requiring you to run manual CLI commands:
+
+1. **Decision `rigidity` (`hard | soft | bet`) and `aspect` (`voice | ui | gameplay | arch | ops`)**. During `mem import` and `mem remember`, Florque classifies decisions and guidelines by aspect and rigidity. Writing and tone rules (`aspect: "voice"`) and compatibility or safety invariants (`save_version`, migrations, security) default to `rigidity: "hard"`, while UI layouts, gameplay mechanics, and routine architectural choices default to `rigidity: "soft"` (and newly pivoted experiments start as `rigidity: "bet"`). You can also toggle `soft` and `hard` in one click inside the `Memory map` inspector.
+2. **Automatic context masking and orthogonal axes (`diverge_options` / `mem diverge`)**. Generated `SKILL.md`, `AGENTS.md`, and Custom GPT instructions direct every agent to invoke `diverge_options` whenever you ask in normal English or Russian for multiple options, variants, or a fresh start ("give me 8 genuinely different options for our settings UI", "все хуйня, давай по новой"). `mem diverge` keeps `hard` invariants and `voice` rules intact, strips the full rationale of `soft` and `bet` cards in the target aspect down to brief `anti_anchors`, assigns `N` non-overlapping structural mechanism slots across three tiers (Canon Refinement, Orthogonal Mechanism Swaps, and Out-of-Frame Wildcards), and emits a zero-history `blind_subagent_prompt` so subagents brainstorm without codebase anchoring.
+3. **One-sentence pivots and undo (`pivot_direction` / `mem pivot`)**. When you reply "scrap the old UI, let's build option #7", the agent calls `pivot_direction` (`mem pivot`). Florque flips conflicting `soft` and `bet` decisions in that aspect to `status: "superseded"` (hiding them from default `mem brief`, `mem search`, `mem context`, and `Memory map` views so retired ADRs never haunt later sessions), creates a new `bet` Decision linked via `supersedes`, and returns a one-line change receipt. Saying "undo pivot" (or running `mem pivot --undo`) restores the parked decisions immediately.
+
+```sh
+# Triggered automatically by your agent from plain chat, or callable directly from a terminal:
+mem diverge "Give me 8 genuinely different options for our settings UI" -n 8
+mem diverge "все хуйня, давай по новой: механика боя" -n 6 --fresh
+mem brief "settings layout" --wild --drop ui
+mem pivot "Chorded command palette replacing the settings drawer" --aspect ui
+mem pivot --undo
+```
+
+## 7. Universal human and agent TUI (`mem tui` and `mem rex tui`)
 
 In daily work, ~90% of interactions stay invisible in chat (`mem brief` and `mem done --head`), ~9% use a live `mem tui` split pane inside Rex over SSH to watch progress and approve pending items without leaving the terminal, and ~1% open the HTML map (`mem ui`, `mem remote-ui`, or `mem export-ui --stdout`) for 50+ card architecture zooming or static pull-request snapshots.
 
 `mem tui` renders a zero-C 24-bit Truecolor terminal board (`1 Goals`, `2 Tasks`, `3 Proof`, `4 System & ADRs`) with DEC Mode 2026 synchronized zero-flicker draws, SGR mouse click and scrollwheel support over SSH, 250 ms live shard file-watch auto-sync, and responsive `<108`-column narrow split adaptation:
 
-1. Interactive human TTY mode (engaged automatically when `stdin` and `stdout` are a real terminal and no `--render` or `--act` flag is passed): click cards, filter pills, or `[Approve]` / `[Done HEAD]` buttons with your mouse, or navigate with `h/j/k/l` and arrow keys, `b` to trace downstream blast radius, `a` to approve the selected `proposed` card, `A` to approve all pending cards, `d` to mark the selected task `done` from Git `HEAD`, `/` to filter, `1-3` to switch views, `r` to reload, and `q` to quit.
+1. Interactive human TTY mode (engaged automatically when `stdin` and `stdout` are a real terminal and no `--render` or `--act` flag is passed): click cards, filter pills, or `[Approve]` / `[Done HEAD]` buttons with your mouse, or navigate with `h/j/k/l` and arrow keys, `b` to trace downstream blast radius, `a` to approve the selected `proposed` card, `A` to approve all pending cards, `x` to reject a proposal, `d` to mark the selected task `done` from Git `HEAD`, `g` to toggle `soft` and `hard` decision rigidity, `/` to filter, `1-3` to switch views, `r` to reload, and `q` to quit (with `--mobile` rendering a `<= 48`-column stack for phone terminals and chat bubbles). Every TUI action writes directly to `.agents/memory/shards/*.jsonl` with zero servers.
 2. Agent-safe non-blocking mode (engaged automatically when `!isatty` or when `--render`, `--act`, or `--keys` is passed): defaults to token-clean `--plain` output on pipes (pass `--ansi` for Truecolor), persists session state in `$XDG_CACHE_HOME/florque-memory/<repo-hash>.tui.json`, prints the board (or `--json`), and exits `0` in ~3 ms so Claude Code, Codex, Antigravity, Cursor, Pi, and OpenCode never hang.
 
 ```sh
@@ -169,28 +186,28 @@ mem tui --act approve:all
 mem tui --act done:wi-retry --json
 ```
 
-## 7. Immediate-open `mem ui`, remote SSH HTML access, and OpenAPI endpoints
+## 8. Implicit ephemeral `mem ui` auto-GC lifecycle, remote SSH HTML access, and OpenAPI endpoints
 
-Opening `mem ui` (or `ui/studio.html` offline) renders the interactive four-column `Memory map` alongside an inline collapsible `Pending review (N)` sidebar at millisecond 0 without a startup modal blocking the view. Over SSH, `mem ui` detects `$SSH_CONNECTION` and prints ready-to-run local tunnel and zero-port export commands:
+Running `mem ui` reuses or spawns a single per-workspace ephemeral loopback server (`$XDG_CACHE_HOME/florque-memory/<xxh64>.ui.json` on a dynamic `127.0.0.1:<port>`), opens the immediate four-column `Memory map` (`rex open http://127.0.0.1:<port>/` inside Rex or `open`/`xdg-open` locally), saves every browser edit straight to `.agents/memory/shards/*.jsonl` in real time, and garbage-collects itself automatically (6 seconds after `navigator.sendBeacon('/api/bye')` on tab close, immediately on `POST /api/shutdown` / `Done and close` / `mem ui --stop`, after 90 seconds if no browser connects, or after 10 minutes of missed `/api/heartbeat` mobile idle). Over plain SSH, `mem remote-ui user@host --dir /srv/my-repo` couples the SSH tunnel to remote `_serve-ephemeral` so both local and remote processes exit `0` when you close the tab. Use `mem serve` only when you explicitly want a persistent daemon (such as a hosted ChatGPT Custom GPT container):
 
 ```sh
-# Local live HTTP + SSE server on http://127.0.0.1:8420
-mem ui --port 8420
+# Ephemeral live-saving UI (auto-tunnels via `rex open` inside Rex; auto-exits 6s after tab close)
+mem ui
+mem remote-ui user@host --dir /srv/my-repo
+mem ui --stop
 
-# Inside a Rex SSH session: open live UI or static snapshot on your local Mac client via `rex open`
-mem rex ui
-mem export-ui --out /tmp/florque-map.html && rex open /tmp/florque-map.html
+# Persistent HTTP + OpenAPI server (for hosted ChatGPT Custom GPT containers)
+mem serve --port 8420 --token "$MEMORY_API_TOKEN"
 
-# From your local Mac against a remote SSH repo (auto-tunnels and opens local browser)
-mem remote-ui user@host --dir /srv/my-repo --port 8420
-
-# Zero-tunnel static HTML snapshot streamed over plain SSH stdout
+# Air-gapped static HTML snapshot + 1-line batch apply
 ssh user@host "cd /srv/my-repo && mem export-ui --stdout" > studio-snapshot.html
+mem apply "florque apply: approve wi-prop-retry; rigidity dec-ui-sheet=hard; done wi-webhook-dedup=commit:HEAD"
 ```
 
 | Endpoint | Method | Purpose |
 |---|---|---|
 | `/` | `GET` | Serves embedded `ui/studio.html` opening directly on `Memory map` + inline `Pending review` drawer (`0` external requests) |
+| `/api/ping`, `/api/heartbeat`, `/api/bye`, `/api/shutdown` | `GET` / `POST` | Ephemeral server readiness check, 15s client lease heartbeat, 6s grace tab-close beacon, and immediate clean shutdown |
 | `/api/ontology` | `GET` | Active types, fields, links, conditional rules, enums, and bridges |
 | `/api/graph` | `GET` | Current nodes, edges, revision hash, `stale_docs` drift flags, and per-node rule checks |
 | `/api/context?id=<id>` | `GET` | Containment chain to root, children, inherited `serves` goals, and connected edges |
@@ -198,6 +215,6 @@ ssh user@host "cd /srv/my-repo && mem export-ui --stdout" > studio-snapshot.html
 | `/api/approve` | `POST` | Status transition helper accepting `{ id, status, deliverable? }` |
 | `/api/events` | `GET` | `text/event-stream` emitting `graph_updated` whenever `.agents/memory/shards/*.jsonl` or `graph.jsonl` changes |
 | `/openapi.json` | `GET` | Dynamic OpenAPI 3.1.0 specification for ChatGPT Custom GPT Actions |
-| `/v1/tools/<tool>` | `POST` | Bearer-authenticated (`Authorization: Bearer <token>`) JSON execution for all graph, `brief_context`, `tui_render`, `tui_act`, and `configure_memory_space` tools |
+| `/v1/tools/<tool>` | `POST` | Bearer-authenticated (`Authorization: Bearer <token>`) JSON execution for all graph, `brief_context`, `diverge_options`, `pivot_direction`, `tui_render`, `tui_act`, and `configure_memory_space` tools |
 
 All bundled schemas (`workgraph`, `workgraph_lite`, `architecture`, `family_tree`, `workgraph-architecture`, and the five starter templates) and `ui/studio.html` are compiled directly into `dist/mem`.

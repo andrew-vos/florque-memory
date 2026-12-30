@@ -993,7 +993,7 @@ test "code-only brownfield migrate, portable .mcp.json merge, cross-OS self-heal
             dry_run: true,
         })?
         assert rui_dry.contains("\"forward\": \"8420:127.0.0.1:8420\"")
-        assert rui_dry.contains("mem serve --host 127.0.0.1 --port 8420")
+        assert rui_dry.contains("mem _serve-ephemeral --host 127.0.0.1 --port 8420")
 
         let push_dry = run_push_ssh_json(PushSshOpts {
             ssh_target: "dev@box.internal",
@@ -1024,5 +1024,263 @@ test "code-only brownfield migrate, portable .mcp.json merge, cross-OS self-heal
             assert mr.contains("\"isError\":false")
             assert mr.contains("rex_split")
         }
+    }
+}
+
+test "v0.4.0 anti-reskin diverge_options, context masking, Russian fresh reset, brief --wild, and pivot --undo" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let ont = parse_ontology_yaml(EMBEDDED_WORKGRAPH_LITE_YAML)?
+        let store = GraphStore.open("/mem/creative/.agents/memory/shards", ont, false)?
+        let eng = OntologyEngine { ontology: ont.clone(), store, actor: .Some("designer") }
+
+        let _ = eng.remember_json(
+            "Project",
+            std.json.Value.parse(r#"{"id":"proj-game","title":"Nebula Drifter","summary":"Tactile sci-fi game","status":"active"}"#)?,
+        )?
+
+        // 1. Auto-inferred `aspect` and `rigidity` across voice, hard arch, and soft UI docs
+        let voice_res = eng.remember_json(
+            "Document",
+            std.json.Value.parse(r#"{"id":"doc-voice","title":"Humanizer Editorial Copywriting Voice","summary":"Use crisp sentence case and zero corporate filler.","kind":"guideline","part_of":"proj-game","status":"active"}"#)?,
+        )?
+        assert voice_res.contains("\"aspect\": \"voice\"")
+        assert voice_res.contains("\"rigidity\": \"hard\"")
+
+        let hard_res = eng.remember_json(
+            "Document",
+            std.json.Value.parse(r#"{"id":"doc-save-inv","title":"Save Format Backward Compatibility","summary":"Must not corrupt player slots; bump save_version on schema migration.","kind":"adr","part_of":"proj-game","status":"active"}"#)?,
+        )?
+        assert hard_res.contains("\"aspect\": \"arch\"")
+        assert hard_res.contains("\"rigidity\": \"hard\"")
+
+        let soft_ui_res = eng.remember_json(
+            "Document",
+            std.json.Value.parse(r#"{"id":"doc-old-ui","title":"Four-Tab Sidebar Settings Layout","summary":"SECRET_ANCHOR_PHRASE_449: Always render a four-tab left sidebar with grey dropdown forms.","kind":"adr","part_of":"proj-game","status":"active"}"#)?,
+        )?
+        assert soft_ui_res.contains("\"aspect\": \"ui\"")
+        assert soft_ui_res.contains("\"rigidity\": \"soft\"")
+
+        // 2. Normal `diverge` masks `SECRET_ANCHOR_PHRASE_449`, keeps voice & hard rules, and emits 8 orthogonal slots
+        let div1 = run_diverge_json(eng, DivergeOpts {
+            user_prompt: "Give me 8 genuinely different options for our settings UI",
+        })
+        assert div1.contains("\"detected_aspect\": \"ui\"")
+        assert div1.contains("\"option_count\": 8")
+        assert div1.contains("\"doc-voice\"")
+        assert div1.contains("\"doc-save-inv\"")
+        assert div1.contains("doc-old-ui (Four-Tab Sidebar Settings Layout)")
+        assert !div1.contains("SECRET_ANCHOR_PHRASE_449")
+        assert div1.contains("\"canon_refinement\"")
+        assert div1.contains("\"orthogonal_mechanism_swap\"")
+        assert div1.contains("\"out_of_frame_wildcard\"")
+        assert div1.contains("blind_subagent_prompt")
+
+        // 3. Russian radical reset (`"все хуйня, давай по новой 6 вариантов интерфейса"`) -> 0 canon_refinement, >=50% wildcards!
+        let div_ru = run_diverge_json(eng, DivergeOpts {
+            user_prompt: "Все хуйня, давай по новой 6 вариантов интерфейса",
+        })
+        assert div_ru.contains("\"detected_aspect\": \"ui\"")
+        assert div_ru.contains("\"fresh_reset\": true")
+        assert div_ru.contains("\"option_count\": 6")
+        assert !div_ru.contains("\"tier\": \"canon_refinement\"")
+        assert !div_ru.contains("SECRET_ANCHOR_PHRASE_449")
+
+        // 4. `brief --wild` masks soft UI ADR body while normal `brief` shows it
+        let normal_brief = eng.brief_json("sidebar settings layout", 5u64, "/mem/creative")?
+        assert normal_brief.contains("\"doc-old-ui\"")
+        let wild_brief = eng.brief_with_opts_json(
+            "sidebar settings layout",
+            BriefWildOpts { limit: 5u64, wild: true },
+            "ui",
+            "/mem/creative",
+        )?
+        assert wild_brief.contains("\"wild_mode\": true")
+        assert !wild_brief.contains("SECRET_ANCHOR_PHRASE_449")
+        assert wild_brief.contains("anti_anchors")
+
+        // 5. Conversational `pivot` parks `doc-old-ui` as `superseded` (hidden from search & brief!) while keeping `doc-voice` & `doc-save-inv`
+        let piv_out = run_pivot_json(mut eng, PivotOpts {
+            chosen_idea: "Diegetic Cockpit Switches UI without menus",
+        })?
+        assert piv_out.contains("\"action\": \"pivoted\"")
+        assert piv_out.contains("\"doc-old-ui\"")
+        assert piv_out.contains("\"doc-voice\"")
+        assert piv_out.contains("\"doc-save-inv\"")
+
+        let post_pivot_brief = eng.brief_json("sidebar settings layout", 5u64, "/mem/creative")?
+        assert !post_pivot_brief.contains("\"doc-old-ui\"")
+        let post_pivot_search = eng.search_json("SECRET_ANCHOR_PHRASE_449", .None, 5u64, false)?
+        assert !post_pivot_search.contains("\"doc-old-ui\"")
+
+        // 6. Reopen store from disk and run 1-step `pivot --undo` via MCP `pivot_direction`!
+        let reopened_st = GraphStore.open("/mem/creative/.agents/memory/shards", ont, false)?
+        let eng2 = OntologyEngine { ontology: ont, store: reopened_st, actor: .Some("designer") }
+        let undo_mcp = handle_mcp_jsonrpc_line(
+            mut eng2,
+            r#"{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"pivot_direction","arguments":{"undo":true}}}"#,
+        )
+        assert undo_mcp.is_some()
+        if undo_mcp is .Some(um) {
+            assert um.contains("\"isError\":false")
+            assert um.contains("doc-old-ui")
+        }
+        let restored_brief = eng2.brief_json("sidebar settings layout", 5u64, "/mem/creative")?
+        assert restored_brief.contains("\"doc-old-ui\"")
+
+        let oa_resp = route_http_request(mut eng2, "GET /openapi.json HTTP/1.1\r\nHost: localhost\r\n\r\n", "http://127.0.0.1:8420", .None)
+        assert oa_resp.contains("/v1/tools/diverge_options")
+        assert oa_resp.contains("/v1/tools/pivot_direction")
+        assert oa_resp.contains("/v1/tools/apply_review_patch")
+    }
+}
+
+test "v0.4.0 global skill installer, auto OVERVIEW.md, mobile TUI full action parity, ephemeral UI & apply_review_patch" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test, std.sys.SystemStdio, std.sys.Net.Live } {
+        // 1. Global `florque` bootstrapper skill installer (`mem install-global --home /mem/home`)
+        let ig_out = run_install_global_json(.Some("/mem/home"))?
+        assert ig_out.contains("\"status\": \"success\"")
+        assert std.sys.Fs.exists("/mem/home/.agents/skills/florque/SKILL.md")?
+        let gskill_txt = std.sys.Fs.read_text("/mem/home/.agents/skills/florque/SKILL.md")?
+        assert gskill_txt.contains("name: florque")
+        assert gskill_txt.contains("mem ui")
+        assert gskill_txt.contains("mem tui --mobile")
+        assert gskill_txt.contains("diverge_options")
+        let claude_target = std.sys.Fs.read_link("/mem/home/.claude/skills/florque") ?? ""
+        assert claude_target == "../../.agents/skills/florque"
+
+        // 2. Sharded store auto-generates GitHub-mobile `.agents/memory/OVERVIEW.md` on every flush
+        let ont = parse_ontology_yaml(EMBEDDED_WORKGRAPH_LITE_YAML)?
+        let store = GraphStore.open("/mem/mobile/.agents/memory/shards", ont, false)?
+        let eng = OntologyEngine { ontology: ont.clone(), store, actor: .Some("rex-mobile") }
+
+        let _ = eng.remember_batch_json(
+            std.json.Value.parse(r#"[
+                {"class":"Project","id":"proj-sw","title":"Seamwood Tactics","summary":"Mobile + desktop tactical RPG","status":"active"},
+                {"class":"Goal","id":"goal-fps","title":"60 FPS on iPhone","summary":"Zero frame drops during combat","part_of":"proj-sw","status":"active"},
+                {"class":"Document","id":"doc-ui","title":"Radial Action Wheel UI","summary":"Tap-and-drag radial wheel for abilities","kind":"adr","part_of":"proj-sw","status":"active"}
+            ]"#)?,
+            false,
+        )?
+        let _ = eng.remember_with_mode_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"wi-p1","title":"Add radial haptic snap","summary":"Haptic tick on sector change","kind":"task","part_of":"proj-sw","serves":["goal-fps"]}"#)?,
+            true,
+        )?
+        let _ = eng.remember_with_mode_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"wi-junk","title":"Unwanted popup modal","summary":"Draft to reject","kind":"task","part_of":"proj-sw"}"#)?,
+            true,
+        )?
+        let _ = eng.remember_with_mode_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"wi-p2","title":"Ship mobile HUD layout","summary":"46-col compact cards","kind":"task","part_of":"proj-sw","serves":["goal-fps"]}"#)?,
+            true,
+        )?
+
+        assert std.sys.Fs.exists("/mem/mobile/.agents/memory/OVERVIEW.md")?
+        let ov_md = std.sys.Fs.read_text("/mem/mobile/.agents/memory/OVERVIEW.md")?
+        assert ov_md.contains("```mermaid")
+        assert ov_md.contains("flowchart LR")
+        assert ov_md.contains("## Pending review")
+        assert ov_md.contains("wi-p1")
+        assert ov_md.contains("doc-ui")
+
+        // 3. Mobile TUI (`mobile: true` -> 46 cols `mobile_compact`) + full action parity (`rigidity`, `approve`, `reject`)
+        let mob_render_opt = handle_mcp_jsonrpc_line(
+            mut eng,
+            r#"{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"tui_render","arguments":{"mobile":true}}}"#,
+        )
+        assert mob_render_opt.is_some()
+        if mob_render_opt is .Some(mr) {
+            assert mr.contains("\"isError\":false")
+            assert mr.contains("mobile_compact")
+        }
+
+        // Verify directrender line width <= 46 chars on mobile TUI
+        let st_mob = TuiSessionState { selected_id: "doc-ui", col_idx: 2u64 }
+        let (mob_screen, _, _, mob_hits) = render_tui_frame(
+            eng,
+            mut st_mob,
+            46u64,
+            26u64,
+            TuiRenderOpts { width: 46u64, height: 26u64, use_ansi: false, as_json: false },
+            "/mem/mobile",
+        )
+        for ln in mob_screen.lines() {
+            if !ln.is_empty() {
+                let char_cnt: u64 = 0u64
+                for _ in ln.chars() { char_cnt += 1u64 }
+                assert char_cnt <= 46u64
+            }
+        }
+        assert !mob_hits.is_empty()
+
+        // Toggle `doc-ui` rigidity (`soft -> hard`), approve `wi-p1`, and reject `wi-junk` via `tui_act`
+        let _ = handle_mcp_jsonrpc_line(
+            mut eng,
+            r#"{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"tui_act","arguments":{"action":"rigidity:doc-ui","mobile":true}}}"#,
+        )
+        assert node_effective_rigidity(eng.require_node("doc-ui")?) == "hard"
+
+        let _ = handle_mcp_jsonrpc_line(
+            mut eng,
+            r#"{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"tui_act","arguments":{"action":"approve:wi-p1","mobile":true}}}"#,
+        )
+        let wi_p1_after = eng.require_node("wi-p1")?
+        assert (if wi_p1_after.props.get_view("status") is .Some(sv) { sv.as_text() } else { "" }) == "active"
+
+        let _ = handle_mcp_jsonrpc_line(
+            mut eng,
+            r#"{"jsonrpc":"2.0","id":44,"method":"tools/call","params":{"name":"tui_act","arguments":{"action":"reject:wi-junk","mobile":true}}}"#,
+        )
+        let wi_junk_after = eng.require_node("wi-junk")?
+        assert (if wi_junk_after.props.get_view("status") is .Some(sv) { sv.as_text() } else { "" }) == "archived"
+
+        // 4. HTTP `/api/ping`, `/api/approve` pure rigidity toggle & discard (`status: "rejected"`), ephemeral UI dry-run, and `apply_review_patch`
+        let ping_http = route_http_request(mut eng, "GET /api/ping HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", "http://127.0.0.1:9000", .None)
+        assert ping_http.contains("200 OK")
+        assert ping_http.contains("\"status\":\"ok\"")
+
+        let rig_http = route_http_request(
+            mut eng,
+            "POST /api/approve HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n\r\n{\"id\":\"doc-ui\",\"rigidity\":\"soft\"}",
+            "http://127.0.0.1:9000",
+            .None,
+        )
+        assert rig_http.contains("200 OK")
+        assert node_effective_rigidity(eng.require_node("doc-ui")?) == "soft"
+
+        let eph_dry = run_ephemeral_ui_json(eng, [], EphemeralUiLaunchOpts { dry_run: true })?
+        assert eph_dry.contains("\"mode\": \"ephemeral_live\"")
+        assert eph_dry.contains(".ui.json")
+        assert eph_dry.contains("_serve-ephemeral")
+
+        let snap_out = run_serverless_ui_json(eng, ServerlessUiOpts {
+            out_override: .Some("/mem/mobile/snap.html"),
+            open_viewer: false,
+            dry_run: false,
+        })?
+        assert snap_out.contains("\"servers_started\": 0")
+        assert std.sys.Fs.exists("/mem/mobile/snap.html")?
+
+        let apply_mcp = handle_mcp_jsonrpc_line(
+            mut eng,
+            r#"{"jsonrpc":"2.0","id":45,"method":"tools/call","params":{"name":"apply_review_patch","arguments":{"patch":"florque apply: approve wi-p2; rigidity doc-ui=hard; done wi-p2=commit:9f8e7d6","dir":"/mem/mobile"}}}"#,
+        )
+        assert apply_mcp.is_some()
+        if apply_mcp is .Some(am) {
+            assert am.contains("\"isError\":false")
+            assert am.contains("applied_clauses")
+            assert am.contains("wi-p2")
+        }
+
+        // Reopen from disk to prove 100% shard + OVERVIEW.md persistence
+        let disk_st = GraphStore.open("/mem/mobile/.agents/memory/shards", ont, true)?
+        let disk_eng = OntologyEngine { ontology: ont, store: disk_st }
+        assert node_effective_rigidity(disk_eng.require_node("doc-ui")?) == "hard"
+        let wi_p2_done = disk_eng.require_node("wi-p2")?
+        assert (if wi_p2_done.props.get_view("status") is .Some(sv) { sv.as_text() } else { "" }) == "done"
+        let ov_md_after = std.sys.Fs.read_text("/mem/mobile/.agents/memory/OVERVIEW.md")?
+        assert ov_md_after.contains("`hard`")
     }
 }

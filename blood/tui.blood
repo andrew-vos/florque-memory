@@ -267,7 +267,8 @@ priv fn build_tui_columns(eng: OntologyEngine, filter_q: str) -> Vec<Vec<StoredN
     let cols: Vec<Vec<StoredNode>> = [[], [], [], []]
     let qlow = ascii_lower(filter_q.trim())
     for n in eng.store.nodes {
-        if tui_node_status(n) != "archived" {
+        let nst = tui_node_status(n)
+        if nst != "archived" && nst != "superseded" && nst != "rejected" {
             let matches = if qlow.is_empty() {
                 true
             } else {
@@ -501,6 +502,52 @@ pub fn apply_tui_action(
                 .Err(e) => st.last_notice = e.message,
             }
         }
+    } else if act == "reject" || act == "x" || act.starts_with("reject:") {
+        let target_id = if act.starts_with("reject:") {
+            act[7..act.len()].trim()
+        } else {
+            st.selected_id.clone()
+        }
+        if target_id.is_empty() {
+            st.last_notice = "No card selected to reject."
+        } else {
+            match try eng.reject_json(target_id) {
+                .Ok(_) => st.last_notice = "Rejected ${target_id} (archived).",
+                .Err(e) => st.last_notice = e.message,
+            }
+        }
+    } else if act == "rigidity" || act == "g" || act == "t" || act.starts_with("rigidity:") {
+        let (target_id, explicit_rig): (str, Option<str>) = if act.starts_with("rigidity:") {
+            let tail = act[9..act.len()].trim()
+            let col_opt: Option<u64> = try { .Some(tail.find(":")?) } catch { NotFound { .. } => .None }
+            let eq_opt: Option<u64> = try { .Some(tail.find("=")?) } catch { NotFound { .. } => .None }
+            let sep_opt: Option<u64> = match (col_opt, eq_opt) {
+                (.Some(a), .Some(b)) => .Some(std.num.min<u64>(a, b)),
+                (.Some(a), .None) => .Some(a),
+                (.None, .Some(b)) => .Some(b),
+                (.None, .None) => .None,
+            }
+            if sep_opt is .Some(at) {
+                let lhs = tail[0..at].trim()
+                let rhs = tail[at + 1u64..tail.len()].trim()
+                let eff_id = if lhs.is_empty() { st.selected_id.clone() } else { lhs }
+                (eff_id, if rhs.is_empty() { .None } else { .Some(rhs) })
+            } else if tail == "hard" || tail == "soft" || tail == "bet" {
+                (st.selected_id.clone(), .Some(tail))
+            } else {
+                (tail, .None)
+            }
+        } else {
+            (st.selected_id.clone(), .None)
+        }
+        if target_id.is_empty() {
+            st.last_notice = "No card selected to toggle rigidity."
+        } else {
+            match try toggle_node_rigidity(mut eng, target_id.clone(), explicit_rig) {
+                .Ok(new_r) => st.last_notice = "Rigidity for ${target_id} set to ${new_r}.",
+                .Err(e) => st.last_notice = e.message,
+            }
+        }
     } else if act == "done" || act == "d" || act.starts_with("done:") {
         let target_id = if act.starts_with("done:") {
             act[5..act.len()].trim()
@@ -595,8 +642,9 @@ pub fn render_tui_frame(
     opts: TuiRenderOpts,
     repo_dir: str,
 ) -> (str, u64, Vec<str>, Vec<TuiHitBox>) needs { std.sys.Fs } {
-    let w_clamped = std.num.clamp<u64>(total_width, 54u64, 200u64)
-    let h_clamped = std.num.clamp<u64>(total_height, 18u64, 80u64)
+    let w_clamped = std.num.clamp<u64>(total_width, 38u64, 200u64)
+    let h_clamped = std.num.clamp<u64>(total_height, 16u64, 80u64)
+    let is_mobile = w_clamped < 68u64
     let is_wide = w_clamped >= 108u64
     let pal = build_tui_palette(opts)
 
@@ -620,32 +668,42 @@ pub fn render_tui_frame(
     let bdr_l = "${pal.bdr_dim}│${pal.rst}"
     let bdr_r = "${pal.bdr_dim}│${pal.rst}"
 
-    // Top Frame & Clickable HUD Bar (Rows 1..3)
+    // Top Frame & Clickable HUD Bar
     lines.push("${pal.bdr_dim}╭${repeat_str("─", inner_total)}╮${pal.rst}")
-    let filter_disp = if st.filter_query.is_empty() { "" } else { " · /${st.filter_query}" }
-    let imp_pill = if st.blast_on { "[b ⚡ Impact: ON (${blast_ids.len()})]" } else { "[b Impact: off]" }
-    let hud_raw = if is_wide {
-        " ◆ Florque TUI · ${eng.ontology.name} (${eng.store.nodes.len()})   [1 Map]  [2 Pending (${pending_cnt})]  [3 Context]   ${imp_pill}${filter_disp}"
+    if is_mobile {
+        let m_imp = if st.blast_on { "ON(${blast_ids.len()})" } else { "off" }
+        let m_row1 = " ◆ Florque(${eng.store.nodes.len()}) · Pend:${pending_cnt} · Imp:${m_imp}"
+        let m_row2 = " [1:Map]  [2:Pending(${pending_cnt})]  [3:Impact]"
+        lines.push("${bdr_l}${pal.hdr_bg}${pal.bold}${pal.fg_ink}${pad_or_trunc_cells(m_row1, inner_total)}${pal.rst}${bdr_r}")
+        lines.push("${bdr_l}${pal.hdr_bg}${pal.fg_cyan}${pad_or_trunc_cells(m_row2, inner_total)}${pal.rst}${bdr_r}")
+        hits.push(TuiHitBox { x0: 2u64, x1: 10u64, y: 3u64, action: "tab:map" })
+        hits.push(TuiHitBox { x0: 12u64, x1: 27u64, y: 3u64, action: "tab:pending" })
+        hits.push(TuiHitBox { x0: 29u64, x1: w_clamped - 2u64, y: 3u64, action: "blast" })
     } else {
-        " ◆ Florque · ${eng.ontology.name}  [1 Map] [2 Pend:${pending_cnt}] [3 Ctx] ${imp_pill}"
-    }
-    lines.push("${bdr_l}${pal.hdr_bg}${pal.bold}${pal.fg_ink}${pad_or_trunc_cells(hud_raw, inner_total)}${pal.rst}${bdr_r}")
-    // Register approximate top-bar pill hitboxes on Row 2
-    let p1_opt: Option<u64> = try { .Some(hud_raw.find("[1 Map")?) } catch { NotFound { .. } => .None }
-    if p1_opt is .Some(p1) {
-        hits.push(TuiHitBox { x0: p1 + 1u64, x1: p1 + 8u64, y: 2u64, action: "tab:map" })
-    }
-    let p2_opt: Option<u64> = try { .Some(hud_raw.find("[2 Pend")?) } catch { NotFound { .. } => .None }
-    if p2_opt is .Some(p2) {
-        hits.push(TuiHitBox { x0: p2 + 1u64, x1: p2 + 16u64, y: 2u64, action: "tab:pending" })
-    }
-    let p3_opt: Option<u64> = try { .Some(hud_raw.find("[3 C")?) } catch { NotFound { .. } => .None }
-    if p3_opt is .Some(p3) {
-        hits.push(TuiHitBox { x0: p3 + 1u64, x1: p3 + 12u64, y: 2u64, action: "tab:context" })
-    }
-    let pb_opt: Option<u64> = try { .Some(hud_raw.find("[b ")?) } catch { NotFound { .. } => .None }
-    if pb_opt is .Some(pb) {
-        hits.push(TuiHitBox { x0: pb + 1u64, x1: w_clamped - 2u64, y: 2u64, action: "blast" })
+        let filter_disp = if st.filter_query.is_empty() { "" } else { " · /${st.filter_query}" }
+        let imp_pill = if st.blast_on { "[b ⚡ Impact: ON (${blast_ids.len()})]" } else { "[b Impact: off]" }
+        let hud_raw = if is_wide {
+            " ◆ Florque TUI · ${eng.ontology.name} (${eng.store.nodes.len()})   [1 Map]  [2 Pending (${pending_cnt})]  [3 Context]   ${imp_pill}${filter_disp}"
+        } else {
+            " ◆ Florque · ${eng.ontology.name}  [1 Map] [2 Pend:${pending_cnt}] [3 Ctx] ${imp_pill}"
+        }
+        lines.push("${bdr_l}${pal.hdr_bg}${pal.bold}${pal.fg_ink}${pad_or_trunc_cells(hud_raw, inner_total)}${pal.rst}${bdr_r}")
+        let p1_opt: Option<u64> = try { .Some(hud_raw.find("[1 Map")?) } catch { NotFound { .. } => .None }
+        if p1_opt is .Some(p1) {
+            hits.push(TuiHitBox { x0: p1 + 1u64, x1: p1 + 8u64, y: 2u64, action: "tab:map" })
+        }
+        let p2_opt: Option<u64> = try { .Some(hud_raw.find("[2 Pend")?) } catch { NotFound { .. } => .None }
+        if p2_opt is .Some(p2) {
+            hits.push(TuiHitBox { x0: p2 + 1u64, x1: p2 + 16u64, y: 2u64, action: "tab:pending" })
+        }
+        let p3_opt: Option<u64> = try { .Some(hud_raw.find("[3 C")?) } catch { NotFound { .. } => .None }
+        if p3_opt is .Some(p3) {
+            hits.push(TuiHitBox { x0: p3 + 1u64, x1: p3 + 12u64, y: 2u64, action: "tab:context" })
+        }
+        let pb_opt: Option<u64> = try { .Some(hud_raw.find("[b ")?) } catch { NotFound { .. } => .None }
+        if pb_opt is .Some(pb) {
+            hits.push(TuiHitBox { x0: pb + 1u64, x1: w_clamped - 2u64, y: 2u64, action: "blast" })
+        }
     }
     lines.push("${pal.bdr_dim}├${repeat_str("─", inner_total)}┤${pal.rst}")
 
@@ -830,12 +888,21 @@ pub fn render_tui_frame(
         lines.push("${pal.bdr_dim}├${repeat_str("─", w0)}┴${repeat_str("─", w1)}┴${repeat_str("─", w2)}┴${repeat_str("─", w3)}┤${pal.rst}")
     } else {
         // Narrow Split-Pane Focused Column Mode (`< 108` columns, e.g. Rex 40% side pane!)
-        let tab_names: Vec<str> = [
-            "1.Goals(${cols[0].len()})",
-            "2.Tasks(${cols[1].len()})",
-            "3.Proof(${cols[2].len()})",
-            "4.System(${cols[3].len()})",
-        ]
+        let tab_names: Vec<str> = if is_mobile {
+            [
+                "Goal(${cols[0].len()})",
+                "Task(${cols[1].len()})",
+                "Prf(${cols[2].len()})",
+                "Sys(${cols[3].len()})",
+            ]
+        } else {
+            [
+                "1.Goals(${cols[0].len()})",
+                "2.Tasks(${cols[1].len()})",
+                "3.Proof(${cols[2].len()})",
+                "4.System(${cols[3].len()})",
+            ]
+        }
         let tab_w = inner_total / 4u64
         let tab_rem = inner_total - (tab_w * 4u64)
         let tab_bar = ""
@@ -917,13 +984,20 @@ pub fn render_tui_frame(
                 tree_lines.push("└─ (no cross-links recorded yet)")
             }
 
+            let has_rig_tag = sel.cls.contains("Decision") || sel.cls.contains("Document") || sel.cls.contains("Guideline")
+                || sel.props.contains("rigidity") || sel.props.contains("dom_rigidity") || sel.extra.contains("rigidity")
+            let rig_badge = if has_rig_tag { " [${ascii_upper(node_effective_rigidity(sel))}]" } else { "" }
             let sum_s = tui_node_summary(sel)
-            let act_pills = " Actions: [a Approve]  [A Approve all]  [d Done HEAD]"
+            let act_pills = if is_mobile {
+                " [✓Ok] [✕No] [⚑Hard] [✓Done] [⚡Imp]"
+            } else {
+                " [a Approve] [x Reject] [g Hard/Soft] [d Done]"
+            }
 
             if is_wide {
                 let left_w = (inner_total - 1u64) * 56u64 / 100u64
                 let right_w = (inner_total - 1u64) - left_w
-                let l0 = " ${gl} ${sel.id} (${tui_short_type(sel.cls)} · ${st_word}): ${tui_node_title(sel)}"
+                let l0 = " ${gl} ${sel.id} (${tui_short_type(sel.cls)} · ${st_word})${rig_badge}: ${tui_node_title(sel)}"
                 let l1 = if sum_s.is_empty() { " (no summary)" } else { " ${sum_s}" }
                 let r_hdr = if st.blast_on { " ⚡ Impact & links (${blast_ids.len()} touched)" } else { " ◆ Relationship tree" }
                 let r1 = " ${tree_lines[0]}"
@@ -933,11 +1007,12 @@ pub fn render_tui_frame(
                 lines.push("${bdr_l}${pal.fg_ink}${pad_or_trunc_cells(l1, left_w)}${pal.rst}${bdr_l}${pal.fg_cyan}${pad_or_trunc_cells(r1, right_w)}${pal.rst}${bdr_r}")
                 let action_row_y = lines.len() + 1u64
                 lines.push("${bdr_l}${pal.fg_emerald}${pad_or_trunc_cells(act_pills, left_w)}${pal.rst}${bdr_l}${pal.fg_violet}${pad_or_trunc_cells(r2, right_w)}${pal.rst}${bdr_r}")
-                hits.push(TuiHitBox { x0: 11u64, x1: 22u64, y: action_row_y, action: "approve" })
-                hits.push(TuiHitBox { x0: 24u64, x1: 39u64, y: action_row_y, action: "approve:all" })
-                hits.push(TuiHitBox { x0: 41u64, x1: 55u64, y: action_row_y, action: "done" })
+                hits.push(TuiHitBox { x0: 3u64, x1: 13u64, y: action_row_y, action: "approve" })
+                hits.push(TuiHitBox { x0: 15u64, x1: 24u64, y: action_row_y, action: "reject" })
+                hits.push(TuiHitBox { x0: 26u64, x1: 38u64, y: action_row_y, action: "rigidity" })
+                hits.push(TuiHitBox { x0: 40u64, x1: 47u64, y: action_row_y, action: "done" })
             } else {
-                let l0 = " ${gl} ${sel.id} (${st_word}): ${tui_node_title(sel)}"
+                let l0 = " ${gl} ${sel.id} (${st_word})${rig_badge}: ${tui_node_title(sel)}"
                 lines.push("${bdr_l}${pal.bold}${pal.fg_cyan}${pad_or_trunc_cells(l0, inner_total)}${pal.rst}${bdr_r}")
                 if !sum_s.is_empty() {
                     lines.push("${bdr_l}${pal.fg_ink}${pad_or_trunc_cells(" ${sum_s}", inner_total)}${pal.rst}${bdr_r}")
@@ -945,9 +1020,18 @@ pub fn render_tui_frame(
                 lines.push("${bdr_l}${pal.fg_gold}${pad_or_trunc_cells(" ${tree_lines[0]}", inner_total)}${pal.rst}${bdr_r}")
                 let action_row_y = lines.len() + 1u64
                 lines.push("${bdr_l}${pal.fg_emerald}${pad_or_trunc_cells(act_pills, inner_total)}${pal.rst}${bdr_r}")
-                hits.push(TuiHitBox { x0: 11u64, x1: 22u64, y: action_row_y, action: "approve" })
-                hits.push(TuiHitBox { x0: 24u64, x1: 39u64, y: action_row_y, action: "approve:all" })
-                hits.push(TuiHitBox { x0: 41u64, x1: 54u64, y: action_row_y, action: "done" })
+                if is_mobile {
+                    hits.push(TuiHitBox { x0: 3u64, x1: 7u64, y: action_row_y, action: "approve" })
+                    hits.push(TuiHitBox { x0: 9u64, x1: 13u64, y: action_row_y, action: "reject" })
+                    hits.push(TuiHitBox { x0: 15u64, x1: 21u64, y: action_row_y, action: "rigidity" })
+                    hits.push(TuiHitBox { x0: 23u64, x1: 29u64, y: action_row_y, action: "done" })
+                    hits.push(TuiHitBox { x0: 31u64, x1: 38u64, y: action_row_y, action: "blast" })
+                } else {
+                    hits.push(TuiHitBox { x0: 3u64, x1: 13u64, y: action_row_y, action: "approve" })
+                    hits.push(TuiHitBox { x0: 15u64, x1: 24u64, y: action_row_y, action: "reject" })
+                    hits.push(TuiHitBox { x0: 26u64, x1: 38u64, y: action_row_y, action: "rigidity" })
+                    hits.push(TuiHitBox { x0: 40u64, x1: 47u64, y: action_row_y, action: "done" })
+                }
             }
 
             let stale = check_stale_docs_for_ids(eng, repo_dir, .Some([sel.id.clone()]))
@@ -965,9 +1049,11 @@ pub fn render_tui_frame(
     }
 
     let keys_bar = if is_wide {
-        " [h/j/k/l] move  [mouse] click/scroll  [b] impact  [a/A] approve  [d] done(HEAD)  [/] search  [1-3] view  [q] quit"
+        " [h/j/k/l] move  [mouse] click  [b] impact  [a/A] approve  [x] reject  [g] hard/soft  [d] done  [/] search  [q] quit"
+    } else if is_mobile {
+        " h/l:col j/k:mv a:ok x:no g:lock d:done q:quit"
     } else {
-        " [h/l] col [j/k] card [b] impact [a] approve [d] done [/] find [q] quit"
+        " [h/l] col [j/k] card [a] ok [x] no [g] lock [d] done [b] imp [/] find [q] quit"
     }
     lines.push("${pal.bdr_dim}├${repeat_str("─", inner_total)}┤${pal.rst}")
     lines.push("${bdr_l}${pal.hdr_bg}${pal.fg_muted}${pad_or_trunc_cells(keys_bar, inner_total)}${pal.rst}${bdr_r}")
@@ -1011,11 +1097,18 @@ pub fn run_tui_nonblocking(
         return screen
     }
 
+    let layout_mode = if eff_opts.width >= 108u64 {
+        "wide_swimlanes"
+    } else if eff_opts.width < 68u64 {
+        "mobile_compact"
+    } else {
+        "narrow_focused"
+    }
     let w = std.json.Writer.new()
     w.begin_object()
     w.field_str("status", "success")
     w.field_str("mode", "non_blocking")
-    w.field_str("layout", if eff_opts.width >= 108u64 { "wide_swimlanes" } else { "narrow_focused" })
+    w.field_str("layout", layout_mode)
     w.field_str("tab", st.tab)
     w.field_str("selected_id", st.selected_id)
     w.field_u64("col_idx", st.col_idx)
@@ -1106,9 +1199,13 @@ pub fn run_tui_interactive_tty(
         )
     }
 
+    std.sys.Process.ignore_sigpipe()
     let st = load_tui_session(eng.store.path)
     // Enter alternate screen, hide cursor, enable SGR mouse clicks & scrollwheel
-    std.sys.Stdio.write_out("\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h") ?? ()
+    if (try std.sys.Stdio.write_out("\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h")).is_err() {
+        if saved_stty is .Some(prev) { let _ = try_stty_tty([prev]) }
+        return ""
+    }
     let buf = std.bytes.Bytes.with_capacity(64u64)
     let filter_input_mode = false
     let last_fp = if eng.store.path == ":memory:" { "" } else { store_disk_fingerprint(eng.store.path, eng.ontology.schema_hash) }
@@ -1117,6 +1214,8 @@ pub fn run_tui_interactive_tty(
     let last_hits: Vec<TuiHitBox> = []
     let needs_redraw = true
     let tick_cnt: u64 = 0u64
+    let fast_eof_streak: u64 = 0u64
+    let mono_timer = std.time.Timer.start()
 
     loop (running: bool = true) {
         if !running { break }
@@ -1127,13 +1226,34 @@ pub fn run_tui_interactive_tty(
             last_hits = hits
             // DEC Mode 2026 synchronized update eliminates terminal tearing over SSH
             let frame = "\x1b[?2026h\x1b[H\x1b[2J${screen}\x1b[?2026l"
-            std.sys.Stdio.write_out(frame) ?? ()
+            // If stdout pipe/PTY closed (dropped SSH / SIGHUP), break immediately instead of spinning!
+            if (try std.sys.Stdio.write_out(frame)).is_err() {
+                break
+            }
             needs_redraw = false
         }
 
         buf.clear()
-        let n_read = std.sys.Stdio.read_in_max(mut buf, 32u64) ?? 0u64
+        let t_before = mono_timer.elapsed_ms()
+        let read_res = try std.sys.Stdio.read_in_max(mut buf, 32u64)
+        let t_after = mono_timer.elapsed_ms()
+        let .Ok(n_read) = move read_res else {
+            // Controlling PTY closed (EIO / broken SSH connection) -> exit cleanly!
+            break
+        }
         if n_read == 0u64 {
+            if !std.sys.Stdio.is_tty(0i32) || !std.sys.Stdio.is_tty(1i32) {
+                break
+            }
+            if t_after >= t_before && (t_after - t_before) < 10u64 {
+                fast_eof_streak += 1u64
+                if fast_eof_streak >= 25u64 {
+                    // Revoked PTY returning immediate 0-byte EOF without VTIME=200ms wait -> exit cleanly!
+                    break
+                }
+            } else {
+                fast_eof_streak = 0u64
+            }
             // 200ms idle tick: check disk fingerprint for live agent updates & periodic window resize
             tick_cnt += 1u64
             if eng.store.path != ":memory:" {
@@ -1157,6 +1277,7 @@ pub fn run_tui_interactive_tty(
             }
             continue(true)
         }
+        fast_eof_streak = 0u64
 
         let bv = buf.view_of()
         let b0 = bv[0]
@@ -1205,6 +1326,8 @@ pub fn run_tui_interactive_tty(
             else if b0 == 'b' { apply_tui_action(mut eng, mut st, "blast", repo_dir) }
             else if b0 == 'a' { apply_tui_action(mut eng, mut st, "approve", repo_dir) }
             else if b0 == 'A' { apply_tui_action(mut eng, mut st, "approve:all", repo_dir) }
+            else if b0 == 'x' { apply_tui_action(mut eng, mut st, "reject", repo_dir) }
+            else if b0 == 'g' || b0 == 't' { apply_tui_action(mut eng, mut st, "rigidity", repo_dir) }
             else if b0 == 'd' { apply_tui_action(mut eng, mut st, "done", repo_dir) }
             else if b0 == 'c' { apply_tui_action(mut eng, mut st, "clear", repo_dir) }
             else if b0 == '/' {

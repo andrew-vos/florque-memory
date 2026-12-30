@@ -8,10 +8,12 @@ description: >-
   Project or nest inside an Initiative, while marking work `done` still requires a Deliverable.
 
 enums:
-  Status: [proposed, active, done, cancelled, archived]
+  Status: [proposed, active, done, superseded, cancelled, archived]
   WorkKind: [initiative, epic, task, bug]
   DeliverableKind: [commit, pull_request, document, other]
   DocKind: [spec, design, adr, guideline, reference]
+  Rigidity: [hard, soft, bet]
+  Aspect: [voice, ui, gameplay, arch, ops]
 
 types:
   Project:
@@ -78,7 +80,10 @@ types:
       summary: {required: true}
       status: {type: Status, required: true}
       kind: {type: DocKind, required: true}
+      rigidity: {type: Rigidity}
+      aspect: {type: Aspect}
       uri: {}
     links:
       part_of: {to: Project, required: true}
       about: {to: [Project, Goal, WorkItem, Deliverable], many: true}
+      supersedes: {to: Document, many: true}

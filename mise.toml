@@ -23,7 +23,7 @@ description = "Run Blood soundness, style, and dead-code lints"
 run = "make lint"
 
 [tasks.test]
-description = "Run all 16 native Blood unit, MemFs integration, and property test suites"
+description = "Run all 18 native Blood unit, MemFs integration, and property test suites"
 run = "make test"
 
 [tasks.check-all]
@@ -51,8 +51,8 @@ description = "Start the live HTML visual app and OpenAPI server on http://127.0
 run = "make serve"
 
 [tasks.ui]
-description = "Alias for mise run serve"
-run = "make serve"
+description = "Open the implicit live-saving ephemeral browser UI (auto-shuts down 6s after close)"
+run = "make ui"
 
 [tasks.tui]
 description = "Render or interact with the 4-column terminal memory board (mem tui)"
@@ -75,5 +75,5 @@ description = "Run 6-point workspace diagnostics against the current folder"
 run = "make doctor"
 
 [tasks.install-local]
-description = "Install dist/mem into ~/.local/bin/mem and initialize skills"
+description = "Install dist/mem into ~/.local/bin/mem and global ~/.agents/skills/florque bootstrapper"
 run = "make install-local"

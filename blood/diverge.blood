@@ -1,0 +1,1137 @@
+/// Zero-Command Anti-Reskin Creative Divergence & Conversational Pivot Engine (`v0.4.0`).
+/// - Auto-infers `aspect` (`voice | ui | gameplay | arch | ops`) and `rigidity` (`hard | soft | bet`)
+///   on Decisions, Documents, and Guidelines during `remember`, `remember-batch`, and `import`.
+/// - `mem diverge "<prompt>" [-n 8] [--aspect <a|auto>] [--fresh]` (`diverge_options` MCP & OpenAPI tool):
+///   detects English & Russian natural-language intent (including `"по новой"`, `"все хуйня"`, `"scrap"`,
+///   `"start over"`), keeps `voice` rules and `hard` invariants intact, masks `soft`/`bet` ADR bodies into
+///   short `anti_anchors` (preventing Pink-Elephant reskins), assigns `1..N` mandatory non-overlapping
+///   3-tier structural mechanisms, and generates a zero-history `blind_subagent_prompt`.
+/// - `mem brief "<topic>" --wild [--drop <aspect>]` and `mem pivot "<chosen idea>" [--undo]`
+///   (`pivot_direction` MCP & OpenAPI tool): conversational direction shifts with 1-step `--undo`.
+namespace florque_memory
+
+pub struct DivergeOpts {
+    pub user_prompt: str
+    pub count_override: u64 = 0u64
+    pub aspect_arg: str = "auto"
+    pub force_fresh: bool = false
+}
+
+pub struct OrthogonalSlot {
+    pub slot_num: u64
+    pub tier: str
+    pub axis_name: str
+    pub mandatory_mechanism: str
+    pub forbidden_overlap: str
+}
+
+pub struct PivotOpts {
+    pub chosen_idea: str = ""
+    pub aspect_arg: str = "auto"
+    pub explicit_supersedes: Vec<str> = []
+    pub undo_mode: bool = false
+}
+
+@derive(Copy)
+pub struct BriefWildOpts {
+    pub limit: u64 = 5u64
+    pub wild: bool = false
+}
+
+/// Lowercases ASCII (`A..Z`) AND Russian Cyrillic (`А..Я`, `Ё`) so bilingual prompts match cleanly.
+pub fn unicode_lower_en_ru(s: str) -> str {
+    let out = ""
+    let pos: u64 = 0u64
+    while pos < s.len() {
+        let dec = std.text.decode_char(s, pos)
+        let cp: u32 = dec.c
+        let next_pos = pos + dec.len
+        if cp >= 65u32 && cp <= 90u32 {
+            let low_b = (cp + 32u32).to_u8()
+            out.push(std.text.from_utf8_lossy([low_b]))
+        } else if cp >= 0x0410u32 && cp <= 0x042Fu32 {
+            // Cyrillic uppercase А..Я (U+0410..U+042F) -> а..я (U+0430..U+044F)
+            let low_cp = cp + 0x20u32
+            let b0 = (0xC0u32 | (low_cp >> 6u32)).to_u8()
+            let b1 = (0x80u32 | (low_cp & 0x3Fu32)).to_u8()
+            out.push(std.text.from_utf8_lossy([b0, b1]))
+        } else if cp == 0x0401u32 {
+            // Ё (U+0401) -> ё (U+0451 = D1 91)
+            out.push(std.text.from_utf8_lossy([0xD1u8, 0x91u8]))
+        } else {
+            out.push(s[pos..next_pos])
+        }
+        pos = next_pos
+    }
+    out
+}
+
+priv fn contains_any_kw(hay: str, needles: Vec<str>) -> bool {
+    for nd in needles {
+        if hay.contains(nd) { return true }
+    }
+    false
+}
+
+/// Infers `aspect` (`voice | ui | gameplay | arch | ops`) from card text or natural-language prompt.
+pub fn infer_aspect_only(raw_text: str, default_aspect: str) -> str {
+    let low = unicode_lower_en_ru(raw_text)
+    if contains_any_kw(low, [
+        "humanizer", "copywriting", "prose", "tone of voice", "tone-of-voice",
+        "writing style", "brand voice", "editorial", "naming convention",
+        "anti-slop", "em-dash", "sentence case", "стиль текста", "копирайт", "тон текста",
+    ]) {
+        return "voice"
+    }
+    if contains_any_kw(low, [
+        "gameplay", "mechanic", "combat", "weapon", "enemy", "boss", "quest",
+        "pinball", "physics", "jump", "crafting", "loot", "deckbuild", "turn-based",
+        "arcade", "hitbox", "spawn", "механик", "игр", "бой", "боевк", "пинболл",
+        "уровен", "уровн", "персонаж", "враг", "квест", "физик", "геймпле",
+    ]) {
+        return "gameplay"
+    }
+    if contains_any_kw(low, [
+        "ui ", " ui", "ux", "hud", "tui", "gui", "screen", "modal", "drawer",
+        "sidebar", "button", "layout", "theme", "canvas", "menu", "toolbar",
+        "dialog", "split pane", "typography", "inspector", "onboarding",
+        "settings", "frontend", "css", "интерфейс", "экран", "меню", "гуй",
+        "кнопк", "окн", "дизайн", "верстк", "панел", "модал", "визуал",
+    ]) {
+        return "ui"
+    }
+    if contains_any_kw(low, [
+        "deploy", "docker", "container", "ci/cd", "github action", "systemd",
+        "kubernetes", "monitoring", "telemetry", "backup", "ssh tunnel",
+        "депло", "докер", "инфра", "мониторинг",
+    ]) {
+        return "ops"
+    }
+    if contains_any_kw(low, [
+        "save_version", "save format", "wire", "protocol", "schema", "migration",
+        "database", "jsonl", "shard", "index", "cache", "auth", "security",
+        "encryption", "memory budget", "parser", "compiler", "storage",
+        "архитектур", "база данных", "миграц", "протокол", "безопасн",
+    ]) {
+        return "arch"
+    }
+    default_aspect.clone()
+}
+
+/// Infers `(aspect, rigidity)` for Decision, Document, and Guideline cards when omitted by caller.
+pub fn infer_aspect_and_rigidity(raw_text: str) -> (str, str) {
+    let low = unicode_lower_en_ru(raw_text)
+    let aspect = infer_aspect_only(raw_text, "arch")
+    if aspect == "voice" {
+        return ("voice", "hard")
+    }
+    if contains_any_kw(low, [
+        "save_version", "backward compat", "backwards compat", "wire compat",
+        "migration", "must not corrupt", "data loss", "zero data loss",
+        "invariant", "security", "encryption", "deterministic", "memory budget",
+        "never push", "sha-256", "checksum", "non-negotiable", "hard constraint",
+    ]) {
+        return (aspect, "hard")
+    }
+    if contains_any_kw(low, [
+        "experiment", "hypothesis", "prototype", "spike", "bet:", "pilot",
+    ]) {
+        return (aspect, "bet")
+    }
+    (aspect, "soft")
+}
+
+/// True when `cls_name` is a Decision, Document, or Guideline governance class.
+pub fn is_decision_or_doc_class(cls_name: str) -> bool {
+    cls_name == "Decision"
+        || cls_name == "dom_Decision"
+        || cls_name == "Document"
+        || cls_name == "dom_Document"
+        || cls_name.ends_with("_Decision")
+        || cls_name.ends_with("_Document")
+}
+
+priv fn node_combined_text(n: StoredNode) -> str {
+    let title_s = if n.props.get_view("title") is .Some(tv) {
+        tv.as_text()
+    } else if n.props.get_view("name") is .Some(nv) {
+        nv.as_text()
+    } else {
+        ""
+    }
+    let sum_s = if n.props.get_view("summary") is .Some(sv) {
+        sv.as_text()
+    } else if n.props.get_view("description") is .Some(dv) {
+        dv.as_text()
+    } else {
+        ""
+    }
+    let rat_s = if n.props.get_view("rationale") is .Some(rv) { rv.as_text() } else { "" }
+    let uri_s = if n.props.get_view("uri") is .Some(uv) { uv.as_text() } else { "" }
+    "${n.id} ${title_s} ${sum_s} ${rat_s} ${uri_s}"
+}
+
+pub fn node_effective_aspect(n: StoredNode) -> str {
+    if n.props.get_view("aspect") is .Some(av) {
+        let s = av.as_text().trim()
+        if !s.is_empty() { return s }
+    }
+    if n.props.get_view("dom_aspect") is .Some(av) {
+        let s = av.as_text().trim()
+        if !s.is_empty() { return s }
+    }
+    if n.extra.get_view("aspect") is .Some(ev) {
+        let s = ev.as_text().trim()
+        if !s.is_empty() { return s }
+    }
+    let (asp, _) = infer_aspect_and_rigidity(node_combined_text(n))
+    asp
+}
+
+pub fn node_effective_rigidity(n: StoredNode) -> str {
+    if n.props.get_view("rigidity") is .Some(rv) {
+        let s = rv.as_text().trim()
+        if !s.is_empty() { return s }
+    }
+    if n.props.get_view("dom_rigidity") is .Some(rv) {
+        let s = rv.as_text().trim()
+        if !s.is_empty() { return s }
+    }
+    if n.extra.get_view("rigidity") is .Some(ev) {
+        let s = ev.as_text().trim()
+        if !s.is_empty() { return s }
+    }
+    let (_, rig) = infer_aspect_and_rigidity(node_combined_text(n))
+    rig
+}
+
+/// Populates default `aspect` and `rigidity` into `patch` during `remember` / `remember_batch`
+/// whenever a new Decision or Document card omits them.
+pub fn populate_default_governance_props(
+    ont: Ontology,
+    cls: ClassDef,
+    node_id: str,
+    mut patch: Map<str, PropVal>,
+) {
+    if !is_decision_or_doc_class(cls.name) { return }
+    let has_asp = patch.contains("aspect") || patch.contains("dom_aspect")
+    let has_rig = patch.contains("rigidity") || patch.contains("dom_rigidity")
+    if has_asp && has_rig { return }
+
+    let t = if patch.get_view("title") is .Some(v) {
+        v.as_text()
+    } else if patch.get_view("name") is .Some(v) {
+        v.as_text()
+    } else {
+        ""
+    }
+    let s = if patch.get_view("summary") is .Some(v) {
+        v.as_text()
+    } else if patch.get_view("description") is .Some(v) {
+        v.as_text()
+    } else {
+        ""
+    }
+    let r = if patch.get_view("rationale") is .Some(v) { v.as_text() } else { "" }
+    let u = if patch.get_view("uri") is .Some(v) { v.as_text() } else { "" }
+    let (inf_asp, inf_rig) = infer_aspect_and_rigidity("${node_id} ${t} ${s} ${r} ${u}")
+
+    if !has_asp {
+        let asp_slot_opt: Option<Slot> = if cls.find_slot("aspect") is .Some(sl) { .Some(sl) } else { cls.find_slot("dom_aspect") }
+        if asp_slot_opt is .Some(asl) {
+            let cast_a: Option<PropVal> = try cast_slot_json(asl, .Str { value: inf_asp }, ont)
+            if cast_a is .Some(apv) {
+                patch.insert(asl.name.clone(), move apv)
+            }
+        }
+    }
+    if !has_rig {
+        let rig_slot_opt: Option<Slot> = if cls.find_slot("rigidity") is .Some(sl) { .Some(sl) } else { cls.find_slot("dom_rigidity") }
+        if rig_slot_opt is .Some(rsl) {
+            let cast_r: Option<PropVal> = try cast_slot_json(rsl, .Str { value: inf_rig }, ont)
+            if cast_r is .Some(rpv) {
+                patch.insert(rsl.name.clone(), move rpv)
+            }
+        }
+    }
+}
+
+/// Detects radical reset intent in English & Russian prompts (`"по новой"`, `"все хуйня"`, `"scrap"`, `"start over"`).
+pub fn prompt_signals_fresh_reset(raw_prompt: str) -> bool {
+    let low = unicode_lower_en_ru(raw_prompt)
+    contains_any_kw(low, [
+        "по новой", "по-новой", "все хуйня", "всё хуйня", "выйти за рамки",
+        "за рамки", "с нуля", "заново", "передела", "выкинь", "без рескин", "не рескин",
+        "scrap", "start over", "from scratch", "blow it up", "burn it",
+        "throw out", "throw away", "rethink", "reinvent", "outside the box",
+        "out of the box", "wild", "radical", "no reskin", "not reskin",
+    ])
+}
+
+/// Extracts a requested option count `3..=12` from natural-language text (e.g. `"дай 8 вариантов"` -> `8`).
+pub fn extract_prompt_option_count(raw_prompt: str, fallback: u64) -> u64 {
+    for raw_tok in std.text.split_whitespace(raw_prompt) {
+        let cleaned = raw_tok.trim().replace(",", "").replace(".", "").replace(":", "")
+        let n_opt: Option<u64> = try std.num.parse_u64(cleaned)
+        if n_opt is .Some(nv) {
+            if nv >= 3u64 && nv <= 20u64 {
+                return std.num.clamp<u64>(nv, 3u64, 12u64)
+            }
+        }
+    }
+    std.num.clamp<u64>(fallback, 3u64, 12u64)
+}
+
+/// Extracts a short 2..6 word keyword label from a card title so masked `soft` ADRs never leak rationale prose!
+pub fn short_anti_anchor_label(n: StoredNode) -> str {
+    let raw_t = if n.props.get_view("title") is .Some(tv) {
+        tv.as_text()
+    } else if n.props.get_view("name") is .Some(nv) {
+        nv.as_text()
+    } else {
+        n.id.clone()
+    }
+    let words = std.text.split_whitespace(collapse_ws(raw_t))
+    let kept: Vec<str> = []
+    for w in words {
+        if kept.len() < 6u64 { kept.push(w.clone()) }
+    }
+    let short_t = std.text.join(kept, " ")
+    "${n.id} (${short_t})"
+}
+
+priv fn axis_catalog_for_tier(aspect: str, tier: str) -> Vec<(str, str, str)> {
+    if aspect == "gameplay" {
+        if tier == "canon_refinement" {
+            return [
+                ("Tightened Core Verb Feedback", "Sharpen anticipation, hit-stop, telegraphing, and risk-reward pacing inside the existing core loop.", "Must not alter camera dimensionality or primary control scheme."),
+                ("Tactical Resource Compression", "Collapse secondary cooldowns/meters into one high-tension shared resource decision per turn or encounter.", "No new UI menus or sub-screens; keep rules inside existing arena."),
+            ]
+        }
+        if tier == "orthogonal_mechanism_swap" {
+            return [
+                ("Indirect Environmental Puppeteering", "Player never attacks or moves targets directly; reshape terrain, currents, traps, or lighting to steer outcomes.", "Zero direct-damage buttons or standard cursor targeting."),
+                ("Asymmetric Time-Loop & Ghost Co-op", "Short deterministic rounds where your previous 15-second recordings replay physically alongside your current action.", "Must rely on temporal choreography rather than stat scaling."),
+                ("Spatial Deckless Physics Ricochet", "Replace discrete menu/slot selection with continuous momentum, bank-shots, and collision chains.", "No grid inventory or static turn menu."),
+                ("Diegetic Body/Equipment Topology", "Capabilities depend on physical attachment geometry, balance, or wiring on the vessel/character itself.", "No abstract skill-tree nodes or numeric level buffs."),
+                ("Predator-Prey Ecosystem Simulation", "Autonomous factions/creatures hunt, flee, and bargain with one another; player tips ecological equilibria.", "Encounters must not wait statically for player aggro."),
+                ("Information & Fog-of-Signal Deduction", "Victory hinges on acoustic/radar/trace deduction and bluffing before committing a single decisive strike.", "No full-map omniscient HUD."),
+            ]
+        }
+        return [
+            ("Kinetic Pinball / Tactile Contraption", "Turn the entire playfield into a high-energy physical pinball/pachinko machine with flippers, bumpers, and multiball chains.", "Zero traditional RPG/strategy movement."),
+            ("Rhythm / Harmonic Resonance Instrument", "Actions lock to live musical pulse and polyphonic chord combinations that physically resonate through the world.", "No un-timed spam clicking."),
+            ("Reverse-Role Dungeon / Boss Director", "Invert agency completely: player architects hazards, pacing, and lures against invading autonomous heroes.", "Player does not pilot a standard protagonist."),
+            ("3D Gravity / Orbital Slingshot", "Replace flat ground movement with orbital wells, tether grappling, and zero-g momentum conservation.", "No flat 2D floor walking."),
+            ("Destructible Voxel / Clay Diorama", "Every wall, tool, and hazard can be carved, melted, or fused dynamically as raw physical matter.", "No indestructible static level geometry."),
+            ("Conversational Radio / Diegetic Cockpit", "Played entirely through physical switches, periscope slits, and voice/signal intercepts inside a sealed cabin.", "Zero third-person overview camera."),
+        ]
+    }
+
+    if aspect == "arch" || aspect == "ops" {
+        if tier == "canon_refinement" {
+            return [
+                ("Hot-Path Batching & Cache Locality", "Eliminate redundant allocations and syscalls along the existing data path while keeping current file/API contracts.", "Keep existing storage layout and wire schema."),
+                ("Strict Idempotent State Guards", "Harden state transitions with deterministic sequence stamps and atomic write-ahead recovery.", "No new background daemons."),
+            ]
+        }
+        if tier == "orthogonal_mechanism_swap" {
+            return [
+                ("Append-Only Event-Sourced Log", "Store immutable domain facts in an append-only log and derive materialized views lazily on read.", "Zero in-place mutable row overwrites."),
+                ("Zero-Copy Memory-Mapped Immutable Arena", "Compile state into flat mmap-ready byte arenas with O(1) offset lookups and zero deserialization.", "No per-query text parsing."),
+                ("Content-Addressed Merkle DAG", "Identify every node/chunk by cryptographic hash so branching, deduplication, and sync become trivial set diffing.", "No mutable sequential primary keys."),
+                ("Compile-Time Codegen State Machine", "Shift runtime configuration/interpretation into ahead-of-time generated native code with static type guarantees.", "Zero runtime schema reflection."),
+                ("Deterministic Actor / Simulation Loop", "Single-threaded deterministic message tape driving isolated state machines with replayable crash reproduction.", "No shared-memory locks."),
+                ("Pull-Based Reactive Demand Graph", "Downstream consumers pull incremental dirty-flagged query slices on demand (Salsa/query-store style).", "No eager push invalidation storms."),
+            ]
+        }
+        return [
+            ("Zero-Server Peer-to-Peer CRDT Sync", "Eliminate central servers completely; peers merge conflict-free state lattices over git, SSH, or local multicast.", "No coordinator daemon."),
+            ("Ephemeral Stateless Capability Tokens", "Push session/workflow state into signed client-carried capability tokens so nodes hold zero mutable session storage.", "Zero server-side session tables."),
+            ("capability-Sandboxed WASM / Bytecode Cartridges", "Package logic + state snapshots as portable deterministic cartridges playable identically on browser, CLI, and edge.", "No host-OS-specific sidecars."),
+            ("Declarative Datalog / Constraint Solver Core", "Express validation, routing, and impact queries as pure relational rules evaluated by a tiny fixpoint solver.", "No hand-rolled imperative traversal loops."),
+            ("Time-Travel Copy-on-Write Snapshot Forking", "Every mutation mints an instant O(1) structural-sharing branch so speculative agent runs fork and discard for free.", "No destructive in-place writes."),
+            ("Hardware-Sympathetic SIMD Bitset Engine", "Represent graph adjacency and filters as dense cache-line bitsets scanned via branchless bitwise ops.", "No pointer-chasing object graphs."),
+        ]
+    }
+
+    // Default / `"ui"`: interaction paradigms guaranteed NEVER to degenerate into 10 CSS reskins!
+    if tier == "canon_refinement" {
+        return [
+            ("High-Density Inline Action Grid", "Eliminate modal popups and extra clicks by surfacing 1-keystroke actions and status pills directly on existing cards.", "Keep current navigation mental model; zero theme-only changes."),
+            ("Focused Single-Decision Rail", "Strip secondary panels and chrome so only one active decision card and its immediate live preview appear at once.", "Must change information density and flow, not colors."),
+        ]
+    }
+    if tier == "orthogonal_mechanism_swap" {
+        return [
+            ("Zero-UI Predictive Elimination", "Delete the dedicated screen/dashboard completely; surface micro-approvals inline inside the user's primary work stream only when drift occurs.", "Zero standalone management page."),
+            ("Direct-Manipulation Spatial Workbench", "Infinite zoomable 2D canvas where items cluster, snap, and wire together through physical proximity and drag gestures.", "No fixed table/column CRUD forms."),
+            ("Chorded Command Palette & Receipt Stream", "100% keyboard-driven command bar (`Cmd+K` / vim chords) paired with an append-only conversational receipt log.", "No persistent multi-column boxes."),
+            ("Scrubbable Non-Linear Timeline Ledger", "Horizontal time scrubber (like a film DAW) where users scrub history, inspect causal forks, and roll back visually.", "Time/causality is the primary axis, not static categories."),
+            ("Diegetic In-Context Overlay", "Embed live status badges, impact wires, and 1-click actions directly onto the underlying files, docs, or game viewport.", "No separate back-office admin app."),
+            ("Signal Patchbay & Matrix Router", "Modular input-to-output patch cables or compact crosspoint matrix showing live dependencies at a glance.", "No nested accordion trees."),
+        ]
+    }
+    [
+        ("Kinetic Tactile Contraption / Pinball Board", "Spring-loaded physical momentum, tactile switches, and spatial bumpers where triaging items feels like operating a physical arcade machine.", "Zero flat corporate SaaS cards."),
+        ("Polyphonic Sequencer / Instrument Surface", "Multi-track step grid and harmonic cues played rhythmically with instant chording and solo/mute lanes.", "No prose-heavy forms."),
+        ("3D Orbital / Gravity Constellation", "True depth, camera parallax, and gravitational clustering where tightly coupled systems orbit one another in 3D space.", "Break flat 2D grid planes completely."),
+        ("Tabletop War-Room Map & Physical Tokens", "Tactile cartographic map with stackable brass/paper tokens, territory boundaries, and removable lens filters.", "No standard web dashboard chrome."),
+        ("Freehand Ink & Tear-Off Sketchbook", "Spatial paper slips, margin annotations, and freehand connectors with zero rigid rectangular widget containers.", "No uniform box grid."),
+        ("Ambient Peripheral Ticker & Audio-Haptic HUD", "Ultra-compact edge strip + subtle sonic ticks requiring zero window focus while working full-screen elsewhere.", "Must fit in <48px peripheral band."),
+    ]
+}
+
+/// Deterministically allocates `N` (`3..=12`) non-overlapping 3-tier structural slots.
+pub fn build_orthogonal_slots(aspect: str, count: u64, fresh: bool) -> Vec<OrthogonalSlot> {
+    let n = std.num.clamp<u64>(count, 3u64, 12u64)
+    let t1_n: u64 = if fresh { 0u64 } else { std.num.max<u64>(1u64, (n * 20u64 + 50u64) / 100u64) }
+    let t3_n: u64 = if fresh {
+        (n + 1u64) / 2u64
+    } else {
+        std.num.max<u64>(1u64, (n * 35u64 + 50u64) / 100u64)
+    }
+    let t2_n: u64 = if n > t1_n + t3_n { n - t1_n - t3_n } else { 0u64 }
+    let adj_t3 = n - t1_n - t2_n
+
+    let cat1 = axis_catalog_for_tier(aspect, "canon_refinement")
+    let cat2 = axis_catalog_for_tier(aspect, "orthogonal_mechanism_swap")
+    let cat3 = axis_catalog_for_tier(aspect, "out_of_frame_wildcard")
+
+    let slots: Vec<OrthogonalSlot> = []
+    let ord: u64 = 1u64
+    for i in 0..t1_n {
+        let entry = cat1[i % cat1.len()].clone()
+        slots.push(OrthogonalSlot {
+            slot_num: ord,
+            tier: "canon_refinement",
+            axis_name: entry.0,
+            mandatory_mechanism: entry.1,
+            forbidden_overlap: entry.2,
+        })
+        ord += 1u64
+    }
+    for i in 0..t2_n {
+        let entry = cat2[i % cat2.len()].clone()
+        slots.push(OrthogonalSlot {
+            slot_num: ord,
+            tier: "orthogonal_mechanism_swap",
+            axis_name: entry.0,
+            mandatory_mechanism: entry.1,
+            forbidden_overlap: entry.2,
+        })
+        ord += 1u64
+    }
+    for i in 0..adj_t3 {
+        let entry = cat3[i % cat3.len()].clone()
+        slots.push(OrthogonalSlot {
+            slot_num: ord,
+            tier: "out_of_frame_wildcard",
+            axis_name: entry.0,
+            mandatory_mechanism: entry.1,
+            forbidden_overlap: entry.2,
+        })
+        ord += 1u64
+    }
+    slots
+}
+
+/// Runs the Zero-Command Anti-Reskin Divergence Engine (`mem diverge` / `diverge_options`).
+pub fn run_diverge_json(eng: OntologyEngine, opts: DivergeOpts) -> str {
+    let prompt_clean = collapse_ws(opts.user_prompt.trim())
+    let fresh = opts.force_fresh || prompt_signals_fresh_reset(prompt_clean)
+    let n_opts = if opts.count_override > 0u64 {
+        std.num.clamp<u64>(opts.count_override, 3u64, 12u64)
+    } else {
+        extract_prompt_option_count(prompt_clean, 8u64)
+    }
+    let aspect = if opts.aspect_arg.is_empty() || opts.aspect_arg == "auto" {
+        infer_aspect_only(prompt_clean, "ui")
+    } else {
+        ascii_lower(opts.aspect_arg.trim())
+    }
+
+    let voice_rules: Vec<(str, str, str)> = []
+    let hard_invariants: Vec<(str, str, str, str)> = []
+    let anti_anchors: Vec<str> = []
+    let masked_count: u64 = 0u64
+
+    for n in eng.store.nodes {
+        let st = if n.props.get_view(STATUS_SLOT) is .Some(sv) { sv.as_text() } else { "active" }
+        if st != "archived" && st != "superseded" && st != "rejected" && st != "cancelled" {
+            let is_gov = is_decision_or_doc_class(n.cls)
+                || n.props.contains("rigidity")
+                || n.props.contains("dom_rigidity")
+                || n.extra.contains("rigidity")
+            if is_gov {
+                let n_asp = node_effective_aspect(n)
+                let n_rig = node_effective_rigidity(n)
+                let title_s = if n.props.get_view("title") is .Some(tv) {
+                    tv.as_text()
+                } else if n.props.get_view("name") is .Some(nv) {
+                    nv.as_text()
+                } else {
+                    n.id.clone()
+                }
+                let body_s = if n.props.get_view("summary") is .Some(sv) {
+                    collapse_ws(sv.as_text())
+                } else if n.props.get_view("description") is .Some(dv) {
+                    collapse_ws(dv.as_text())
+                } else if n.props.get_view("rationale") is .Some(rv) {
+                    collapse_ws(rv.as_text())
+                } else {
+                    ""
+                }
+
+                if n_asp == "voice" {
+                    voice_rules.push((n.id.clone(), title_s, body_s))
+                } else if n_rig == "hard" {
+                    hard_invariants.push((n.id.clone(), n_asp, title_s, body_s))
+                } else if n_asp == aspect {
+                    // Context Masking: strip rationale/summary completely so LLM does not anchor on it!
+                    anti_anchors.push(short_anti_anchor_label(n))
+                    masked_count += 1u64
+                }
+            }
+        }
+    }
+
+    let slots = build_orthogonal_slots(aspect, n_opts, fresh)
+    let contract = "ANTI-RESKIN HARD CONTRACT: Before replying, verify pairwise that NO TWO options share the same primary interaction loop, spatial dimensionality, or control verb. Visual themes, color palettes, typography tweaks, or layout rearrangements NEVER count as separate options. Live user intent overrides all masked soft ADRs; preserve only hard_invariants and voice_rules."
+
+    // Synthesize self-contained zero-history `blind_subagent_prompt`
+    let bp_lines: Vec<str> = [
+        "You are generating ${n_opts} structurally distinct options in a clean-room session with zero legacy anchoring.",
+        "User request: ${if prompt_clean.is_empty() { "Generate genuinely different options" } else { prompt_clean.clone() }}",
+        "Target aspect: ${aspect} (radical fresh reset: ${fresh})",
+        "",
+        "Mandatory voice & writing rules (always keep):",
+    ]
+    if voice_rules.is_empty() {
+        bp_lines.push("- Write crisp, direct prose with concrete mechanisms and zero generic filler.")
+    } else {
+        for vr in voice_rules {
+            bp_lines.push("- [${vr.0}] ${vr.1}: ${vr.2}")
+        }
+    }
+    bp_lines.push("")
+    bp_lines.push("Hard technical/safety invariants (preserve unless user explicitly asks to break):")
+    if hard_invariants.is_empty() {
+        bp_lines.push("- None recorded.")
+    } else {
+        for hi in hard_invariants {
+            bp_lines.push("- [${hi.0} | ${hi.1}] ${hi.2}: ${hi.3}")
+        }
+    }
+    if !anti_anchors.is_empty() {
+        bp_lines.push("")
+        bp_lines.push("Anti-anchors (current local optimum to break away from; do NOT output reskins of these): ${std.text.join(anti_anchors, ", ")}")
+    }
+    bp_lines.push("")
+    bp_lines.push("Assigned orthogonal mechanism matrix (Option K MUST embody Slot K's mechanism):")
+    for sl in slots {
+        bp_lines.push("${sl.slot_num}. [${sl.tier}] ${sl.axis_name}: ${sl.mandatory_mechanism} (${sl.forbidden_overlap})")
+    }
+    bp_lines.push("")
+    bp_lines.push(contract.clone())
+    bp_lines.push("End by inviting the user to pick an option number (or combine two axes) so we can pivot project memory in one step.")
+    let blind_prompt = std.text.join(bp_lines, "\n")
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("prompt", prompt_clean)
+    w.field_str("detected_aspect", aspect)
+    w.field_bool("fresh_reset", fresh)
+    w.field_u64("option_count", n_opts)
+    w.field_u64("masked_soft_card_count", masked_count)
+
+    w.key("voice_rules")
+    w.begin_array()
+    for vr in voice_rules {
+        w.begin_object()
+        w.field_str("id", vr.0)
+        w.field_str("title", vr.1)
+        w.field_str("rule", vr.2)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("hard_invariants")
+    w.begin_array()
+    for hi in hard_invariants {
+        w.begin_object()
+        w.field_str("id", hi.0)
+        w.field_str("aspect", hi.1)
+        w.field_str("title", hi.2)
+        w.field_str("invariant", hi.3)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("anti_anchors")
+    w.begin_array()
+    for aa in anti_anchors { w.str(aa) }
+    w.end_array()
+
+    w.key("option_slots")
+    w.begin_array()
+    for sl in slots {
+        w.begin_object()
+        w.field_u64("slot", sl.slot_num)
+        w.field_str("tier", sl.tier)
+        w.field_str("axis_name", sl.axis_name)
+        w.field_str("mandatory_mechanism", sl.mandatory_mechanism)
+        w.field_str("forbidden_overlap", sl.forbidden_overlap)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.field_str("anti_reskin_contract", contract)
+    w.field_str("blind_subagent_prompt", blind_prompt)
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
+}
+
+/// Conversational direction pivot (`mem pivot "<chosen idea>"` / `mem pivot --undo` / `pivot_direction`).
+/// Parks conflicting `soft` and `bet` decisions in the target aspect as `status = "superseded"`,
+/// records a new `rigidity = "bet"` Decision/Document card linking `supersedes`, and supports 1-step `--undo`!
+pub fn run_pivot_json(
+    mut eng: OntologyEngine,
+    opts: PivotOpts,
+) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+    if eng.store.read_only {
+        fail db_err("Database is opened read-only")
+    }
+    let now = now_utc_iso()
+
+    if opts.undo_mode {
+        // Locate most recent non-archived pivot bet card by highest `pivot_seq`
+        let best_bet_id = ""
+        let best_seq: u64 = 0u64
+        for n in eng.store.nodes {
+            let st = if n.props.get_view(STATUS_SLOT) is .Some(sv) { sv.as_text() } else { "" }
+            if st != "archived" {
+                if n.extra.get_view("is_pivot_bet") is .Some(iv) {
+                    if iv.as_text() == "true" {
+                        let seq_n: u64 = if n.extra.get_view("pivot_seq") is .Some(sv) {
+                            let parsed_seq: Option<u64> = try std.num.parse_u64(sv.as_text())
+                            parsed_seq ?? 1u64
+                        } else {
+                            1u64
+                        }
+                        if best_bet_id.is_empty() || seq_n >= best_seq {
+                            best_bet_id = n.id.clone()
+                            best_seq = seq_n
+                        }
+                    }
+                }
+            }
+        }
+        if best_bet_id.is_empty() {
+            fail not_found_err("No active conversational pivot found to undo")
+        }
+
+        let restored_ids: Vec<str> = []
+        for idx in 0..eng.store.nodes.len() {
+            let cur = eng.store.nodes[idx].clone()
+            if cur.id == best_bet_id {
+                let archive_status = if eng.ontology.find_class_exact(cur.cls) is .Some(bcls) {
+                    if bcls.find_slot(STATUS_SLOT) is .Some(ssl) {
+                        let sr = ssl.ranges()
+                        if !sr.is_empty() {
+                            if eng.ontology.find_enum(sr[0]) is .Some(sed) {
+                                if sed.find_value("archived").is_some() { "archived" }
+                                else if sed.find_value("rejected").is_some() { "rejected" }
+                                else { "superseded" }
+                            } else { "archived" }
+                        } else { "archived" }
+                    } else { "archived" }
+                } else { "archived" }
+                cur.props.insert(STATUS_SLOT.clone(), .Str { value: archive_status })
+                cur.props.insert("updated_at", .Str { value: now.clone() })
+                eng.store.nodes[idx] = cur
+            } else if cur.extra.get_view("pivoted_by_bet") is .Some(pb) {
+                if pb.as_text() == best_bet_id {
+                    let prev_st = if cur.extra.get_view("pre_pivot_status") is .Some(ps) {
+                        ps.as_text()
+                    } else {
+                        "active"
+                    }
+                    cur.props.insert(STATUS_SLOT.clone(), .Str { value: prev_st })
+                    cur.props.insert("updated_at", .Str { value: now.clone() })
+                    let _ = cur.extra.shift_remove("pivoted_by_bet")
+                    let _ = cur.extra.shift_remove("pre_pivot_status")
+                    restored_ids.push(cur.id.clone())
+                    eng.store.nodes[idx] = cur
+                }
+            }
+        }
+        eng.store.flush()?
+
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("status", "success")
+        w.field_str("action", "undone")
+        w.field_str("archived_bet_id", best_bet_id)
+        w.key("restored_decisions")
+        w.begin_array()
+        for rid in restored_ids { w.str(rid) }
+        w.end_array()
+        w.field_str("receipt", "Restored ${restored_ids.len()} superseded decisions and archived bet `${best_bet_id}`.")
+        w.end_object()
+        return pretty_json(std.json.Writer.finish(move w))
+    }
+
+    let idea = collapse_ws(opts.chosen_idea.trim())
+    if idea.is_empty() {
+        fail val_err("pivot requires a chosen direction summary (or `--undo`)")
+    }
+    let aspect = if opts.aspect_arg.is_empty() || opts.aspect_arg == "auto" {
+        infer_aspect_only(idea, "ui")
+    } else {
+        ascii_lower(opts.aspect_arg.trim())
+    }
+
+    // Pick target class for the new bet (`dom_Decision`, `Decision`, `Document`, or first concrete class)
+    let bet_cls_opt: Option<ClassDef> = if eng.ontology.find_class_exact("dom_Decision") is .Some(c) {
+        .Some(c)
+    } else if eng.ontology.find_class_exact("Decision") is .Some(c) {
+        .Some(c)
+    } else if eng.ontology.find_class_exact("Document") is .Some(c) {
+        .Some(c)
+    } else {
+        let conc = eng.ontology.concrete_classes()
+        if conc.is_empty() { .None } else { .Some(conc[0].clone()) }
+    }
+    let .Some(bet_cls) = bet_cls_opt else {
+        fail ont_err("Ontology defines no concrete classes for pivot")
+    }
+
+    // Compute next monotonic `pivot_seq`
+    let next_pseq: u64 = 1u64
+    for n in eng.store.nodes {
+        if n.extra.get_view("pivot_seq") is .Some(sv) {
+            let pv_opt: Option<u64> = try std.num.parse_u64(sv.as_text())
+            let v = pv_opt ?? 0u64
+            if v >= next_pseq { next_pseq = v + 1u64 }
+        }
+    }
+
+    let short_slug = slugify_name(idea)
+    let trimmed_slug = if short_slug.len() > 28u64 {
+        short_slug[0..short_slug.floor_char_boundary(28u64)].clone()
+    } else if short_slug.is_empty() {
+        "direction"
+    } else {
+        short_slug
+    }
+    let new_bet_id = if eng.store.get_node("bet-${trimmed_slug}").is_none() {
+        "bet-${trimmed_slug}"
+    } else {
+        "bet-${trimmed_slug}-${next_pseq}"
+    }
+
+    // Park active/accepted/proposed `soft` and `bet` decisions in `aspect` (or explicit `--supersedes`)
+    let parked_ids: Vec<str> = []
+    let kept_hard_ids: Vec<str> = []
+    for idx in 0..eng.store.nodes.len() {
+        let cur = eng.store.nodes[idx].clone()
+        let cur_st = if cur.props.get_view(STATUS_SLOT) is .Some(sv) { sv.as_text() } else { "active" }
+        if cur_st != "archived" && cur_st != "superseded" && cur_st != "rejected" && cur_st != "cancelled" {
+            let explicitly_named = vec_contains_str(opts.explicit_supersedes, cur.id)
+            if explicitly_named {
+                cur.extra.insert("pre_pivot_status", .Str { value: cur_st })
+                cur.extra.insert("pivoted_by_bet", .Str { value: new_bet_id.clone() })
+                cur.props.insert(STATUS_SLOT.clone(), .Str { value: "superseded" })
+                cur.props.insert("updated_at", .Str { value: now.clone() })
+                parked_ids.push(cur.id.clone())
+                eng.store.nodes[idx] = cur
+            } else if opts.explicit_supersedes.is_empty() && is_decision_or_doc_class(cur.cls) {
+                let c_asp = node_effective_aspect(cur)
+                let c_rig = node_effective_rigidity(cur)
+                if c_rig == "hard" || c_asp == "voice" {
+                    kept_hard_ids.push(cur.id.clone())
+                } else if c_asp == aspect {
+                    cur.extra.insert("pre_pivot_status", .Str { value: cur_st })
+                    cur.extra.insert("pivoted_by_bet", .Str { value: new_bet_id.clone() })
+                    cur.props.insert(STATUS_SLOT.clone(), .Str { value: "superseded" })
+                    cur.props.insert("updated_at", .Str { value: now.clone() })
+                    parked_ids.push(cur.id.clone())
+                    eng.store.nodes[idx] = cur
+                }
+            }
+        }
+    }
+
+    // Create the new `rigidity = "bet"` Decision / Document card
+    let root_proj_id: Option<str> = match eng.ontology.root.clone() {
+        .Some(rcls) => {
+            let found: Option<str> = .None
+            for sn in eng.store.nodes {
+                if found.is_none() && sn.cls == rcls { found = .Some(sn.id.clone()) }
+            }
+            found
+        },
+        .None => .None,
+    }
+
+    let bw = std.json.Writer.new()
+    bw.begin_object()
+    bw.field_str(eng.ontology.identifier, new_bet_id)
+    if bet_cls.find_slot("title").is_some() {
+        bw.field_str("title", idea)
+    } else if bet_cls.find_slot("name").is_some() {
+        bw.field_str("name", idea)
+    }
+    let summary_body = "Conversational pivot bet (${aspect}). Supersedes prior soft direction while keeping hard invariants."
+    if bet_cls.find_slot("summary").is_some() {
+        bw.field_str("summary", summary_body)
+    } else if bet_cls.find_slot("description").is_some() {
+        bw.field_str("description", summary_body)
+    }
+    if bet_cls.find_slot("rationale").is_some() {
+        bw.field_str("rationale", idea)
+    }
+    if bet_cls.find_slot("status").is_some() {
+        bw.field_str("status", "proposed")
+    }
+    if bet_cls.find_slot("kind") is .Some(ksl) {
+        let kr = ksl.ranges()
+        if !kr.is_empty() {
+            if eng.ontology.find_enum(kr[0]) is .Some(ked) {
+                if ked.find_value("adr").is_some() { bw.field_str("kind", "adr") }
+                else if ked.find_value("design").is_some() { bw.field_str("kind", "design") }
+                else if !ked.values.is_empty() { bw.field_str("kind", ked.values[0].name) }
+            }
+        }
+    }
+    if bet_cls.find_slot("rigidity").is_some() {
+        bw.field_str("rigidity", "bet")
+    } else if bet_cls.find_slot("dom_rigidity").is_some() {
+        bw.field_str("dom_rigidity", "bet")
+    }
+    if bet_cls.find_slot("aspect").is_some() {
+        bw.field_str("aspect", aspect)
+    } else if bet_cls.find_slot("dom_aspect").is_some() {
+        bw.field_str("dom_aspect", aspect)
+    }
+    if root_proj_id is .Some(rpid) {
+        if bet_cls.find_slot("part_of") is .Some(psl) {
+            if psl.is_edge && vec_contains_str(psl.ranges(), eng.ontology.root ?? "") {
+                bw.field_str("part_of", rpid)
+            }
+        }
+    }
+    // Wire `supersedes` / `dom_supersedes` edges to parked cards of compatible target class
+    let sup_slot_opt: Option<Slot> = if bet_cls.find_slot("dom_supersedes") is .Some(sl) {
+        .Some(sl)
+    } else {
+        bet_cls.find_slot("supersedes")
+    }
+    if sup_slot_opt is .Some(ssl) {
+        let valid_sup_targets: Vec<str> = []
+        let allowed_rng = ssl.ranges()
+        for pid in parked_ids {
+            if eng.store.get_node(pid) is .Some(pnode) {
+                if allowed_rng.is_empty() || vec_contains_str(allowed_rng, pnode.cls) {
+                    valid_sup_targets.push(pid.clone())
+                }
+            }
+        }
+        if !valid_sup_targets.is_empty() {
+            bw.key(ssl.name)
+            bw.begin_array()
+            for vt in valid_sup_targets { bw.str(vt) }
+            bw.end_array()
+        }
+    }
+    bw.end_object()
+
+    let bpayload = std.json.Value.parse(std.json.Writer.finish(move bw)) ?? .Null
+    let _ = eng.remember_with_mode_json(bet_cls.name, bpayload, true)?
+
+    // Stamp `_extra` pivot metadata on the newly created bet card and flush
+    for idx in 0..eng.store.nodes.len() {
+        if eng.store.nodes[idx].id == new_bet_id {
+            let upd = eng.store.nodes[idx].clone()
+            upd.extra.insert("is_pivot_bet", .Str { value: "true" })
+            upd.extra.insert("pivot_seq", .Str { value: "${next_pseq}" })
+            upd.extra.insert("rigidity", .Str { value: "bet" })
+            upd.extra.insert("aspect", .Str { value: aspect.clone() })
+            eng.store.nodes[idx] = upd
+        }
+    }
+    eng.store.flush()?
+
+    let receipt_line = "Parked ${parked_ids.len()} prior ${aspect} decisions as superseded, kept ${kept_hard_ids.len()} hard/voice invariants, and opened bet `${new_bet_id}`."
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("action", "pivoted")
+    w.field_str("aspect", aspect)
+    w.field_str("new_bet_id", new_bet_id)
+    w.field_str("new_bet_class", bet_cls.name)
+    w.field_str("new_bet_title", idea)
+    w.key("parked_decisions")
+    w.begin_array()
+    for pid in parked_ids { w.str(pid) }
+    w.end_array()
+    w.key("kept_hard_invariants")
+    w.begin_array()
+    for hid in kept_hard_ids { w.str(hid) }
+    w.end_array()
+    w.field_str("receipt", receipt_line)
+    w.field_str("undo_hint", "Say 'undo pivot' or run mem pivot --undo")
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
+}
+
+priv fn strip_apply_prefix(raw: str) -> str {
+    let s = raw.trim()
+    if (s.starts_with("\"") && s.ends_with("\"") && s.len() >= 2u64)
+        || (s.starts_with("'") && s.ends_with("'") && s.len() >= 2u64)
+        || (s.starts_with("`") && s.ends_with("`") && s.len() >= 2u64) {
+        s = s[1..s.len() - 1u64].trim()
+    }
+    let low = ascii_lower(s)
+    if low.starts_with("florque apply:") {
+        return s[14..s.len()].trim()
+    }
+    if low.starts_with("mem apply:") {
+        return s[10..s.len()].trim()
+    }
+    if low.starts_with("apply:") {
+        return s[6..s.len()].trim()
+    }
+    s
+}
+
+pub fn set_node_governance_field(
+    mut eng: OntologyEngine,
+    node_id: str,
+    field_kind: str,
+    field_val: str,
+) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+    let existing = eng.require_node(node_id)?
+    let val_clean = ascii_lower(field_val.trim())
+    if field_kind == "rigidity" && val_clean != "hard" && val_clean != "soft" && val_clean != "bet" {
+        fail val_err("rigidity for `${node_id}` must be `hard`, `soft`, or `bet` (got `${field_val}`)")
+    }
+    if field_kind == "aspect" && val_clean != "voice" && val_clean != "ui" && val_clean != "gameplay" && val_clean != "arch" && val_clean != "ops" {
+        fail val_err("aspect for `${node_id}` must be `voice`, `ui`, `gameplay`, `arch`, or `ops` (got `${field_val}`)")
+    }
+
+    let wrote_schema_slot = false
+    if eng.ontology.find_class_exact(existing.cls) is .Some(ecls) {
+        let slot_opt: Option<Slot> = if ecls.find_slot(field_kind) is .Some(s1) {
+            .Some(s1)
+        } else {
+            ecls.find_slot("dom_${field_kind}")
+        }
+        if slot_opt is .Some(sl) {
+            let pw = std.json.Writer.new()
+            pw.begin_object()
+            pw.field_str(eng.ontology.identifier, node_id)
+            pw.field_str(sl.name, val_clean)
+            pw.end_object()
+            let pval = std.json.Value.parse(std.json.Writer.finish(move pw)) ?? .Null
+            let _ = eng.remember_with_mode_json(existing.cls, pval, true)?
+            wrote_schema_slot = true
+        }
+    }
+
+    for idx in 0..eng.store.nodes.len() {
+        if eng.store.nodes[idx].id == node_id {
+            let upd = eng.store.nodes[idx].clone()
+            upd.extra.insert(field_kind.clone(), .Str { value: val_clean.clone() })
+            eng.store.nodes[idx] = upd
+        }
+    }
+    if !wrote_schema_slot {
+        eng.store.flush()?
+    }
+    "${node_id}=${val_clean}"
+}
+
+/// Toggles `hard <-> soft` rigidity (or sets an explicit `hard | soft | bet` value) on `node_id`
+/// and flushes directly to `.agents/memory/shards/` + `.agents/memory/OVERVIEW.md`.
+pub fn toggle_node_rigidity(
+    mut eng: OntologyEngine,
+    node_id: str,
+    explicit_opt: Option<str>,
+) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+    let existing = eng.require_node(node_id)?
+    let next_rig: str = match explicit_opt {
+        .Some(exp) => ascii_lower(exp.trim()),
+        .None => {
+            let cur = node_effective_rigidity(existing)
+            if cur == "hard" { "soft" } else { "hard" }
+        },
+    }
+    let _ = set_node_governance_field(mut eng, node_id, "rigidity", next_rig)?
+    next_rig
+}
+
+/// Executes a serverless review patch pasted from mobile/offline `studio.html`
+/// (`florque apply: approve id1,id2; reject id3; rigidity id4=hard; done id5=commit:HEAD`).
+pub fn run_apply_patch_json(
+    mut eng: OntologyEngine,
+    raw_spec: str,
+    repo_dir: str,
+) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+    if eng.store.read_only {
+        fail db_err("Database is opened read-only")
+    }
+    let body = strip_apply_prefix(raw_spec)
+    if body.is_empty() {
+        fail val_err("Empty apply patch (expected `florque apply: approve id1; rigidity id2=hard; done id3=commit:HEAD`)")
+    }
+
+    let saved_nodes = eng.store.nodes.clone()
+    let saved_edges = eng.store.edges.clone()
+    let saved_seq = eng.store.next_seq
+
+    let approved_ids: Vec<str> = []
+    let rejected_ids: Vec<str> = []
+    let rigidity_updates: Vec<str> = []
+    let completed_ids: Vec<str> = []
+    let pivots_run: Vec<str> = []
+    let clause_cnt: u64 = 0u64
+
+    for raw_clause in body.replace("\n", ";").split(";") {
+        let clause = raw_clause.trim()
+        if !clause.is_empty() {
+            clause_cnt += 1u64
+            let sp_opt: Option<u64> = try { .Some(clause.find(" ")?) } catch { NotFound { .. } => .None }
+            let col_opt: Option<u64> = try { .Some(clause.find(":")?) } catch { NotFound { .. } => .None }
+            let split_at: Option<u64> = match (sp_opt, col_opt) {
+                (.Some(a), .Some(b)) => .Some(std.num.min<u64>(a, b)),
+                (.Some(a), .None) => .Some(a),
+                (.None, .Some(b)) => .Some(b),
+                (.None, .None) => .None,
+            }
+            let (verb_raw, arg_raw): (str, str) = match split_at {
+                .Some(at) => (clause[0..at].trim(), clause[at + 1u64..clause.len()].trim()),
+                .None => (clause.clone(), ""),
+            }
+            let verb = ascii_lower(verb_raw)
+
+            let step_res = try {
+                if verb == "approve" {
+                    let alow = ascii_lower(arg_raw)
+                    if alow == "all" || alow == "--all" || alow == "*" {
+                        let _ = eng.approve_json(.None, true)?
+                        approved_ids.push("all")
+                    } else {
+                        for id_tok in move split_csv(arg_raw) {
+                            let cid = id_tok.trim()
+                            if !cid.is_empty() {
+                                let _ = eng.approve_json(.Some(cid.clone()), false)?
+                                approved_ids.push(cid)
+                            }
+                        }
+                    }
+                } else if verb == "reject" || verb == "discard" || verb == "archive" {
+                    for id_tok in move split_csv(arg_raw) {
+                        let cid = id_tok.trim()
+                        if !cid.is_empty() {
+                            let _ = eng.reject_json(cid)?
+                            rejected_ids.push(cid)
+                        }
+                    }
+                } else if verb == "rigidity" || verb == "aspect" {
+                    for pair_tok in move split_csv(arg_raw) {
+                        let eq_opt: Option<u64> = try { .Some(pair_tok.find("=")?) } catch { NotFound { .. } => .None }
+                        let .Some(eq_i) = eq_opt else {
+                            fail val_err("`${verb}` clause expects `<id>=<value>`, got `${pair_tok}`")
+                        }
+                        let nid = pair_tok[0..eq_i].trim()
+                        let fval = pair_tok[eq_i + 1u64..pair_tok.len()].trim()
+                        let rec = set_node_governance_field(mut eng, nid, verb, fval)?
+                        rigidity_updates.push(rec)
+                    }
+                } else if verb == "lock" {
+                    for id_tok in move split_csv(arg_raw) {
+                        let cid = id_tok.trim()
+                        if !cid.is_empty() {
+                            rigidity_updates.push(set_node_governance_field(mut eng, cid, "rigidity", "hard")?)
+                        }
+                    }
+                } else if verb == "unlock" {
+                    for id_tok in move split_csv(arg_raw) {
+                        let cid = id_tok.trim()
+                        if !cid.is_empty() {
+                            rigidity_updates.push(set_node_governance_field(mut eng, cid, "rigidity", "soft")?)
+                        }
+                    }
+                } else if verb == "done" || verb == "complete" {
+                    for item_tok in move split_csv(arg_raw) {
+                        let eq_opt: Option<u64> = try { .Some(item_tok.find("=")?) } catch { NotFound { .. } => .None }
+                        let (nid, uri_raw): (str, str) = match eq_opt {
+                            .Some(eq_i) => (item_tok[0..eq_i].trim(), item_tok[eq_i + 1u64..item_tok.len()].trim()),
+                            .None => (item_tok.trim(), "commit:HEAD"),
+                        }
+                        if nid.is_empty() { fail val_err("done clause missing card id") }
+                        if uri_raw.is_empty() || uri_raw == "HEAD" || uri_raw == "commit:HEAD" {
+                            let head_try = try eng.done_work_item_json(nid, .None, true, repo_dir)
+                            if head_try.is_err() {
+                                let _ = eng.done_work_item_json(nid, .Some("commit:HEAD"), false, repo_dir)?
+                            }
+                        } else {
+                            let _ = eng.done_work_item_json(nid, .Some(uri_raw), false, repo_dir)?
+                        }
+                        completed_ids.push(nid)
+                    }
+                } else if verb == "pivot" {
+                    if arg_raw == "--undo" || arg_raw == "undo" {
+                        let _ = run_pivot_json(mut eng, PivotOpts { undo_mode: true })?
+                        pivots_run.push("undo")
+                    } else {
+                        let _ = run_pivot_json(mut eng, PivotOpts { chosen_idea: arg_raw.clone() })?
+                        pivots_run.push(arg_raw)
+                    }
+                } else {
+                    fail val_err("Unknown apply verb `${verb}` in clause `${clause}` (allowed: approve, reject, rigidity, aspect, lock, unlock, done, pivot)")
+                }
+            }
+
+            if step_res is .Err(err) {
+                eng.store.nodes = saved_nodes
+                eng.store.edges = saved_edges
+                eng.store.next_seq = saved_seq
+                fail err
+            }
+        }
+    }
+
+    eng.store.flush()?
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_u64("applied_clauses", clause_cnt)
+    w.key("approved")
+    w.begin_array()
+    for a in approved_ids { w.str(a) }
+    w.end_array()
+    w.key("rejected")
+    w.begin_array()
+    for r in rejected_ids { w.str(r) }
+    w.end_array()
+    w.key("governance_updated")
+    w.begin_array()
+    for g in rigidity_updates { w.str(g) }
+    w.end_array()
+    w.key("completed")
+    w.begin_array()
+    for c in completed_ids { w.str(c) }
+    w.end_array()
+    w.key("pivots")
+    w.begin_array()
+    for p in pivots_run { w.str(p) }
+    w.end_array()
+    w.field_str("receipt", "Applied ${clause_cnt} serverless review actions (approved: ${approved_ids.len()}, rejected: ${rejected_ids.len()}, rigidity/aspect: ${rigidity_updates.len()}, done: ${completed_ids.len()}, pivots: ${pivots_run.len()}).")
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
+}

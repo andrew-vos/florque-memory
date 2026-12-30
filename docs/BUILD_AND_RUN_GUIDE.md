@@ -63,9 +63,17 @@ The desktop window opens directly on `Memory map` (`Goals`, `Tasks and work`, `P
 
 The complete zero-CDN web application (`ui/studio.html`) is compiled inside `dist/mem` (`blood/embedded_studio.blood`) and also available as a standalone file on disk. Opening the app lands immediately on the interactive four-column `Memory map` with the inline `Pending review (N)` quick-approval drawer open alongside the selected card inspector (no startup popup modal). `Review inbox`, `Templates`, `Setup`, `TUI preview`, and `? Tour` stay one click away in the top bar.
 
-### Option A: Live HTTP + Server-Sent Events server (`make serve`)
+### Option A: Implicit ephemeral live-saving UI (`mem ui`) and persistent OpenAPI server (`mem serve`)
 
-To start the live server on `http://127.0.0.1:8420` (automatically seeding `.demo/` if the current directory does not have `.agents/memory/project.yaml` yet):
+For daily interactive review (locally, on iPhone via Rex, or over SSH), run `mem ui`:
+
+```sh
+./dist/mem ui
+```
+
+`mem ui` starts a self-garbage-collecting loopback worker on a free port (`$XDG_CACHE_HOME/florque-memory/<hash>.ui.json`), opens the browser (`rex open http://127.0.0.1:<port>/` inside Rex, or `open`/`xdg-open` locally), saves every tap directly to `.agents/memory/shards/`, and exits `0` automatically 6 seconds after you close the browser tab (or immediately when you click **Done and close** or run `./dist/mem ui --stop`). Over plain SSH without Rex, `./dist/mem remote-ui user@host --dir /path/to/repo` couples the SSH tunnel to remote `_serve-ephemeral` and exits cleanly on both machines when closed.
+
+When you explicitly want a foreground server on a fixed port (for example `make serve` during UI development or hosting `/openapi.json` for ChatGPT Custom GPT Actions):
 
 ```sh
 make serve

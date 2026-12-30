@@ -2,7 +2,7 @@
 /// Zero Python, zero runtime sidecars: every ontology, bridge set, and Studio UI ships compiled inside `mem`.
 namespace florque_memory
 
-pub const VERSION: str = "0.3.0-blood"
+pub const VERSION: str = "0.4.0-blood"
 
 pub struct CliConfig {
     pub ontology_arg: Option<str> = .None
@@ -17,37 +17,48 @@ pub struct CliConfig {
 }
 
 pub fn usage_text() -> str {
-    r#"mem (florque-memory v0.3.0-blood): shared project memory for AI assistants and humans (local, SSH, and Rex).
+    r#"mem (florque-memory v0.4.0-blood): shared project memory for AI assistants and humans (local, SSH, and Rex).
 
 Quickstart (30 seconds, local or remote SSH):
   1. Set up your folder:    mem migrate          (or `mem install -y` in an empty folder)
   2. Open TUI / Rex / Web:  mem tui              (Truecolor mouse + live-watch terminal board)
                             mem rex tui          (open live split-pane HUD beside your agent in Rex)
                             mem ui               (instant 4-column browser map; SSH-aware)
-  3. Chat with your AI:     Claude Code, Codex, Antigravity, Cursor, Pi, OpenCode, and ChatGPT
-                            pick up `.agents/skills`, `.claude/skills`, and `.mcp.json` automatically.
+  3. Chat with your AI:     Ask naturally for options ("give me 8 genuinely different UI options")
+                            or pivots ("let's go with #7"). Your AI invokes `diverge` and `pivot`
+                            automatically with zero manual commands and zero reskins.
+
+Anti-reskin creative divergence and conversational pivots (auto-called by AI agents):
+  diverge PROMPT [-n 8] [--aspect ui|gameplay|arch|ops|auto] [--fresh]
+                                          Mask soft ADRs into anti-anchors and assign N orthogonal axes
+  pivot IDEA [--aspect A] [--supersedes CSV] [--undo]
+                                          Park conflicting soft ADRs as superseded (or --undo last pivot)
+  brief TOPIC [--limit 5] [--wild] [--drop ASPECT]
+                                          Compact <350-token lookup (--wild masks soft ADRs for fresh ideas)
 
 Setup, brownfield migration, Rex, and Remote SSH commands:
+  install-global [--home DIR]             Install global ~/.agents/skills/florque bootstrapper skill
   install [-y] [--dir DIR] [--preset P]   Set up sharded Git JSONL memory, skills, and .mcp.json
   migrate [DIR]                           One-command brownfield setup: infer domain + import code & docs
   infer-domain [DIR] [--apply]            Infer a tailored domain schema from repo files and GLOSSARY.md
   import [DIR]                            Import code modules, GLOSSARY.md, ADRs, DESIGN.md, and PLAN.md
-  tui [--render] [--act OP] [--ansi|--plain] [--width W] [--height H] [--json]
-                                          Truecolor mouse/live-watch TUI (auto non-blocking for AI agents)
+  tui [--mobile] [--render] [--act OP] [--ansi|--plain] [--width W] [--height H] [--json]
+                                          Direct-disk Truecolor mouse/live-watch TUI (mobile <=46 cols)
   rex [tui|ui] [--split right|below] [--ratio 42] [--tab] [--snapshot]
-                                          Open a live TUI split pane or forwarded browser UI in Rex
-  ui [--port 8420] [--no-open]            Start the immediate 4-column web map (SSH & Rex aware)
+                                          Open a live TUI split pane or auto-GC live browser UI in Rex
+  ui [--no-open] [--stop] [--port P] [--idle-timeout 600] [--snapshot]
+                                          Live-saving ephemeral browser map (auto-shuts down 6s after close)
   remote-ui USER@HOST [--dir PATH] [--port 8420]
-                                          Tunnel and open a remote SSH host's Florque web map locally
+                                          Coupled SSH tunnel + auto-GC remote UI (exits when tab closes)
   push-ssh USER@HOST [--dir PATH] [--migrate]
                                           Install the matching static mem binary onto an SSH host
-  export-ui [--out FILE | --stdout]       Write a standalone zero-server HTML map snapshot (or stdout)
+  export-ui [--out FILE | --stdout]       Write an air-gapped static HTML map snapshot (or stdout)
+  apply PATCH [--dir DIR]                 Execute an offline `florque apply: ...` review patch atomically
   doctor [--fix] [--dir DIR]              Check and repair folder setup, .mcp.json, locks, and stale docs
   mcp                                     Start the JSON-RPC 2.0 stdio MCP server
-  serve [--port 8420] [--token T]         Serve the web app and ChatGPT Custom GPT Actions (/openapi.json)
+  serve [--port 8420] [--token T]         Serve persistent web app & ChatGPT Custom GPT Actions (/openapi.json)
 
 Everyday zero-GUI developer and agent commands:
-  brief TOPIC [--limit 5]                 Compact <350-token lookup: top matches, rules, and stale docs
   done ID [--head | --uri URI]            Mark task done and auto-attach Git HEAD commit deliverable
   pending                                 List proposed AI drafts waiting for approval
   approve [ID | --all]                    Approve one proposed card or all ready drafts
@@ -260,16 +271,19 @@ pub fn tools_catalog_json() -> str {
         ("unlink_entities", "Remove an edge, unless the source node requires it."),
         ("recall_context", "List nodes of a class matching exact filters (property values, or edge slot -> target id)."),
         ("search_memory", "Hybrid BM25 + semantic cosine + 1-hop graph search over ids, text, enums, and neighbor titles."),
-        ("brief_context", "Compact <350-token research lookup returning top matches, 1-hop decisions and risks, rules, and stale_docs warnings."),
+        ("brief_context", "Compact <350-token research lookup returning top matches, rigidity/aspect badges, 1-hop decisions and risks, rules, stale_docs warnings, and optional wild=true soft-ADR masking."),
+        ("diverge_options", "Anti-reskin divergence matrix: masks soft ADRs into anti_anchors, keeps voice rules and hard invariants, assigns N mandatory orthogonal mechanisms, and emits a clean-room blind_subagent_prompt."),
+        ("pivot_direction", "Conversational direction pivot: parks conflicting soft/bet decisions as superseded, creates a new rigidity=bet Decision, and supports 1-step undo=true."),
         ("get_entity", "A node with its neighbours up to `depth` hops."),
         ("get_context", "Everything to know before working on a node: ancestors, children, goals, owners, documents, signals, and stale_docs."),
         ("complete_work_item", "Mark a work item done and auto-attach a Deliverable from Git HEAD or an explicit URI in one call."),
         ("list_pending", "List all proposed drafts waiting in the review queue."),
         ("approve_pending", "Approve one or all ready proposed drafts, or archive a rejected draft."),
+        ("apply_review_patch", "Atomically apply a semicolon-separated florque apply review patch."),
         ("import_markdown", "Import GLOSSARY.md, ADRs, DESIGN.md, ARCHITECTURE.md, PLAN.md, and AGENTS.md with SHA-256 stale_doc tracking."),
-        ("tui_render", "Render the non-blocking responsive Unicode TUI board for agents and chat display."),
-        ("tui_act", "Execute a non-blocking TUI action (select, col, move, blast, filter, approve, done) and return the updated board."),
-        ("rex_open_tui", "Open a live-syncing Florque TUI split pane or forwarded browser UI in the active Rex workspace."),
+        ("tui_render", "Render the non-blocking responsive Unicode TUI board (including <=46-col mobile layout) for agents and chat display."),
+        ("tui_act", "Execute a non-blocking TUI action (select, col, move, blast, filter, approve, reject, rigidity, done) with direct disk persistence."),
+        ("rex_open_tui", "Open a live-syncing Florque TUI split pane or implicit ephemeral auto-GC browser UI in the active Rex workspace."),
         ("validate_memory", "Check the whole graph against the ontology."),
         ("configure_memory_space", "Zero-YAML starter preset or custom JSON domain configurator for non-technical users."),
     ]
@@ -362,7 +376,52 @@ pub fn dispatch_tool_call(
             fail val_err("Missing argument `topic`")
         }
         let lim: u64 = if args_obj.get_view("limit") is .Some(lv) { lv.as_u64() ?? 5u64 } else { 5u64 }
-        eng.brief_json(topic, lim, ".")?
+        let wild: bool = if args_obj.get_view("wild") is .Some(wv) { wv.as_bool() ?? false } else { false }
+        let drop_asp: str = if args_obj.get_view("drop_aspect") is .Some(dv) { dv.as_str() ?? "" } else { "" }
+        eng.brief_with_opts_json(topic, BriefWildOpts { limit: lim, wild }, drop_asp, ".")?
+    } else if tool_name == "diverge_options" {
+        let prompt_s: str = if args_obj.get_view("prompt") is .Some(pv) {
+            pv.as_str() ?? ""
+        } else if args_obj.get_view("topic") is .Some(tv) {
+            tv.as_str() ?? ""
+        } else {
+            fail val_err("Missing argument `prompt`")
+        }
+        let cnt: u64 = if args_obj.get_view("count") is .Some(cv) { cv.as_u64() ?? 0u64 } else { 0u64 }
+        let asp: str = if args_obj.get_view("aspect") is .Some(av) { av.as_str() ?? "auto" } else { "auto" }
+        let fresh: bool = if args_obj.get_view("fresh") is .Some(fv) { fv.as_bool() ?? false } else { false }
+        run_diverge_json(eng, DivergeOpts {
+            user_prompt: prompt_s,
+            count_override: cnt,
+            aspect_arg: asp,
+            force_fresh: fresh,
+        })
+    } else if tool_name == "pivot_direction" {
+        let undo_flag: bool = if args_obj.get_view("undo") is .Some(uv) { uv.as_bool() ?? false } else { false }
+        let idea_s: str = if args_obj.get_view("chosen_idea") is .Some(cv) {
+            cv.as_str() ?? ""
+        } else if args_obj.get_view("idea") is .Some(iv) {
+            iv.as_str() ?? ""
+        } else {
+            ""
+        }
+        let asp: str = if args_obj.get_view("aspect") is .Some(av) { av.as_str() ?? "auto" } else { "auto" }
+        let sup_ids: Vec<str> = []
+        if args_obj.get_view("supersedes") is .Some(sv) {
+            if sv.to_owned() is .List { items } {
+                for i in 0..items.len() {
+                    if items.get(i).as_str() is .Some(sid) {
+                        if !sid.trim().is_empty() { sup_ids.push(sid.trim()) }
+                    }
+                }
+            }
+        }
+        run_pivot_json(mut eng, PivotOpts {
+            chosen_idea: idea_s,
+            aspect_arg: asp,
+            explicit_supersedes: sup_ids,
+            undo_mode: undo_flag,
+        })?
     } else if tool_name == "complete_work_item" {
         let .Some(id_v) = args_obj.get_view("id") else { fail val_err("Missing argument `id`") }
         let uri_opt: Option<str> = if args_obj.get_view("uri") is .Some(uv) { uv.as_str() } else { .None }
@@ -380,17 +439,29 @@ pub fn dispatch_tool_call(
         } else {
             eng.approve_json(id_opt, all_flag)?
         }
+    } else if tool_name == "apply_review_patch" {
+        let patch_s: str = if args_obj.get_view("patch") is .Some(pv) {
+            pv.as_str() ?? ""
+        } else {
+            fail val_err("Missing argument `patch`")
+        }
+        let dir_s: str = if args_obj.get_view("dir") is .Some(dv) { dv.as_str() ?? "." } else { "." }
+        run_apply_patch_json(mut eng, patch_s, dir_s)?
     } else if tool_name == "import_markdown" {
         let dir_s: str = if args_obj.get_view("dir") is .Some(dv) { dv.as_str() ?? "." } else { "." }
         run_import_markdown_json(mut eng, dir_s)?
     } else if tool_name == "tui_render" {
-        let w: u64 = if args_obj.get_view("width") is .Some(wv) { wv.as_u64() ?? 108u64 } else { 108u64 }
+        let mob: bool = if args_obj.get_view("mobile") is .Some(mv) { mv.as_bool() ?? false } else { false }
+        let def_w: u64 = if mob { 46u64 } else { 108u64 }
+        let w: u64 = if args_obj.get_view("width") is .Some(wv) { wv.as_u64() ?? def_w } else { def_w }
         let h: u64 = if args_obj.get_view("height") is .Some(hv) { hv.as_u64() ?? 28u64 } else { 28u64 }
         let ansi: bool = if args_obj.get_view("ansi") is .Some(av) { av.as_bool() ?? false } else { false }
         run_tui_nonblocking(mut eng, [], TuiRenderOpts { width: w, height: h, use_ansi: ansi, as_json: true }, ".")
     } else if tool_name == "tui_act" {
         let .Some(act_v) = args_obj.get_view("action") else { fail val_err("Missing argument `action`") }
-        let w: u64 = if args_obj.get_view("width") is .Some(wv) { wv.as_u64() ?? 108u64 } else { 108u64 }
+        let mob: bool = if args_obj.get_view("mobile") is .Some(mv) { mv.as_bool() ?? false } else { false }
+        let def_w: u64 = if mob { 46u64 } else { 108u64 }
+        let w: u64 = if args_obj.get_view("width") is .Some(wv) { wv.as_u64() ?? def_w } else { def_w }
         let h: u64 = if args_obj.get_view("height") is .Some(hv) { hv.as_u64() ?? 28u64 } else { 28u64 }
         let ansi: bool = if args_obj.get_view("ansi") is .Some(av) { av.as_bool() ?? false } else { false }
         run_tui_nonblocking(mut eng, [act_v.as_str() ?? ""], TuiRenderOpts { width: w, height: h, use_ansi: ansi, as_json: true }, ".")
@@ -400,6 +471,7 @@ pub fn dispatch_tool_call(
         let rat: u64 = if args_obj.get_view("ratio") is .Some(rv) { rv.as_u64() ?? 42u64 } else { 42u64 }
         let in_tab: bool = if args_obj.get_view("tab") is .Some(tv) { tv.as_bool() ?? false } else { false }
         let foc: bool = if args_obj.get_view("focus") is .Some(fv) { fv.as_bool() ?? false } else { false }
+        let snap: bool = if args_obj.get_view("snapshot") is .Some(snv) { snv.as_bool() ?? false } else { false }
         run_rex_command_json(
             eng,
             RexLaunchOpts {
@@ -409,6 +481,7 @@ pub fn dispatch_tool_call(
                 ratio: rat,
                 open_in_tab: in_tab,
                 focus_pane: foc,
+                snapshot_mode: snap,
             },
         )?
     } else if tool_name == "validate_memory" {
@@ -481,13 +554,13 @@ priv fn load_configured_ontology(cfg: CliConfig) -> (Ontology, str, Option<str>,
 
 priv fn is_read_only_cli_cmd(cmd: str, rest: Vec<str>) -> bool {
     if cmd == "recall" || cmd == "search" || cmd == "get" || cmd == "context" || cmd == "brief"
-        || cmd == "pending" || cmd == "validate" || cmd == "export-ui" || cmd == "export-bloodshot" || cmd == "openapi" {
+        || cmd == "diverge" || cmd == "pending" || cmd == "validate" || cmd == "export-ui" || cmd == "export-bloodshot" || cmd == "openapi" {
         return true
     }
     if cmd == "call" && !rest.is_empty() {
         let t = rest[0]
-        return t == "recall_context" || t == "search_memory" || t == "brief_context" || t == "list_pending"
-            || t == "get_entity" || t == "get_context" || t == "validate_memory" || t == "tui_render"
+        return t == "recall_context" || t == "search_memory" || t == "brief_context" || t == "diverge_options"
+            || t == "list_pending" || t == "get_entity" || t == "get_context" || t == "validate_memory" || t == "tui_render"
     }
     false
 }
@@ -504,7 +577,7 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         return tools_catalog_json()
     }
     if cfg.cmd == "engine-probe" {
-        return r#"{"status":"success","engine":"blood-native","version":"0.3.0-blood","python_required":false}"#
+        return r#"{"status":"success","engine":"blood-native","version":"0.4.0-blood","python_required":false}"#
     }
     if cfg.cmd == "update" {
         let check_only = !cfg.rest.is_empty() && cfg.rest[0] == "--check"
@@ -604,6 +677,24 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
             run_migrate: do_mig,
             dry_run: dry,
         })?
+    }
+
+    if cfg.cmd == "install-global" {
+        let home_opt: Option<str> = .None
+        let i: u64 = 0u64
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--home" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--home requires a target home directory") }
+                home_opt = .Some(cfg.rest[i + 1u64].clone())
+                i += 2u64
+            } else if a == "-y" || a == "--yes" {
+                i += 1u64
+            } else {
+                fail val_err("Unexpected argument `${a}` for install-global")
+            }
+        }
+        return run_install_global_json(home_opt)?
     }
 
     if cfg.cmd == "install" {
@@ -775,7 +866,7 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         std.sys.Fs.exists(db_path) ?? false
     }
     let store = if db_path != ":memory:" && !store_exists_on_disk
-        && (cfg.cmd == "openapi" || cfg.cmd == "export-ui" || cfg.cmd == "export-bloodshot" || cfg.cmd == "pending" || cfg.cmd == "tui" || cfg.cmd == "rex") {
+        && (cfg.cmd == "openapi" || cfg.cmd == "export-ui" || cfg.cmd == "export-bloodshot" || cfg.cmd == "pending" || cfg.cmd == "tui" || cfg.cmd == "rex" || cfg.cmd == "diverge") {
         GraphStore.open(":memory:", ont, true)?
     } else {
         GraphStore.open(db_path, ont, read_only)?
@@ -787,7 +878,7 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         let dir: str = "."
         let sp: str = "right"
         let rat: u64 = 42u64
-        let port: u16 = 8420u16
+        let port: u16 = 0u16
         let in_tab = false
         let foc = false
         let snap = false
@@ -830,6 +921,9 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
             } else if a == "--snapshot" {
                 snap = true
                 i += 1u64
+            } else if a == "--live" {
+                snap = false
+                i += 1u64
             } else if a == "--dry-run" {
                 dry = true
                 i += 1u64
@@ -871,7 +965,231 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         run_mcp_stdio_server(mut eng)
         return ""
     }
-    if cfg.cmd == "ui" || cfg.cmd == "serve" {
+    if cfg.cmd == "_serve-ephemeral" {
+        let host: str = "127.0.0.1"
+        let port: u16 = 0u16
+        let lease: str = ""
+        let token_opt: Option<str> = std.sys.Env.var("MEMORY_API_TOKEN")
+        let grace_ms: u64 = 6_000u64
+        let startup_ms: u64 = 90_000u64
+        let client_ttl_ms: u64 = 90_000u64
+        let idle_ms: u64 = 600_000u64
+        let i: u64 = 0u64
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--host" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--host requires IP") }
+                host = cfg.rest[i + 1u64].clone()
+                i += 2u64
+            } else if a == "--port" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--port requires 0..65535") }
+                let p64 = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("--port must be 0..65535"),
+                }
+                if p64 > 65535u64 { fail val_err("--port must be 0..65535") }
+                port = p64.to_u16()
+                i += 2u64
+            } else if a == "--lease" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--lease requires file path") }
+                lease = cfg.rest[i + 1u64].clone()
+                i += 2u64
+            } else if a == "--token" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--token requires value") }
+                token_opt = .Some(cfg.rest[i + 1u64].clone())
+                i += 2u64
+            } else if a == "--grace-ms" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--grace-ms requires milliseconds") }
+                grace_ms = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("invalid --grace-ms"),
+                }
+                i += 2u64
+            } else if a == "--startup-ms" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--startup-ms requires milliseconds") }
+                startup_ms = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("invalid --startup-ms"),
+                }
+                i += 2u64
+            } else if a == "--client-ttl-ms" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--client-ttl-ms requires milliseconds") }
+                client_ttl_ms = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("invalid --client-ttl-ms"),
+                }
+                i += 2u64
+            } else if a == "--idle-ms" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--idle-ms requires milliseconds") }
+                idle_ms = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("invalid --idle-ms"),
+                }
+                i += 2u64
+            } else if a == "--idle-timeout" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--idle-timeout requires seconds") }
+                let secs = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("invalid --idle-timeout"),
+                }
+                idle_ms = secs * 1000u64
+                i += 2u64
+            } else {
+                fail val_err("Unexpected argument `${a}` for _serve-ephemeral")
+            }
+        }
+        let eff_lease = if lease.is_empty() { ephemeral_lease_path_for_store(eng.store.path) } else { lease }
+        serve_ephemeral_http_studio(
+            mut eng,
+            EphemeralServerOpts {
+                host,
+                port,
+                lease_path: eff_lease,
+                bye_grace_ms: grace_ms,
+                startup_timeout_ms: startup_ms,
+                client_ttl_ms,
+                idle_timeout_ms: idle_ms,
+            },
+            token_opt,
+        )?
+        return ""
+    }
+
+    if cfg.cmd == "ui" {
+        let port: u16 = 0u16
+        let open_v = true
+        let force_rex = false
+        let stop_flag = false
+        let snap_flag = false
+        let out_ov: Option<str> = .None
+        let fg_flag = false
+        let dry = false
+        let grace_ms: u64 = 6_000u64
+        let startup_ms: u64 = 90_000u64
+        let idle_ms: u64 = 600_000u64
+        let i: u64 = 0u64
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--port" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--port requires 0..65535") }
+                let p64 = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("--port must be 0..65535"),
+                }
+                if p64 > 65535u64 { fail val_err("--port must be 0..65535") }
+                port = p64.to_u16()
+                i += 2u64
+            } else if a == "--no-open" {
+                open_v = false
+                i += 1u64
+            } else if a == "--rex" {
+                force_rex = true
+                i += 1u64
+            } else if a == "--stop" {
+                stop_flag = true
+                i += 1u64
+            } else if a == "--snapshot" {
+                snap_flag = true
+                i += 1u64
+            } else if a == "--out" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--out requires FILE") }
+                snap_flag = true
+                out_ov = .Some(cfg.rest[i + 1u64].clone())
+                i += 2u64
+            } else if a == "--foreground" {
+                fg_flag = true
+                i += 1u64
+            } else if a == "--live" {
+                snap_flag = false
+                i += 1u64
+            } else if a == "--dry-run" {
+                dry = true
+                i += 1u64
+            } else if a == "--idle-timeout" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--idle-timeout requires seconds") }
+                let secs = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("invalid --idle-timeout"),
+                }
+                idle_ms = secs * 1000u64
+                i += 2u64
+            } else if a == "--grace-ms" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--grace-ms requires milliseconds") }
+                grace_ms = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("invalid --grace-ms"),
+                }
+                i += 2u64
+            } else if a == "--startup-ms" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--startup-ms requires milliseconds") }
+                startup_ms = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("invalid --startup-ms"),
+                }
+                i += 2u64
+            } else {
+                fail val_err("Unexpected argument `${a}` for ui")
+            }
+        }
+
+        if snap_flag {
+            return run_serverless_ui_json(
+                eng,
+                ServerlessUiOpts {
+                    out_override: out_ov,
+                    open_viewer: open_v,
+                    force_rex,
+                    dry_run: dry,
+                },
+            )?
+        }
+
+        if fg_flag {
+            let lease = ephemeral_lease_path_for_store(eng.store.path)
+            serve_ephemeral_http_studio(
+                mut eng,
+                EphemeralServerOpts {
+                    host: "127.0.0.1",
+                    port,
+                    lease_path: lease,
+                    bye_grace_ms: grace_ms,
+                    startup_timeout_ms: startup_ms,
+                    client_ttl_ms: 90_000u64,
+                    idle_timeout_ms: idle_ms,
+                },
+                std.sys.Env.var("MEMORY_API_TOKEN"),
+            )?
+            return ""
+        }
+
+        let fwd_globals: Vec<str> = []
+        if cfg.ontology_arg is .Some(oa) {
+            fwd_globals.push("--ontology")
+            fwd_globals.push(oa)
+        }
+        if cfg.project_arg is .Some(pa) {
+            fwd_globals.push("--project")
+            fwd_globals.push(pa)
+        }
+        if cfg.db_arg is .Some(da) {
+            fwd_globals.push("--db")
+            fwd_globals.push(da)
+        }
+        if cfg.actor_arg is .Some(aa) {
+            fwd_globals.push("--actor")
+            fwd_globals.push(aa)
+        }
+        if cfg.progressive_arg {
+            fwd_globals.push("--progressive")
+        }
+
+        return run_ephemeral_ui_json(
+            eng,
+            fwd_globals,
+            EphemeralUiLaunchOpts {
+                requested_port: port,
+                open_viewer: open_v,
+                force_rex,
+                stop_mode: stop_flag,
+                bye_grace_ms: grace_ms,
+                startup_timeout_ms: startup_ms,
+                idle_timeout_ms: idle_ms,
+                dry_run: dry,
+            },
+        )?
+    }
+
+    if cfg.cmd == "serve" {
         let host: str = "127.0.0.1"
         let port: u16 = 8420u16
         let token_opt: Option<str> = std.sys.Env.var("MEMORY_API_TOKEN")
@@ -904,25 +1222,7 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
             } else if a == "--no-open" {
                 i += 1
             } else {
-                fail val_err("Unexpected argument `${a}` for ${cfg.cmd}")
-            }
-        }
-        let no_open = vec_contains_str(cfg.rest, "--no-open")
-        if cfg.cmd == "ui" && !no_open && max_reqs == 0u64 {
-            let ssh_active = !(std.sys.Env.var("SSH_CONNECTION") ?? "").trim().is_empty()
-            let has_rex = !(std.sys.Env.var("REX_BLOCK") ?? "").trim().is_empty()
-                || (std.sys.Env.var("BROWSER") ?? "") == "rex-open"
-            let url = "http://${if host == "0.0.0.0" { "127.0.0.1" } else { host.clone() }}:${port}/"
-            if has_rex {
-                let bg = std.sys.command("/bin/sh")
-                bg.args.push("-c")
-                bg.args.push("(sleep 0.3 && rex open ${url}) >/dev/null 2>&1 </dev/null &")
-                let _ = try_run_cmd(bg)
-            } else if !ssh_active && std.sys.Stdio.is_tty(1i32) {
-                let bg = std.sys.command("/bin/sh")
-                bg.args.push("-c")
-                bg.args.push("(sleep 0.3 && if command -v open >/dev/null 2>&1; then open ${url}; elif command -v xdg-open >/dev/null 2>&1; then xdg-open ${url}; fi) >/dev/null 2>&1 </dev/null &")
-                let _ = try_run_cmd(bg)
+                fail val_err("Unexpected argument `${a}` for serve")
             }
         }
         serve_http_studio(mut eng, host, port, token_opt, max_reqs)?
@@ -1185,6 +1485,8 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         let topic = cfg.rest[0].clone()
         let limit: u64 = 5u64
         let dir: str = "."
+        let wild = false
+        let drop_asp: str = ""
         let i: u64 = 1
         while i < cfg.rest.len() {
             let a = cfg.rest[i].clone()
@@ -1198,11 +1500,120 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
                 if i + 1u64 >= cfg.rest.len() { fail val_err("--dir requires a directory") }
                 dir = cfg.rest[i + 1u64].clone()
                 i += 2
+            } else if a == "--wild" {
+                wild = true
+                i += 1
+            } else if a == "--drop" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--drop requires an aspect (ui|gameplay|arch|ops|all)") }
+                wild = true
+                drop_asp = cfg.rest[i + 1u64].clone()
+                i += 2
             } else {
                 fail val_err("Unexpected argument `${a}` for brief")
             }
         }
-        return eng.brief_json(topic, limit, dir)?
+        if !wild {
+            return eng.brief_json(topic, limit, dir)?
+        }
+        return eng.brief_with_opts_json(topic, BriefWildOpts { limit, wild }, drop_asp, dir)?
+    }
+
+    if cfg.cmd == "diverge" {
+        let prompt_parts: Vec<str> = []
+        let count_ov: u64 = 0u64
+        let aspect_s: str = "auto"
+        let fresh = false
+        let i: u64 = 0u64
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "-n" || a == "--count" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("${a} requires an option count (3..12)") }
+                count_ov = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("${a} must be an integer"),
+                }
+                i += 2u64
+            } else if a == "--aspect" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--aspect requires ui|gameplay|arch|ops|voice|auto") }
+                aspect_s = cfg.rest[i + 1u64].clone()
+                i += 2u64
+            } else if a == "--fresh" || a == "--wild" {
+                fresh = true
+                i += 1u64
+            } else if !a.starts_with("-") {
+                prompt_parts.push(a)
+                i += 1u64
+            } else {
+                fail val_err("Unexpected argument `${a}` for diverge")
+            }
+        }
+        let full_prompt = std.text.join(prompt_parts, " ")
+        if full_prompt.trim().is_empty() {
+            fail val_err("diverge requires a prompt or topic (e.g. `mem diverge \"give me 8 options for settings UI\"`)")
+        }
+        return run_diverge_json(eng, DivergeOpts {
+            user_prompt: full_prompt,
+            count_override: count_ov,
+            aspect_arg: aspect_s,
+            force_fresh: fresh,
+        })
+    }
+
+    if cfg.cmd == "pivot" {
+        let idea_parts: Vec<str> = []
+        let aspect_s: str = "auto"
+        let sup_ids: Vec<str> = []
+        let undo = false
+        let i: u64 = 0u64
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--undo" {
+                undo = true
+                i += 1u64
+            } else if a == "--aspect" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--aspect requires ui|gameplay|arch|ops|auto") }
+                aspect_s = cfg.rest[i + 1u64].clone()
+                i += 2u64
+            } else if a == "--supersedes" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--supersedes requires comma-separated card IDs") }
+                for sid in move split_csv(cfg.rest[i + 1u64]) {
+                    if !sid.trim().is_empty() { sup_ids.push(sid.trim()) }
+                }
+                i += 2u64
+            } else if !a.starts_with("-") {
+                idea_parts.push(a)
+                i += 1u64
+            } else {
+                fail val_err("Unexpected argument `${a}` for pivot")
+            }
+        }
+        return run_pivot_json(mut eng, PivotOpts {
+            chosen_idea: std.text.join(idea_parts, " "),
+            aspect_arg: aspect_s,
+            explicit_supersedes: sup_ids,
+            undo_mode: undo,
+        })?
+    }
+
+    if cfg.cmd == "apply" {
+        let dir: str = "."
+        let patch_parts: Vec<str> = []
+        let i: u64 = 0u64
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--dir" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--dir requires a directory") }
+                dir = cfg.rest[i + 1u64].clone()
+                i += 2u64
+            } else {
+                patch_parts.push(a)
+                i += 1u64
+            }
+        }
+        let patch_str = std.text.join(patch_parts, " ")
+        if patch_str.trim().is_empty() {
+            fail val_err("apply requires a staged review patch (e.g. `mem apply \"florque apply: approve wi-1; done wi-1=commit:HEAD\"`)")
+        }
+        return run_apply_patch_json(mut eng, patch_str, dir)?
     }
 
     if cfg.cmd == "done" {
@@ -1305,6 +1716,10 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
             } else if a == "--json" {
                 force_nonblock = true
                 as_json = true
+                i += 1
+            } else if a == "--mobile" {
+                width = 46u64
+                width_explicit = true
                 i += 1
             } else if a == "--width" {
                 if i + 1u64 >= cfg.rest.len() { fail val_err("--width requires column count") }

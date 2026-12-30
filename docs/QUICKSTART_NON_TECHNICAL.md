@@ -32,7 +32,17 @@ Pick the AI app you use every day.
 
 ## Step 2: Talk in plain English
 
-You can talk to your assistant normally without memorizing commands or field names. Here are five prompts you can adapt.
+You can talk to your assistant normally without memorizing commands or field names. Here are seven prompts you can adapt.
+
+### Get genuinely different options instead of reskins
+> "Give me 8 genuinely different options for our settings UI."
+
+Normally, project memory makes AI repeat slight visual variations of whatever you already built. When you ask for options or say "start from scratch", your assistant automatically runs `diverge_options`, which hides old `soft` layout habits while keeping your `hard` safety rules and writing voice so every option explores a distinct interaction model.
+
+### Pivot to a new direction in one sentence (with undo)
+> "Scrap the old UI, let's build option #7."
+
+Your assistant calls `pivot_direction`, marks the old `soft` UI decisions as `superseded` so they stop pulling future chats backward, and saves your chosen direction as an active `bet`. If you change your mind, say "Undo that pivot" to restore the previous decisions in one step.
 
 ### Import existing notes automatically
 > "Import our existing Markdown notes, glossary, and decision docs from this folder into memory, and warn me if any note drifts later."
@@ -59,11 +69,10 @@ Florque follows the recorded links across your cards and returns every affected 
 
 Florque checks that a document link, archive citation, pull request, or commit is attached before allowing a task to move to `Done`.
 
-## Step 3: Explore visually in the app
+## Step 3: Explore visually on your phone or computer (saves automatically, shuts down when closed)
 
-Open `ui/studio.html` in any browser (or run `mem ui` to open `http://127.0.0.1:8420`) whenever you want to inspect your memory map or approve pending suggestions. The app opens immediately onto your interactive map with zero popup dialogs in the way:
+You can review and edit your memory map from an iPhone, Android phone, tablet, or laptop with zero manual server setup:
 
-1. `Memory map` opens right away with your cards arranged in four stationary columns from left to right: `1. Goals`, `2. Tasks and work`, `3. Proof shipped`, and `4. System and decisions`. Click any card to read how it connects in plain sentences, toggle `Show what breaks` to trace connected items, or use the inline `Pending review` drawer right next to the map to approve AI suggestions and complete tasks in one click.
-2. `Review inbox` gives you a dedicated full-page view of all `Needs review` drafts and active tasks waiting for proof links.
-3. `Templates` lets you switch among five starter templates or add card types, fields, connections, and safety rules through simple form controls.
-4. `Setup` (plus `TUI preview` and `? Tour` in the top bar) provides copyable setup steps, starter prompts, a terminal board preview, and an optional 30-second interactive tour whenever you want it.
+1. **Open from mobile or desktop chat**. Just tell your assistant *"Open the Florque UI so I can review it."* `mem ui` opens your interactive map immediately (forwarding automatically to your phone or laptop browser inside Rex) and shows a green **Saved to disk** badge in the top bar. Every time you tap `Approve`, `Discard`, `Done`, or `Lock as hard`, your change saves directly to your project files in real time.
+2. **Automatic cleanup when you close the tab**. You never have to stop a background process. Closing the browser tab (or tapping **Done and close** in the top bar) shuts the temporary helper server down automatically within 6 seconds. (If you ever open an offline exported `.html` file attached to an email or pull request, a bottom bar lets you copy one `florque apply:` line into chat instead.)
+3. **Thumb-friendly phone layout**. On phone screens (`360px` to `430px`), tap `Goals`, `Tasks`, `Proof`, `System`, or `All` above the map to frame cards at full readable width, pinch with two fingers to zoom, and use 44px touch buttons throughout `Memory map`, `Review inbox`, `Templates`, and `Setup`. On GitHub mobile, `.agents/memory/OVERVIEW.md` also renders an always-updated Mermaid diagram of your project.

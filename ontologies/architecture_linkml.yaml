@@ -148,11 +148,19 @@ classes:
     attributes:
       status:
         range: DecisionStatus
+      rigidity:
+        range: Rigidity
+      aspect:
+        range: Aspect
       rationale:
       alternatives_considered:
         multivalued: true
       affects:
         range: NamedThing
+        annotations: {edge: true}
+        multivalued: true
+      supersedes:
+        range: Decision
         annotations: {edge: true}
         multivalued: true
 
@@ -252,6 +260,10 @@ enums:
       data_integrity:
   DecisionStatus:
     permissible_values: {proposed: , accepted: , superseded: , rejected: }
+  Rigidity:
+    permissible_values: {hard: , soft: , bet: }
+  Aspect:
+    permissible_values: {voice: , ui: , gameplay: , arch: , ops: }
   Severity:
     permissible_values: {info: , low: , medium: , high: , critical: }
   FindingCategory:

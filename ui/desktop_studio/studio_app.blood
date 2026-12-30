@@ -116,6 +116,7 @@ pub fn friendly_status_name(status: str) -> str {
     if status == "proposed" { "Needs review" }
     else if status == "done" { "Done" }
     else if status == "accepted" || status == "resolved" { "Verified" }
+    else if status == "superseded" { "Superseded" }
     else if status == "open" { "Open risk" }
     else { "Active" }
 }

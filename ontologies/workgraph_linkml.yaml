@@ -28,6 +28,8 @@ enums:
         description: "Currently valid or in progress."
       done:
         description: "Completed or achieved."
+      superseded:
+        description: "Replaced by a newer decision or pivot. Kept for history, not used as active context."
       cancelled:
         description: "Stopped before completion. Kept for history, not used as context."
       archived:
@@ -74,6 +76,23 @@ enums:
         description: "Standing rule or convention (brand, code style, process)."
       reference:
         description: "Background material that does not prescribe anything."
+
+  Rigidity:
+    permissible_values:
+      hard:
+        description: "Non-negotiable invariant, safety rule, or voice standard."
+      soft:
+        description: "Default convention that live user direction can override or pivot."
+      bet:
+        description: "Exploratory direction or active pivot experiment."
+
+  Aspect:
+    permissible_values:
+      voice: {}
+      ui: {}
+      gameplay: {}
+      arch: {}
+      ops: {}
 
   DeliverableKind:
     description: What a work item produced.
@@ -142,6 +161,8 @@ slots:
   due: {range: date}
   uri:
     description: For Document and Deliverable. Where the full content or result lives (path, URL, commit, file id). The graph stores the summary, not the body.
+  rigidity: {range: Rigidity}
+  aspect: {range: Aspect}
   observed_at: {range: datetime}
   value:
     description: For Signal. The measured value or the key quote or finding.
@@ -202,6 +223,11 @@ slots:
     multivalued: true
     description: >-
       Result. "This work item produced that." A done work item must have at least one deliverable.
+    annotations: {edge: true}
+  supersedes:
+    range: Document
+    multivalued: true
+    description: "Replaces an older Document or ADR after a direction pivot."
     annotations: {edge: true}
 
 # ---------------------------------------------------------------- CLASSES
@@ -304,7 +330,7 @@ classes:
         Content must be consulted while working. Store the summary here and the body at `uri`.
         Link to the thing it covers with about.
       not_for: Observations or numbers (Signal).
-    slots: [uri, part_of, about]
+    slots: [uri, rigidity, aspect, part_of, about, supersedes]
     slot_usage:
       part_of:
         range: Project

@@ -10,11 +10,313 @@ pub struct RexLaunchOpts {
     pub target_dir: str = "."
     pub split_dir: str = "right"
     pub ratio: u64 = 42u64
-    pub port: u16 = 8420u16
+    pub port: u16 = 0u16
     pub open_in_tab: bool = false
     pub focus_pane: bool = false
     pub snapshot_mode: bool = false
     pub dry_run: bool = false
+}
+
+@derive(Copy)
+pub struct EphemeralUiLaunchOpts {
+    pub requested_port: u16 = 0u16
+    pub open_viewer: bool = true
+    pub force_rex: bool = false
+    pub stop_mode: bool = false
+    pub bye_grace_ms: u64 = 6_000u64
+    pub startup_timeout_ms: u64 = 90_000u64
+    pub idle_timeout_ms: u64 = 600_000u64
+    pub dry_run: bool = false
+}
+
+/// Implicit, single-instance-per-workspace ephemeral live UI launcher (`mem ui` / `mem rex ui`).
+/// 1. Sweeps stale `.ui.json` leases (dead PID or unresponsive `/api/ping`).
+/// 2. Reuses an existing healthy ephemeral server for this workspace if already running.
+/// 3. Otherwise spawns detached `mem _serve-ephemeral` on a free dynamic loopback port (`127.0.0.1:<port>`),
+///    waits up to `1000 ms` for `/api/ping` `200 OK`, opens via `rex open http://127.0.0.1:<port>/`
+///    (tunnels remote SSH localhost straight to phone or laptop in Rex!) or `open`/`xdg-open` locally,
+///    and returns `0` immediately while the server auto-garbage-collects 6s after browser tab close!
+pub fn run_ephemeral_ui_json(
+    eng: OntologyEngine,
+    global_args: Vec<str>,
+    opts: EphemeralUiLaunchOpts,
+) -> str needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Process } fails { EngineError } {
+    let lease_path = ephemeral_lease_path_for_store(eng.store.path)
+    let existing_pid: u64 = 0u64
+    let existing_port: u16 = 0u16
+    let lease_exists = std.sys.Fs.exists(lease_path) ?? false
+    if lease_exists {
+        let raw_opt: Option<str> = try std.sys.Fs.read_text(lease_path)
+        if raw_opt is .Some(raw) {
+            let val = std.json.Value.parse(raw) ?? .Null
+            if val.get_view("pid") is .Some(pv) { existing_pid = pv.as_u64() ?? 0u64 }
+            if val.get_view("port") is .Some(ptv) {
+                let p64 = ptv.as_u64() ?? 0u64
+                if p64 > 0u64 && p64 <= 65535u64 { existing_port = p64.to_u16() }
+            }
+        }
+    }
+
+    let pid_alive = existing_pid > 0u64 && (try std.sys.Process.kill(existing_pid, 0i32)).is_ok()
+    let live_ping = pid_alive && existing_port > 0u16 && probe_ephemeral_ui_ping(existing_port, !opts.stop_mode).is_some()
+    if lease_exists && !live_ping {
+        // Sweep stale `.ui.json` lease so dead crashes never block future launches
+        std.sys.Fs.remove(lease_path) ?? ()
+    }
+
+    if opts.stop_mode {
+        if live_ping {
+            let _ = send_ephemeral_ui_shutdown(existing_port)
+            for _ in 0..12u64 {
+                if (try std.sys.Process.kill(existing_pid, 0i32)).is_err() {
+                    break
+                }
+                std.time.sleep(std.time.millis(35i64))
+            }
+            if (try std.sys.Process.kill(existing_pid, 0i32)).is_ok() {
+                std.sys.Process.kill(existing_pid, 15i32) ?? ()
+            }
+            std.sys.Fs.remove(lease_path) ?? ()
+            let sw = std.json.Writer.new()
+            sw.begin_object()
+            sw.field_str("status", "success")
+            sw.field_bool("stopped", true)
+            sw.field_u64("pid", existing_pid)
+            sw.field_u64("port", existing_port.to_u64())
+            sw.field_str("lease_path", lease_path)
+            sw.end_object()
+            return pretty_json(std.json.Writer.finish(move sw))
+        }
+        let sw = std.json.Writer.new()
+        sw.begin_object()
+        sw.field_str("status", "success")
+        sw.field_bool("stopped", false)
+        sw.field_str("reason", "no_active_server")
+        sw.field_str("lease_path", lease_path)
+        sw.end_object()
+        return pretty_json(std.json.Writer.finish(move sw))
+    }
+
+    let self_bin = std.sys.Process.self_path() ?? resolve_local_mem_command(".")
+    let quoted_globals: Vec<str> = []
+    for ga in global_args {
+        quoted_globals.push(shell_quote_posix(ga))
+    }
+    let globals_part = if quoted_globals.is_empty() { "" } else { " ${std.text.join(quoted_globals, " ")}" }
+    let spawn_sh = "nohup ${shell_quote_posix(self_bin)}${globals_part} _serve-ephemeral --host 127.0.0.1 --port ${opts.requested_port} --lease ${shell_quote_posix(lease_path)} --grace-ms ${opts.bye_grace_ms} --startup-ms ${opts.startup_timeout_ms} --idle-ms ${opts.idle_timeout_ms} </dev/null >/dev/null 2>&1 &"
+
+    if opts.dry_run {
+        let dw = std.json.Writer.new()
+        dw.begin_object()
+        dw.field_str("status", "success")
+        dw.field_str("mode", "ephemeral_live")
+        dw.field_bool("dry_run", true)
+        dw.field_bool("would_reuse_existing", live_ping)
+        dw.field_str("lease_path", lease_path)
+        dw.field_str("spawn_command", spawn_sh)
+        dw.end_object()
+        return pretty_json(std.json.Writer.finish(move dw))
+    }
+
+    let active_pid: u64 = 0u64
+    let active_port: u16 = 0u16
+    let reused = false
+
+    if live_ping && (opts.requested_port == 0u16 || opts.requested_port == existing_port) {
+        active_pid = existing_pid
+        active_port = existing_port
+        reused = true
+    } else {
+        if live_ping {
+            let _ = send_ephemeral_ui_shutdown(existing_port)
+            std.time.sleep(std.time.millis(50i64))
+        }
+        let lparent = std.path.parent(lease_path) ?? "."
+        std.sys.Fs.make_dir_all(lparent) ?? ()
+
+        let sh_cmd = std.sys.command("/bin/sh")
+        sh_cmd.args.push("-c")
+        sh_cmd.args.push(spawn_sh)
+        if try_run_cmd(sh_cmd).is_none() {
+            fail db_unavail_err("Failed launching background ephemeral UI server")
+        }
+
+        // Wait up to 1000ms (40 x 25ms) for `_serve-ephemeral` to bind, write `.ui.json`, and answer `/api/ping`
+        for _ in 0..40u64 {
+            if std.sys.Fs.exists(lease_path) ?? false {
+                let raw_opt: Option<str> = try std.sys.Fs.read_text(lease_path)
+                if raw_opt is .Some(raw) {
+                    let val = std.json.Value.parse(raw) ?? .Null
+                    let p64 = if val.get_view("port") is .Some(ptv) { ptv.as_u64() ?? 0u64 } else { 0u64 }
+                    if p64 > 0u64 && p64 <= 65535u64 {
+                        let cand_port = p64.to_u16()
+                        if probe_ephemeral_ui_ping(cand_port, false) is .Some(pong_pid) {
+                            active_pid = pong_pid.to_u64()
+                            active_port = cand_port
+                            break
+                        }
+                    }
+                }
+            }
+            std.time.sleep(std.time.millis(25i64))
+        }
+        if active_port == 0u16 {
+            fail db_unavail_err("Ephemeral UI server did not become healthy on 127.0.0.1 within 1000ms")
+        }
+    }
+
+    let url = "http://127.0.0.1:${active_port}/"
+    let has_rex = opts.force_rex
+        || !(std.sys.Env.var("REX_BLOCK") ?? "").trim().is_empty()
+        || (std.sys.Env.var("BROWSER") ?? "") == "rex-open"
+    let ssh_active = !(std.sys.Env.var("SSH_CONNECTION") ?? "").trim().is_empty()
+        || !(std.sys.Env.var("SSH_TTY") ?? "").trim().is_empty()
+
+    let delivery: str = if !opts.open_viewer {
+        "none"
+    } else if has_rex {
+        let rcmd = std.sys.command("rex")
+        rcmd.args.push("open")
+        rcmd.args.push(url.clone())
+        if try_run_cmd(rcmd).is_some() {
+            "rex_open"
+        } else {
+            "url"
+        }
+    } else if !ssh_active {
+        let ocmd = std.sys.command("/bin/sh")
+        ocmd.args.push("-c")
+        let qurl = shell_quote_posix(url)
+        ocmd.args.push("(if command -v open >/dev/null 2>&1; then open ${qurl}; elif command -v xdg-open >/dev/null 2>&1; then xdg-open ${qurl}; else exit 1; fi) >/dev/null 2>&1 </dev/null &")
+        if try_run_cmd(ocmd).is_some() {
+            "local_open"
+        } else {
+            "url"
+        }
+    } else {
+        let cwd = std.sys.Fs.resolve(".") ?? "."
+        let user = std.sys.Env.var("USER") ?? "user"
+        let conn_parts = std.text.split_whitespace(std.sys.Env.var("SSH_CONNECTION") ?? "")
+        let host_ip = if conn_parts.len() >= 3u64 { conn_parts[2].clone() } else { "<host>" }
+        std.sys.Stdio.eprintln(format_ssh_server_banner("http://127.0.0.1:${active_port}", active_port, cwd, "${user}@${host_ip}"))
+        "ssh_url"
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("mode", "ephemeral_live")
+    w.field_bool("reused", reused)
+    w.field_u64("pid", active_pid)
+    w.field_u64("port", active_port.to_u64())
+    w.field_str("url", url)
+    w.field_str("lease_path", lease_path)
+    w.field_str("delivery", delivery)
+    w.field_str("store_path", eng.store.path)
+    w.key("auto_gc")
+    w.begin_object()
+    w.field_u64("bye_grace_ms", opts.bye_grace_ms)
+    w.field_u64("startup_timeout_ms", opts.startup_timeout_ms)
+    w.field_u64("idle_timeout_ms", opts.idle_timeout_ms)
+    w.end_object()
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
+}
+
+pub struct ServerlessUiOpts {
+    pub out_override: Option<str> = .None
+    pub open_viewer: bool = true
+    pub force_rex: bool = false
+    pub dry_run: bool = false
+}
+
+/// Generates a 100% serverless HTML visual map (`0` ports, `0` background processes) and delivers it
+/// via `rex open <file>` (when inside Rex on phone or laptop), `open`/`xdg-open` (local desktop GUI),
+/// or artifact path JSON (Claude mobile, headless SSH, or cloud sandboxes).
+pub fn run_serverless_ui_json(
+    eng: OntologyEngine,
+    opts: ServerlessUiOpts,
+) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process } fails { EngineError } {
+    let slug = slugify_name(eng.ontology.name)
+    let html_path = match opts.out_override.clone() {
+        .Some(p) => p,
+        .None => {
+            let cdir = xdg_cache_dir()
+            std.sys.Fs.make_dir_all(cdir) ?? ()
+            std.path.join(cdir, "florque-${slug}-map.html")
+        },
+    }
+
+    if !opts.dry_run {
+        let parent = std.path.parent(html_path) ?? "."
+        if !parent.is_empty() && parent != "." {
+            std.sys.Fs.make_dir_all(parent) ?? ()
+        }
+        let html = render_explorer_html(eng)
+        let hbytes: [u8] = html
+        std.sys.Fs.write_atomic(html_path, hbytes) catch {
+            std.sys.IoError { .. } => fail db_err("Cannot write serverless HTML snapshot ${html_path}"),
+        }
+        sync_overview_markdown_for_store(eng.store)
+    }
+
+    let has_rex = opts.force_rex
+        || !(std.sys.Env.var("REX_BLOCK") ?? "").trim().is_empty()
+        || (std.sys.Env.var("BROWSER") ?? "") == "rex-open"
+    let ssh_active = !(std.sys.Env.var("SSH_CONNECTION") ?? "").trim().is_empty()
+        || !(std.sys.Env.var("SSH_TTY") ?? "").trim().is_empty()
+
+    let delivery: str = if !opts.open_viewer {
+        "artifact_file"
+    } else if has_rex {
+        if !opts.dry_run {
+            let rcmd = std.sys.command("rex")
+            rcmd.args.push("open")
+            rcmd.args.push(html_path.clone())
+            if try_run_cmd(rcmd).is_some() {
+                "rex_open"
+            } else {
+                "artifact_file"
+            }
+        } else {
+            "rex_open"
+        }
+    } else if !ssh_active && std.sys.Stdio.is_tty(1i32) {
+        if !opts.dry_run {
+            let ocmd = std.sys.command("/bin/sh")
+            ocmd.args.push("-c")
+            let qhtml = shell_quote_posix(html_path)
+            ocmd.args.push("if command -v open >/dev/null 2>&1; then open ${qhtml}; elif command -v xdg-open >/dev/null 2>&1; then xdg-open ${qhtml}; else exit 1; fi")
+            if try_run_cmd(ocmd).is_some() {
+                "local_open"
+            } else {
+                "artifact_file"
+            }
+        } else {
+            "local_open"
+        }
+    } else {
+        "artifact_file"
+    }
+
+    let ov_path = if eng.store.path.contains(".agents/memory") {
+        let mdir = std.path.parent(eng.store.path) ?? ".agents/memory"
+        std.path.join(mdir, "OVERVIEW.md")
+    } else {
+        ".agents/memory/OVERVIEW.md"
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("mode", "serverless_snapshot")
+    w.field_u64("servers_started", 0u64)
+    w.field_str("delivery", delivery)
+    w.field_str("ui_html", html_path)
+    w.field_str("overview_md", ov_path)
+    w.field_str("apply_hint", "Stage review approvals or rigidity locks in the HTML bar, copy `florque apply: ...`, and paste into chat (or run `mem apply \"...\"`).")
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
 }
 
 pub struct RemoteUiOpts {
@@ -194,60 +496,37 @@ pub fn run_rex_command_json(
             return pretty_json(std.json.Writer.finish(move w))
         }
 
-        let url = "http://127.0.0.1:${opts.port}/"
-        let win_args: Vec<str> = [
-            "window", "new", "Florque Server",
-            "-c", abs_dir.clone(),
-            "--focus=false",
-            "--json",
-            "--", mem_bin, "serve", "--host", "127.0.0.1", "--port", "${opts.port}",
-        ]
         if opts.dry_run {
+            let eff_port_str = if opts.port == 0u16 { "<ephemeral-port>" } else { "${opts.port}" }
+            let url = "http://127.0.0.1:${eff_port_str}/"
             let w = std.json.Writer.new()
             w.begin_object()
             w.field_str("status", "success")
             w.field_str("surface", "ui")
+            w.field_str("mode", "ephemeral_live")
             w.field_bool("dry_run", true)
             w.field_str("url", url)
-            w.field_str("server_command", "rex ${std.text.join(win_args, " ")}")
+            w.field_str("server_command", "${mem_bin} ui --rex")
             w.field_str("open_command", "rex open ${url}")
             w.end_object()
             return pretty_json(std.json.Writer.finish(move w))
         }
 
-        // Check if port is already serving; if not, spawn background Rex tab for `mem serve`
-        let probe = std.sys.command("curl")
-        probe.args.push("-fsS")
-        probe.args.push("http://127.0.0.1:${opts.port}/api/graph")
-        let already_up = try_run_cmd(probe).is_some()
-        if !already_up {
-            let srv_cmd = std.sys.command("rex")
-            for a in move win_args { srv_cmd.args.push(a) }
-            if try_run_cmd(srv_cmd).is_none() {
-                fail db_unavail_err("Could not launch `rex window new`; ensure `rex` server is running.")
-            }
-            // Wait up to ~2s for local socket readiness before forwarding via `rex open`
-            let wait_cmd = std.sys.command("/bin/sh")
-            wait_cmd.args.push("-c")
-            wait_cmd.args.push("i=0; while [ $$i -lt 10 ]; do curl -fsS http://127.0.0.1:${opts.port}/api/graph >/dev/null 2>&1 && exit 0; sleep 0.2; i=$$((i+1)); done; exit 0")
-            let _ = try_run_cmd(wait_cmd)
+        let uicmd = std.sys.command(mem_bin)
+        uicmd.args.push("ui")
+        uicmd.args.push("--rex")
+        if opts.port > 0u16 {
+            uicmd.args.push("--port")
+            uicmd.args.push("${opts.port}")
         }
-
-        let open_cmd = std.sys.command("rex")
-        open_cmd.args.push("open")
-        open_cmd.args.push(url.clone())
-        if try_run_cmd(open_cmd).is_none() {
-            fail db_unavail_err("Server is running at ${url}, but `rex open` could not reach a connected Rex client.")
+        let sh_wrap = std.sys.command("/bin/sh")
+        sh_wrap.args.push("-c")
+        let port_flag = if opts.port > 0u16 { " --port ${opts.port}" } else { "" }
+        sh_wrap.args.push("cd ${shell_quote_posix(abs_dir)} && exec ${shell_quote_posix(uicmd.program)} ui --rex${port_flag}")
+        match move try_run_cmd(sh_wrap) {
+            .Some(out) => return out.stdout.trim(),
+            .None => fail db_unavail_err("Failed launching ephemeral live `mem ui --rex` in ${abs_dir}"),
         }
-
-        let w = std.json.Writer.new()
-        w.begin_object()
-        w.field_str("status", "success")
-        w.field_str("surface", "ui")
-        w.field_bool("reused_existing_server", already_up)
-        w.field_str("forwarded_url", url)
-        w.end_object()
-        return pretty_json(std.json.Writer.finish(move w))
     }
 
     fail val_err("Unknown `mem rex` surface `${opts.surface}` (expected `tui` or `ui`)")
@@ -272,13 +551,16 @@ pub fn format_ssh_server_banner(base_url: str, port: u16, cwd: str, user_host_hi
 }
 
 /// Builds the remote shell script executed over `ssh -L` by `mem remote-ui`.
+/// Coupled to `_serve-ephemeral` so closing the local browser tab sends `/api/bye`, stops the remote
+/// ephemeral server after the 6s grace window, and automatically terminates the local `ssh -L` tunnel!
 pub fn build_remote_ui_ssh_script(opts: RemoteUiOpts) -> str {
     let qdir = shell_quote_posix(opts.remote_dir)
-    "export PATH=\"$$HOME/.local/bin:$$HOME/.local/share/memory-engine/bin/current:$$PATH\"; cd ${qdir} && exec mem serve --host 127.0.0.1 --port ${opts.remote_port}"
+    "export PATH=\"$$HOME/.local/bin:$$HOME/.local/share/memory-engine/bin/current:$$PATH\"; cd ${qdir} && exec mem _serve-ephemeral --host 127.0.0.1 --port ${opts.remote_port}"
 }
 
-/// Runs `mem remote-ui <user@host> [--dir <remote_path>] [--port 8420]`: opens an SSH `-L` tunnel
-/// running remote `mem serve`, waits for local port readiness, and launches the local browser.
+/// Runs `mem remote-ui <user@host> [--dir <remote_path>] [--port 8420]`: opens a foreground SSH `-L`
+/// tunnel coupled to remote `_serve-ephemeral`, waits for local `/api/ping`, launches the browser,
+/// and exits `0` automatically on BOTH remote and local machines 6 seconds after the browser tab closes!
 pub fn run_remote_ui_tunnel(
     opts: RemoteUiOpts,
 ) -> str needs { std.sys.Stdio, std.sys.Process } fails { EngineError } {
@@ -294,6 +576,7 @@ pub fn run_remote_ui_tunnel(
         w.begin_object()
         w.field_str("status", "success")
         w.field_bool("dry_run", true)
+        w.field_str("mode", "coupled_ephemeral_ssh_tunnel")
         w.field_str("ssh_target", opts.ssh_target)
         w.field_str("remote_dir", opts.remote_dir)
         w.field_str("local_url", local_url)
@@ -306,12 +589,12 @@ pub fn run_remote_ui_tunnel(
     if opts.open_browser {
         let opener = std.sys.command("/bin/sh")
         opener.args.push("-c")
-        opener.args.push("(i=0; while [ $$i -lt 30 ]; do curl -fsS http://127.0.0.1:${opts.local_port}/api/graph >/dev/null 2>&1 && break; sleep 0.2; i=$$((i+1)); done; if [ -n \"$${REX_BLOCK:-}\" ] && command -v rex >/dev/null 2>&1; then rex open ${local_url}; elif command -v open >/dev/null 2>&1; then open ${local_url}; elif command -v xdg-open >/dev/null 2>&1; then xdg-open ${local_url}; fi) >/dev/null 2>&1 </dev/null &")
+        opener.args.push("(i=0; while [ $$i -lt 40 ]; do curl -fsS http://127.0.0.1:${opts.local_port}/api/ping >/dev/null 2>&1 && break; sleep 0.2; i=$$((i+1)); done; if [ -n \"$${REX_BLOCK:-}\" ] && command -v rex >/dev/null 2>&1; then rex open ${local_url}; elif command -v open >/dev/null 2>&1; then open ${local_url}; elif command -v xdg-open >/dev/null 2>&1; then xdg-open ${local_url}; fi) >/dev/null 2>&1 </dev/null &")
         let _ = try_run_cmd(opener)
     }
 
-    std.sys.Stdio.eprintln("Forwarding Florque Studio from ${opts.ssh_target}:${opts.remote_dir} -> ${local_url}")
-    std.sys.Stdio.eprintln("Press Ctrl+C to stop the SSH tunnel.")
+    std.sys.Stdio.eprintln("Forwarding live-saving Florque UI from ${opts.ssh_target}:${opts.remote_dir} -> ${local_url}")
+    std.sys.Stdio.eprintln("Tunnel and remote server will shut down automatically 6s after you close the browser tab.")
 
     let ssh_cmd = std.sys.command("ssh")
     ssh_cmd.args.push("-o")

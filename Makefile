@@ -40,10 +40,10 @@ help:
 		"" \
 		"  make check            Run Blood type, ownership, and bloodshot frame verification" \
 		"  make lint             Run Blood soundness, style, and dead-code lints" \
-		"  make test             Run all 16 native Blood unit, MemFs, and property test suites" \
+		"  make test             Run all 18 native Blood unit, MemFs, and property test suites" \
 		"  make check-all        Run check, lint, test, video frame checks, and empty-/tmp binary test" \
 		"  make doctor           Run 6-point workspace diagnostics with dist/mem" \
-		"  make install-local    Install ~/.local/bin/mem and initialize skills in this folder" \
+		"  make install-local    Install ~/.local/bin/mem and global ~/.agents/skills/florque bootstrapper" \
 		"  make clean            Remove dist/ and .demo/ build/runtime outputs"
 
 setup:
@@ -127,8 +127,8 @@ build-desktop: setup
 			'  <key>CFBundleIdentifier</key><string>dev.florque.memory.studio</string>' \
 			'  <key>CFBundleName</key><string>Florque Studio</string>' \
 			'  <key>CFBundlePackageType</key><string>APPL</string>' \
-			'  <key>CFBundleShortVersionString</key><string>0.2.0</string>' \
-			'  <key>CFBundleVersion</key><string>0.2.0</string>' \
+			'  <key>CFBundleShortVersionString</key><string>0.4.0</string>' \
+			'  <key>CFBundleVersion</key><string>0.4.0</string>' \
 			'  <key>LSMinimumSystemVersion</key><string>15.0</string>' \
 			'  <key>NSHighResolutionCapable</key><true/>' \
 			'</dict>' \
@@ -187,7 +187,14 @@ open-blueprint:
 doctor: build
 	@"$(MEM_BIN)" doctor
 
-ui: serve
+ui: build
+	@set -eu; \
+	if [ -n "$${MEMORY_PROJECT:-}" ] || [ -f "$(CURDIR)/.agents/memory/project.yaml" ] || [ -f "$(CURDIR)/.agents/memory/schema.yaml" ]; then \
+		exec "$(MEM_BIN)" ui; \
+	else \
+		$(MAKE) --no-print-directory seed-demo; \
+		exec "$(MEM_BIN)" --project "$(DEMO_DIR)/.agents/memory/project.yaml" ui; \
+	fi
 
 serve: build
 	@set -eu; \
@@ -214,8 +221,8 @@ check-all: check lint test build build-desktop
 	tmp="$$(mktemp -d "$${TMPDIR:-/tmp}/florque-check-all.XXXXXX")"; \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	cp "$(MEM_BIN)" "$$tmp/mem"; \
-	(cd "$$tmp" && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem install -y >/dev/null && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem doctor | grep -q '"healthy": true' && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem tui --render | grep -q 'Florque'); \
-	echo "ok: check-all passed (compiler, 0 lints, 16/16 native tests, video verify, desktop bundle, TUI render, and empty-/tmp binary doctor)"
+	(cd "$$tmp" && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem install-global >/dev/null && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem install -y >/dev/null && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem doctor | grep -q '"healthy": true' && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem tui --mobile --render | grep -q 'Florque'); \
+	echo "ok: check-all passed (compiler, 0 lints, 18/18 native tests, video verify, desktop bundle, mobile TUI render, global skill, and empty-/tmp binary doctor)"
 
 install-local: build
 	@set -eu; \
@@ -227,7 +234,7 @@ install-local: build
 	ln -sfn "$$ver_dir" "$$dest_root/current"; \
 	ln -sfn "$$dest_root/current/mem" "$$HOME/.local/bin/mem"; \
 	echo "ok: installed $$HOME/.local/bin/mem -> $$dest_root/current/mem"; \
-	"$(MEM_BIN)" install -y --dir "$(CURDIR)"
+	"$(MEM_BIN)" install-global
 
 clean:
 	@rm -rf "$(DIST_DIR)" "$(DEMO_DIR)"

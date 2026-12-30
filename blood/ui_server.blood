@@ -108,14 +108,17 @@ pub fn generate_openapi_31_json(eng: OntologyEngine, server_url: str, has_bearer
         ("unlink_entities", "unlinkEntities", "Remove a link between two items."),
         ("recall_context", "recallContext", "Filter items of a type by field values or outgoing links."),
         ("search_memory", "searchMemory", "Hybrid BM25 + semantic cosine + 1-hop graph search."),
-        ("brief_context", "briefContext", "Compact <350-token research briefing with 1-hop rules and stale_docs warnings."),
+        ("brief_context", "briefContext", "Compact <350-token research briefing with rigidity/aspect tags, 1-hop rules, stale_docs warnings, and optional wild=true soft-ADR masking."),
+        ("diverge_options", "divergeOptions", "Invoke automatically when the user asks for multiple options, variants, or a fresh start: masks soft ADRs into anti_anchors and returns N mandatory orthogonal structural axes so options are never reskins."),
+        ("pivot_direction", "pivotDirection", "Invoke automatically when the user chooses a new creative/architectural direction (or asks to undo a pivot): parks conflicting soft ADRs as superseded and records the new bet with 1-step undo."),
         ("get_entity", "getEntity", "Get an item and its 1..3 hop graph neighbourhood."),
         ("get_context", "getContext", "Get full ancestor chain, children, goals, and cross-domain bridges for an item."),
         ("complete_work_item", "completeWorkItem", "Complete a work item in one call with Git HEAD or URI deliverable proof."),
         ("list_pending", "listPending", "List proposed drafts awaiting approval."),
         ("approve_pending", "approvePending", "Approve or archive proposed drafts."),
-        ("tui_render", "tuiRender", "Render the non-blocking 4-column Unicode TUI board."),
-        ("tui_act", "tuiAct", "Execute a non-blocking TUI navigation, blast-radius, or approval action."),
+        ("apply_review_patch", "applyReviewPatch", "Atomically execute a semicolon-separated florque apply review patch."),
+        ("tui_render", "tuiRender", "Render the non-blocking 4-column or mobile Unicode TUI board."),
+        ("tui_act", "tuiAct", "Execute a non-blocking TUI navigation, blast-radius, rigidity-toggle, rejection, or approval action."),
         ("validate_memory", "validateMemory", "Audit the entire memory graph against schema rules."),
         ("configure_memory_space", "configureMemorySpace", "Switch to a starter template or create custom memory types in plain JSON without YAML."),
     ]
@@ -372,6 +375,10 @@ pub fn route_http_request(
         return format_http_response(200u64, "OK", "text/html; charset=utf-8", html)
     }
 
+    if method == "GET" && path == "/api/ping" {
+        return format_http_response(200u64, "OK", "application/json; charset=utf-8", r#"{"status":"ok","ephemeral":false}"#)
+    }
+
     if method == "GET" && path == "/openapi.json" {
         let spec = generate_openapi_31_json(eng, server_url, expected_token.is_some())
         return format_http_response(200u64, "OK", "application/json; charset=utf-8", spec)
@@ -486,10 +493,48 @@ pub fn route_http_request(
     if method == "POST" && path == "/api/approve" {
         let body_val = std.json.Value.parse(body_str) ?? .Null
         let nid: str = if body_val.get_view("id") is .Some(iv) { iv.as_str() ?? "" } else { "" }
-        let next_st: str = if body_val.get_view("status") is .Some(sv) { sv.as_str() ?? "active" } else { "active" }
+        let has_status_key = body_val.get_view("status").is_some()
+        let raw_st: str = if body_val.get_view("status") is .Some(sv) { sv.as_str() ?? "active" } else { "active" }
         let .Some(existing) = eng.store.get_node(nid) else {
             return format_http_response(404u64, "Not Found", "application/json; charset=utf-8", error_envelope_json(not_found_err("No node `${nid}`")))
         }
+
+        let has_rig_key = body_val.get_view("rigidity").is_some()
+        let has_asp_key = body_val.get_view("aspect").is_some()
+        let has_deliv_key = body_val.get_view("deliverable").is_some()
+        let has_prod_key = body_val.get_view("produces").is_some()
+
+        // Pure governance patch (`rigidity` / `aspect` toggle without status or deliverable mutation)
+        if (has_rig_key || has_asp_key) && !has_status_key && !has_deliv_key && !has_prod_key {
+            if body_val.get_view("rigidity") is .Some(rv) {
+                if rv.as_str() is .Some(rs) {
+                    if (try set_node_governance_field(mut eng, nid, "rigidity", rs)) is .Err(ge) {
+                        return format_http_response(400u64, "Bad Request", "application/json; charset=utf-8", error_envelope_json(ge))
+                    }
+                }
+            }
+            if body_val.get_view("aspect") is .Some(av) {
+                if av.as_str() is .Some(as_s) {
+                    if (try set_node_governance_field(mut eng, nid, "aspect", as_s)) is .Err(ge) {
+                        return format_http_response(400u64, "Bad Request", "application/json; charset=utf-8", error_envelope_json(ge))
+                    }
+                }
+            }
+            let updated_json = eng.get_json(nid, 0u64) ?? r#"{"status":"success"}"#
+            return format_http_response(200u64, "OK", "application/json; charset=utf-8", updated_json)
+        }
+
+        // Discard / Reject action (`status == "rejected"` or `"archived"` without deliverable)
+        let norm_req_st = ascii_lower(raw_st.trim())
+        if has_status_key && (norm_req_st == "rejected" || norm_req_st == "archived") && !has_deliv_key {
+            let rres = try eng.reject_json(nid)
+            return match move rres {
+                .Ok(ok_j) => format_http_response(200u64, "OK", "application/json; charset=utf-8", ok_j),
+                .Err(e) => format_http_response(400u64, "Bad Request", "application/json; charset=utf-8", error_envelope_json(e)),
+            }
+        }
+
+        let next_st = resolve_target_status_for_class(eng.ontology, existing.cls, raw_st)
         let created_deliv_id: Option<str> = .None
         if body_val.get_view("deliverable") is .Some(dv) {
             let did: str = if dv.get_view("id") is .Some(div) { div.as_str() ?? "deliv-auto" } else { "deliv-auto" }
@@ -526,7 +571,31 @@ pub fn route_http_request(
         let pw = std.json.Writer.new()
         pw.begin_object()
         pw.field_str("id", nid)
-        pw.field_str("status", next_st)
+        if has_status_key || (!has_rig_key && !has_asp_key) {
+            pw.field_str("status", next_st)
+        }
+        if body_val.get_view("rigidity") is .Some(rv) {
+            if rv.as_str() is .Some(rs) {
+                if eng.ontology.find_class_exact(existing.cls) is .Some(ecls) {
+                    if ecls.find_slot("rigidity").is_some() {
+                        pw.field_str("rigidity", rs)
+                    } else if ecls.find_slot("dom_rigidity").is_some() {
+                        pw.field_str("dom_rigidity", rs)
+                    }
+                }
+            }
+        }
+        if body_val.get_view("aspect") is .Some(av) {
+            if av.as_str() is .Some(as_s) {
+                if eng.ontology.find_class_exact(existing.cls) is .Some(ecls) {
+                    if ecls.find_slot("aspect").is_some() {
+                        pw.field_str("aspect", as_s)
+                    } else if ecls.find_slot("dom_aspect").is_some() {
+                        pw.field_str("dom_aspect", as_s)
+                    }
+                }
+            }
+        }
         if body_val.get_view("produces") is .Some(pr) {
             pw.key("produces")
             pw.value(pr.to_owned())
@@ -571,6 +640,44 @@ pub fn route_http_request(
     format_http_response(404u64, "Not Found", "application/json; charset=utf-8", r#"{"status":"error","error":"not_found","message":"Unknown route"}"#)
 }
 
+/// Reads a full HTTP/1.1 request (headers + `Content-Length` body across multiple TCP segments)
+/// so Safari/Chrome `fetch` POSTs and `navigator.sendBeacon('/api/bye')` payloads never truncate.
+priv fn read_full_http_request(client_fd: std.os.Fd, mut buf: std.bytes.Bytes) -> str needs { std.sys.Net } {
+    buf.clear()
+    let max_req_bytes: u64 = 4_194_304u64
+    let hdr_end_at: Option<u64> = .None
+    let expected_body_len: u64 = 0u64
+
+    for _ in 0..128u64 {
+        let n = std.sys.Net.recv(client_fd, mut buf) ?? 0u64
+        if n == 0u64 || buf.len() >= max_req_bytes {
+            break
+        }
+        if hdr_end_at.is_none() {
+            let cur_str = std.text.from_utf8_lossy(buf.view_of())
+            let found_opt: Option<u64> = try { .Some(cur_str.find("\r\n\r\n")?) } catch { NotFound { .. } => .None }
+            if found_opt is .Some(at) {
+                hdr_end_at = .Some(at)
+                let head_str = cur_str[0..at].clone()
+                for hl in head_str.lines() {
+                    let trimmed = hl.trim()
+                    if ascii_lower(trimmed).starts_with("content-length:") {
+                        let cl_raw = trimmed[15..trimmed.len()].trim()
+                        let cl_opt: Option<u64> = try std.num.parse_u64(cl_raw)
+                        expected_body_len = cl_opt ?? 0u64
+                    }
+                }
+            }
+        }
+        if hdr_end_at is .Some(at) {
+            if buf.len() >= at + 4u64 + expected_body_len {
+                break
+            }
+        }
+    }
+    std.text.from_utf8_lossy(buf.view_of())
+}
+
 /// Runs the native Blood HTTP/1.1 Studio + ChatGPT Custom GPT Actions server on `host_str:port`.
 pub fn serve_http_studio(
     mut eng: OntologyEngine,
@@ -579,6 +686,7 @@ pub fn serve_http_studio(
     token_opt: Option<str>,
     max_requests: u64,
 ) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process } fails { EngineError } {
+    std.sys.Process.ignore_sigpipe()
     let ip = std.sys.Ipv4Addr.parse(host_str) catch {
         std.Malformed { .. } => fail val_err("Invalid IPv4 bind address `${host_str}` (use 127.0.0.1 or 0.0.0.0)"),
     }
@@ -617,10 +725,7 @@ pub fn serve_http_studio(
         let .Ok(client_fd) = move client_res else {
             continue(true)
         }
-        buf.clear()
-        let _ = std.sys.Net.recv(client_fd, mut buf) ?? 0u64
-        // Check if headers announced a Content-Length larger than the first recv packet
-        let req_text = std.text.from_utf8_lossy(buf.view_of())
+        let req_text = read_full_http_request(client_fd, mut buf)
         let resp_text = route_http_request(mut eng, req_text, base_url, token_opt)
         let resp_bytes: [u8] = resp_text
         std.sys.Net.send(client_fd, resp_bytes) ?? ()
@@ -628,4 +733,351 @@ pub fn serve_http_studio(
         served += 1u64
         continue(true)
     }
+}
+
+pub struct EphemeralServerOpts {
+    pub host: str = "127.0.0.1"
+    pub port: u16 = 0u16
+    pub lease_path: str = ""
+    pub bye_grace_ms: u64 = 6_000u64
+    pub startup_timeout_ms: u64 = 90_000u64
+    pub client_ttl_ms: u64 = 90_000u64
+    pub idle_timeout_ms: u64 = 600_000u64
+}
+
+/// Computes the single-instance per-workspace ephemeral UI lease path (`$XDG_CACHE_HOME/florque-memory/<xxh64>.ui.json`).
+pub fn ephemeral_lease_path_for_store(store_path: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    let key_path = if store_path == ":memory:" {
+        std.sys.Fs.resolve(".") ?? "."
+    } else {
+        store_path.clone()
+    }
+    xdg_cache_path_for_store(key_path, ".ui.json")
+}
+
+/// Probes `GET http://127.0.0.1:<port>/api/ping` natively over loopback TCP (`200ms` connect timeout).
+/// Returns `.Some(pid)` when a live Florque server responds `200 OK`.
+pub fn probe_ephemeral_ui_ping(port: u16, touch: bool) -> Option<u32> needs { std.sys.Net } {
+    if port == 0u16 { return .None }
+    let ip_res = try std.sys.Ipv4Addr.parse("127.0.0.1")
+    let .Ok(ip) = ip_res else { return .None }
+    let fd_res = try std.sys.Net.connect(.V4 { ip, port }, std.sys.poll_timespec(.Some(200_000_000u64)))
+    let .Ok(fd) = move fd_res else { return .None }
+    let target_q = if touch { "/api/ping?touch=1" } else { "/api/ping" }
+    let req = "GET ${target_q} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n"
+    let req_bytes: [u8] = req
+    if (try std.sys.Net.send(fd, req_bytes)).is_err() {
+        std.sys.Net.close_quiet(move fd)
+        return .None
+    }
+    let rx = std.bytes.Bytes.with_capacity(2048u64)
+    for _ in 0..8u64 {
+        let n = std.sys.Net.recv(fd, mut rx) ?? 0u64
+        if n == 0u64 { break }
+    }
+    std.sys.Net.close_quiet(move fd)
+    let resp = std.text.from_utf8_lossy(rx.view_of())
+    if !resp.contains("200 OK") { return .None }
+    let body_at_opt: Option<u64> = try { .Some(resp.find("\r\n\r\n")?) } catch { NotFound { .. } => .None }
+    let .Some(at) = body_at_opt else { return .None }
+    let body = resp[at + 4u64..resp.len()].trim()
+    let val = std.json.Value.parse(body) ?? .Null
+    if val.get_view("status") is .Some(sv) {
+        if (sv.as_str() ?? "") == "ok" {
+            let pid_u64 = if val.get_view("pid") is .Some(pv) { pv.as_u64() ?? 1u64 } else { 1u64 }
+            return .Some(pid_u64.to_u32())
+        }
+    }
+    .None
+}
+
+/// Sends `POST http://127.0.0.1:<port>/api/shutdown` natively over loopback TCP (`mem ui --stop`).
+pub fn send_ephemeral_ui_shutdown(port: u16) -> bool needs { std.sys.Net } {
+    if port == 0u16 { return false }
+    let ip_res = try std.sys.Ipv4Addr.parse("127.0.0.1")
+    let .Ok(ip) = ip_res else { return false }
+    let fd_res = try std.sys.Net.connect(.V4 { ip, port }, std.sys.poll_timespec(.Some(250_000_000u64)))
+    let .Ok(fd) = move fd_res else { return false }
+    let req = "POST /api/shutdown HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+    let req_bytes: [u8] = req
+    if (try std.sys.Net.send(fd, req_bytes)).is_err() {
+        std.sys.Net.close_quiet(move fd)
+        return false
+    }
+    let rx = std.bytes.Bytes.with_capacity(1024u64)
+    let _ = std.sys.Net.recv(fd, mut rx) ?? 0u64
+    std.sys.Net.close_quiet(move fd)
+    let resp = std.text.from_utf8_lossy(rx.view_of())
+    resp.contains("200 OK")
+}
+
+priv fn cleanup_own_ephemeral_lease(lease_path: str, my_pid: u32) needs { std.sys.Fs } {
+    if lease_path.trim().is_empty() { return }
+    if !(std.sys.Fs.exists(lease_path) ?? false) { return }
+    let raw_opt: Option<str> = try std.sys.Fs.read_text(lease_path)
+    if raw_opt is .Some(raw) {
+        let val = std.json.Value.parse(raw) ?? .Null
+        if val.get_view("pid") is .Some(pv) {
+            let file_pid = (pv.as_u64() ?? 0u64).to_u32()
+            if file_pid != 0u32 && file_pid != my_pid {
+                return
+            }
+        }
+    }
+    std.sys.Fs.remove(lease_path) ?? ()
+}
+
+priv fn parse_ephemeral_req_line(raw_req: str) -> (str, str, str, str) {
+    let header_end_opt: Option<u64> = try { .Some(raw_req.find("\r\n\r\n")?) } catch { NotFound { .. } => .None }
+    let (head_block, body_str): (str, str) = match header_end_opt {
+        .Some(at) => (raw_req[0..at].clone(), raw_req[at + 4u64..raw_req.len()].clone()),
+        .None => (raw_req.clone(), ""),
+    }
+    let head_lines = head_block.lines()
+    if head_lines.is_empty() { return ("", "", "", "") }
+    let req_parts = std.text.split_whitespace(head_lines[0])
+    if req_parts.len() < 2u64 { return ("", "", "", "") }
+    let method = req_parts[0].clone()
+    let full_target = req_parts[1].clone()
+    let qpos_opt: Option<u64> = try { .Some(full_target.find("?")?) } catch { NotFound { .. } => .None }
+    let (path, query): (str, str) = match qpos_opt {
+        .Some(qat) => (full_target[0..qat].clone(), full_target[qat + 1u64..full_target.len()].clone()),
+        .None => (full_target, ""),
+    }
+    (method, path, query, body_str)
+}
+
+/// Runs the implicit, self-garbage-collecting ephemeral live UI server (`mem _serve-ephemeral`).
+/// Enforces 4 deterministic auto-shutdown guarantees so zero zombie processes can ever survive:
+///   A. `POST /api/bye` (`pagehide` beacon) + `bye_grace_ms` (6s reload grace window) -> exit(0)
+///   B. `POST /api/shutdown` ("Done and close" UI button or `mem ui --stop`) -> immediate exit(0)
+///   C. Unconnected startup timeout (`startup_timeout_ms`, default 90s) -> exit(0)
+///   D. Mobile lock / missed-heartbeat eviction (`client_ttl_ms` 90s) + idle timeout (`idle_timeout_ms` 600s) -> exit(0)
+pub fn serve_ephemeral_http_studio(
+    mut eng: OntologyEngine,
+    opts: EphemeralServerOpts,
+    token_opt: Option<str>,
+) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process } fails { EngineError } {
+    std.sys.Process.ignore_sigpipe()
+    let ip = std.sys.Ipv4Addr.parse(opts.host) catch {
+        std.Malformed { .. } => fail val_err("Invalid IPv4 bind address `${opts.host}`"),
+    }
+    let listener = std.sys.Net.listen(
+        .V4 { ip, port: opts.port },
+        std.sys.ListenOptions { reuse_addr: true },
+    ) catch {
+        std.sys.IoError { .. } => fail db_unavail_err("Cannot bind ephemeral UI server on ${opts.host}:${opts.port}"),
+    }
+    std.sys.Net.set_nonblocking(listener, true) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Net.close_quiet(move listener)
+            fail db_unavail_err("Cannot configure non-blocking ephemeral UI socket")
+        },
+    }
+
+    let actual_port = std.sys.Net.local_port(listener) ?? opts.port
+    let my_pid = std.sys.Process.pid()
+    let display_host = if opts.host == "0.0.0.0" { "127.0.0.1" } else { opts.host.clone() }
+    let base_url = "http://${display_host}:${actual_port}"
+
+    if !opts.lease_path.trim().is_empty() {
+        let lparent = std.path.parent(opts.lease_path) ?? "."
+        std.sys.Fs.make_dir_all(lparent) ?? ()
+        let lw = std.json.Writer.new()
+        lw.begin_object()
+        lw.field_u64("pid", my_pid.to_u64())
+        lw.field_u64("port", actual_port.to_u64())
+        lw.field_str("url", "${base_url}/")
+        lw.field_str("token", token_opt.clone() ?? "")
+        lw.field_str("started_at", now_utc_iso())
+        lw.field_str("store_path", eng.store.path)
+        lw.end_object()
+        let lbytes: [u8] = "${pretty_json(std.json.Writer.finish(move lw))}\n"
+        std.sys.Fs.write_atomic(opts.lease_path, lbytes) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Net.close_quiet(move listener)
+                fail db_err("Cannot write ephemeral UI lease ${opts.lease_path}")
+            },
+        }
+    }
+
+    let mono = std.time.Timer.start()
+    let started_ms: u64 = mono.elapsed_ms()
+    let last_activity_ms: u64 = started_ms
+    let ever_connected = false
+    let clients: Map<str, u64> = Map.new()
+    let bye_deadline_ms: Option<u64> = .None
+    let buf = std.bytes.Bytes.with_capacity(65536u64)
+
+    loop (running: bool = true) {
+        if !running { break }
+
+        let accept_res = try std.sys.Net.accept(listener)
+        match move accept_res {
+            .Ok(client_fd) => {
+                std.sys.Net.set_nonblocking(client_fd, false) ?? ()
+                let req_text = read_full_http_request(client_fd, mut buf)
+                let now_ms = mono.elapsed_ms()
+                let (method, path, query, body_str) = parse_ephemeral_req_line(req_text)
+
+                if method == "OPTIONS" {
+                    let resp = format_http_response(204u64, "No Content", "text/plain", "")
+                    let rb: [u8] = resp
+                    std.sys.Net.send(client_fd, rb) ?? ()
+                    std.sys.Net.close_quiet(move client_fd)
+                    continue(true)
+                }
+
+                if method == "GET" && path == "/api/ping" {
+                    if extract_query_param(query, "touch") == .Some("1") {
+                        last_activity_ms = now_ms
+                        if !ever_connected {
+                            started_ms = now_ms
+                        }
+                    }
+                    let pw = std.json.Writer.new()
+                    pw.begin_object()
+                    pw.field_str("status", "ok")
+                    pw.field_bool("ephemeral", true)
+                    pw.field_u64("pid", my_pid.to_u64())
+                    pw.field_u64("port", actual_port.to_u64())
+                    pw.field_u64("active_clients", clients.len())
+                    pw.end_object()
+                    let resp = format_http_response(200u64, "OK", "application/json; charset=utf-8", std.json.Writer.finish(move pw))
+                    let rb: [u8] = resp
+                    std.sys.Net.send(client_fd, rb) ?? ()
+                    std.sys.Net.close_quiet(move client_fd)
+                    continue(true)
+                }
+
+                if method == "POST" && path == "/api/heartbeat" {
+                    let bval = std.json.Value.parse(body_str) ?? .Null
+                    let cid_raw = if bval.get_view("client_id") is .Some(cv) { (cv.as_str() ?? "").trim() } else { "" }
+                    let cid = if cid_raw.is_empty() { "anon" } else { cid_raw }
+                    clients.insert(cid, now_ms)
+                    ever_connected = true
+                    last_activity_ms = now_ms
+                    bye_deadline_ms = .None
+
+                    let hw = std.json.Writer.new()
+                    hw.begin_object()
+                    hw.field_str("status", "ok")
+                    hw.field_bool("ephemeral", true)
+                    hw.field_u64("active_clients", clients.len())
+                    hw.end_object()
+                    let resp = format_http_response(200u64, "OK", "application/json; charset=utf-8", std.json.Writer.finish(move hw))
+                    let rb: [u8] = resp
+                    std.sys.Net.send(client_fd, rb) ?? ()
+                    std.sys.Net.close_quiet(move client_fd)
+                    continue(true)
+                }
+
+                if method == "POST" && path == "/api/bye" {
+                    let bval = std.json.Value.parse(body_str) ?? .Null
+                    let cid = if bval.get_view("client_id") is .Some(cv) { (cv.as_str() ?? "").trim() } else { "" }
+                    if cid.is_empty() {
+                        clients = Map.new()
+                    } else {
+                        let _ = clients.shift_remove(cid)
+                    }
+                    // Also prune any stale client IDs before deciding if active clients dropped to 0
+                    let expired_cids: Vec<str> = []
+                    for k in clients.keys_view() {
+                        let seen_ms = clients.lookup(k.clone()) ?? 0u64
+                        if now_ms > seen_ms && (now_ms - seen_ms) > opts.client_ttl_ms {
+                            expired_cids.push(k.clone())
+                        }
+                    }
+                    for ek in expired_cids {
+                        let _ = clients.shift_remove(ek)
+                    }
+                    if clients.len() == 0u64 {
+                        bye_deadline_ms = .Some(now_ms + opts.bye_grace_ms)
+                    }
+                    let bw = std.json.Writer.new()
+                    bw.begin_object()
+                    bw.field_str("status", "bye_ack")
+                    bw.field_u64("active_clients", clients.len())
+                    bw.field_u64("grace_ms", opts.bye_grace_ms)
+                    bw.end_object()
+                    let resp = format_http_response(200u64, "OK", "application/json; charset=utf-8", std.json.Writer.finish(move bw))
+                    let rb: [u8] = resp
+                    std.sys.Net.send(client_fd, rb) ?? ()
+                    std.sys.Net.close_quiet(move client_fd)
+                    continue(true)
+                }
+
+                if method == "POST" && path == "/api/shutdown" {
+                    sync_overview_markdown_for_store(eng.store)
+                    cleanup_own_ephemeral_lease(opts.lease_path, my_pid)
+                    let sw = std.json.Writer.new()
+                    sw.begin_object()
+                    sw.field_str("status", "stopped")
+                    sw.field_str("saved_to", eng.store.path)
+                    sw.end_object()
+                    let resp = format_http_response(200u64, "OK", "application/json; charset=utf-8", std.json.Writer.finish(move sw))
+                    let rb: [u8] = resp
+                    std.sys.Net.send(client_fd, rb) ?? ()
+                    std.sys.Net.shutdown_write(client_fd) ?? ()
+                    std.sys.Net.close_quiet(move client_fd)
+                    break
+                }
+
+                if method == "GET" && (path == "/" || path == "/index.html" || path == "/studio.html") {
+                    ever_connected = true
+                    bye_deadline_ms = .None
+                }
+                if !method.is_empty() {
+                    last_activity_ms = now_ms
+                }
+                let resp_text = route_http_request(mut eng, req_text, base_url, token_opt)
+                let resp_bytes: [u8] = resp_text
+                std.sys.Net.send(client_fd, resp_bytes) ?? ()
+                std.sys.Net.close_quiet(move client_fd)
+                continue(true)
+            },
+            .Err(_) => {
+                // Idle poll tick: check all 4 deterministic garbage-collection triggers
+                let now_ms = mono.elapsed_ms()
+
+                // Evict any client_id unseen for > client_ttl_ms (90s = 6 missed 15s heartbeats)
+                let expired_cids: Vec<str> = []
+                for k in clients.keys_view() {
+                    let seen_ms = clients.lookup(k.clone()) ?? 0u64
+                    if now_ms > seen_ms && (now_ms - seen_ms) > opts.client_ttl_ms {
+                        expired_cids.push(k.clone())
+                    }
+                }
+                for ek in expired_cids {
+                    let _ = clients.shift_remove(ek)
+                }
+
+                // Trigger A: Browser tab close (/api/bye) + 6s refresh grace window elapsed
+                if bye_deadline_ms is .Some(deadline) {
+                    if clients.len() > 0u64 {
+                        bye_deadline_ms = .None
+                    } else if now_ms >= deadline {
+                        break
+                    }
+                }
+
+                // Trigger C: Unconnected startup timeout (90s without any browser opening / or /api/heartbeat)
+                if !ever_connected && now_ms >= started_ms && (now_ms - started_ms) >= opts.startup_timeout_ms {
+                    break
+                }
+
+                // Trigger D: Mobile lock / idle heartbeat timeout (600s without heartbeats or API calls)
+                if now_ms >= last_activity_ms && (now_ms - last_activity_ms) >= opts.idle_timeout_ms {
+                    break
+                }
+
+                std.time.sleep(std.time.millis(40i64))
+                continue(true)
+            },
+        }
+    }
+
+    sync_overview_markdown_for_store(eng.store)
+    cleanup_own_ephemeral_lease(opts.lease_path, my_pid)
+    std.sys.Net.close_quiet(move listener)
 }

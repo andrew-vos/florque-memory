@@ -588,12 +588,86 @@
   }
 
   .map-workspace {
-    display: grid;
-    grid-template-rows: auto auto 1fr auto;
+    display: flex;
+    flex-direction: column;
     height: 100%;
     min-width: 0;
     min-height: 0;
     background: var(--stage-bg);
+  }
+
+  .mobile-col-bar {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    overflow-x: auto;
+    background: var(--stage-subtle);
+    border-bottom: 1px solid var(--border);
+  }
+  .col-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-bg);
+    color: var(--ink-secondary);
+    font-size: 12.6px;
+    font-weight: 590;
+    white-space: nowrap;
+    cursor: pointer;
+    flex: 1 0 auto;
+  }
+  .col-pill-btn[aria-pressed="true"] {
+    background: var(--sky-soft);
+    border-color: var(--sky);
+    color: var(--sky-ink);
+  }
+
+  /* Serverless Staged Review Floating Bar (shadow elevation only, zero border) */
+  .staged-bar {
+    position: fixed;
+    left: 14px;
+    right: 14px;
+    bottom: 14px;
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 12px 16px;
+    border-radius: 14px;
+    background: var(--panel-elev);
+    box-shadow: var(--float-shadow);
+    display: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    z-index: 80;
+  }
+  .staged-bar.visible {
+    display: flex;
+  }
+  .staged-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1 1 240px;
+  }
+  .staged-preview {
+    font-size: 11.6px;
+    color: var(--sky-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .staged-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
   }
 
   .map-helper-bar {
@@ -646,6 +720,7 @@
 
   .canvas-holder {
     position: relative;
+    flex: 1 1 360px;
     width: 100%;
     height: 100%;
     min-height: 360px;
@@ -717,6 +792,25 @@
     color: var(--emerald-ink);
   }
   .st-open, .st-critical { background: var(--rose-soft); color: var(--rose-ink); }
+  .st-superseded, .st-archived { background: var(--surface-hover); color: var(--ink-secondary); }
+
+  .meta-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1.5px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 620;
+  }
+  .rig-hard { background: var(--rose-soft); color: var(--rose-ink); }
+  .rig-soft { background: var(--sky-soft); color: var(--sky-ink); }
+  .rig-bet { background: var(--amber-soft); color: var(--amber-ink); }
+  .aspect-tag { background: var(--surface-hover); color: var(--ink-secondary); border: 1px solid var(--border); }
+
+  #btn-superseded-toggle[aria-pressed="true"] {
+    background: var(--surface-active);
+    border-color: var(--border-strong);
+  }
 
   .conn-list {
     display: flex;
@@ -1041,9 +1135,31 @@
   }
 
   @media (max-width: 680px) {
+    .top-bar { padding: 8px 10px; gap: 6px; }
+    .journey-nav { width: 100%; flex-wrap: nowrap; overflow-x: auto; justify-content: space-between; scrollbar-width: none; }
+    .journey-nav::-webkit-scrollbar { display: none; }
+    .journey-tab { min-height: 44px; padding: 0 8px; font-size: 12.2px; flex: 1 0 auto; justify-content: center; }
+    .top-actions { width: 100%; flex-wrap: nowrap; overflow-x: auto; justify-content: space-between; gap: 5px; scrollbar-width: none; }
+    .top-actions::-webkit-scrollbar { display: none; }
+    .search-wrap { flex: 1 1 84px; min-width: 80px; }
+    .search-input { width: 100%; min-height: 44px; font-size: 13px; padding: 0 8px 0 27px; }
+    .btn, .btn-sm, .col-pill-btn { min-height: 44px; padding: 0 9px; font-size: 12.3px; flex-shrink: 0; }
+    .pending-quick-row { padding: 9px 11px; }
+    .pending-quick-link { min-height: 44px; justify-content: center; }
+    .conn-btn, .prompt-btn { min-height: 44px; }
+    .map-helper-bar { display: none; }
+    .story-banner { padding: 10px 12px; }
+    .mobile-col-bar { display: flex; }
+    .canvas-holder { height: 344px; min-height: 344px; flex: 0 0 344px; }
+    .legend-bar { padding: 8px 12px; }
+    .inspector-pane { padding: 14px 12px 136px; }
+    .inbox-scroll, .templates-scroll, .start-scroll { padding: 18px 12px 136px; }
     .template-cards { grid-template-columns: 1fr; }
     .builder-row { grid-template-columns: 1fr; }
-    .search-input { width: 145px; }
+    .staged-bar { left: 10px; right: 10px; bottom: 10px; padding: 11px 12px; }
+    .staged-actions { width: 100%; }
+    .staged-actions .btn { flex: 1 1 auto; }
+    .toast { bottom: 124px; max-width: calc(100vw - 24px); text-align: center; }
   }
 </style>
 </head>
@@ -1057,6 +1173,7 @@
         <span class="status-dot" id="conn-dot"></span>
         <span id="conn-text">Sample project</span>
       </span>
+      <button type="button" class="btn btn-sm btn-emerald" id="btn-shutdown-server" style="display:none;">Done and close</button>
     </div>
 
     <nav class="journey-nav" role="tablist" aria-label="Florque workspace views">
@@ -1114,10 +1231,22 @@
               <span>Pending</span>
               <span class="badge-count" id="map-pending-count">0</span>
             </button>
+            <button type="button" class="btn btn-sm" id="btn-superseded-toggle" aria-pressed="false">
+              <span>Superseded</span>
+              <span class="badge-count" id="map-superseded-count" style="background:var(--surface-hover);color:var(--ink-secondary);">0</span>
+            </button>
             <button type="button" class="btn btn-sm" id="btn-zoom-out" aria-label="Zoom out">-</button>
             <button type="button" class="btn btn-sm" id="btn-zoom-in" aria-label="Zoom in">+</button>
             <button type="button" class="btn btn-sm" id="btn-reset-view">Reset view</button>
           </div>
+        </div>
+
+        <div class="mobile-col-bar" id="mobile-col-bar" role="group" aria-label="Focus map column">
+          <button type="button" class="col-pill-btn" data-mcol="all" aria-pressed="false">All</button>
+          <button type="button" class="col-pill-btn" data-mcol="0" aria-pressed="false">Goals</button>
+          <button type="button" class="col-pill-btn" data-mcol="1" aria-pressed="true">Tasks</button>
+          <button type="button" class="col-pill-btn" data-mcol="2" aria-pressed="false">Proof</button>
+          <button type="button" class="col-pill-btn" data-mcol="3" aria-pressed="false">System</button>
         </div>
 
         <div class="canvas-holder" id="canvas-holder">
@@ -1255,19 +1384,23 @@
 
           <div class="steps-grid">
             <div class="step-card">
-              <h3>90% invisible in chat</h3>
-              <p>Your coding agent runs one <code>mem brief</code> lookup (under 350 tokens) before editing, saves uncertain ideas as <code>Needs review</code>, and runs <code>mem done</code> when commits land. Click a prompt to copy:</p>
+              <h3>90% invisible in chat (zero reskins)</h3>
+              <p>Just talk naturally. Asking for options automatically masks old <code>soft</code> decisions so you get distinct mechanisms, and picking a new direction parks old decisions as <code>superseded</code>. Click a prompt to copy:</p>
               <div class="prompt-list">
+                <button type="button" class="prompt-btn" data-copy-prompt="Give me 8 genuinely different options for our settings UI">
+                  <span>"Give me 8 genuinely different options for our settings UI"</span>
+                  <span class="mono" style="color:var(--sky-ink);">Copy</span>
+                </button>
+                <button type="button" class="prompt-btn" data-copy-prompt="Scrap the old UI, let's build option #7">
+                  <span>"Scrap the old UI, let's build option #7"</span>
+                  <span class="mono" style="color:var(--sky-ink);">Copy</span>
+                </button>
                 <button type="button" class="prompt-btn" data-copy-prompt="Run mem brief on our current task to check governing decisions, open risks, and drifted docs before editing.">
                   <span>"Check brief context and risks first"</span>
                   <span class="mono" style="color:var(--sky-ink);">Copy</span>
                 </button>
                 <button type="button" class="prompt-btn" data-copy-prompt="Run mem migrate . to infer our domain schema and import existing code modules, GLOSSARY.md, and ADR Markdown files.">
                   <span>"Migrate existing repo in one command"</span>
-                  <span class="mono" style="color:var(--sky-ink);">Copy</span>
-                </button>
-                <button type="button" class="prompt-btn" data-copy-prompt="Run mem rex tui to open the live Florque TUI board in a split pane next to our terminal.">
-                  <span>"Open live Florque TUI split in Rex"</span>
                   <span class="mono" style="color:var(--sky-ink);">Copy</span>
                 </button>
               </div>
@@ -1419,6 +1552,17 @@
   </div>
 </aside>
 
+<div class="staged-bar" id="staged-review-bar" role="region" aria-label="Staged serverless review changes">
+  <div class="staged-meta">
+    <strong class="num" id="staged-count-label" style="font-size:13.4px;">0 review changes staged</strong>
+    <code class="mono staged-preview" id="staged-cmd-preview"></code>
+  </div>
+  <div class="staged-actions">
+    <button type="button" class="btn btn-sm btn-primary" id="btn-copy-staged">Copy 1-line apply for agent</button>
+    <button type="button" class="btn btn-sm" id="btn-reset-staged">Reset</button>
+  </div>
+</div>
+
 <div class="toast" id="studio-toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -1443,11 +1587,13 @@
       { id: 'wi-prop-alert', class: 'WorkItem', title: 'Alert support when queue passes 100 orders', status: 'proposed', updated_by: 'opencode', updated_at: '2026-12-29T22:25:00Z', data: { kind: 'task', summary: 'AI suggestion: post a support alert if delayed payments build up for more than 2 minutes.' } },
 
       { id: 'deliv-pr-42', class: 'Deliverable', title: 'PR #42: payment queue and 5x load test', status: 'done', updated_by: 'claude-code', updated_at: '2026-12-29T20:44:00Z', data: { kind: 'pull_request', uri: 'https://github.com/example/store/pull/42', summary: 'Verified zero dropped orders under a 5x peak traffic test.' } },
-      { id: 'doc-checkout-spec', class: 'Document', title: 'Checkout reliability spec v2', status: 'active', updated_by: 'you', updated_at: '2026-12-29T20:25:00Z', data: { kind: 'spec', uri: 'docs/checkout-reliability.md', summary: 'Defines timeout budgets, idempotency tokens, and receipt rules.' } },
+      { id: 'doc-checkout-spec', class: 'Document', title: 'Checkout reliability spec v2', status: 'active', updated_by: 'you', updated_at: '2026-12-29T20:25:00Z', data: { kind: 'spec', rigidity: 'hard', aspect: 'arch', uri: 'docs/checkout-reliability.md', summary: 'Hard safety invariant: defines timeout budgets, idempotency tokens, and receipt rules.' } },
 
       { id: 'comp-gateway', class: 'dom_Component', title: 'Payment gateway service', status: 'active', updated_by: 'antigravity', updated_at: '2026-12-29T20:15:00Z', data: { kind: 'service', technology: 'Payment API and webhook worker', summary: 'Sends charges to Stripe and processes payment webhooks.' } },
       { id: 'comp-orders-db', class: 'dom_Component', title: 'Orders and receipts database', status: 'active', updated_by: 'opencode', updated_at: '2026-12-29T20:18:00Z', data: { kind: 'datastore', technology: 'PostgreSQL orders table', summary: 'Stores order status, payment receipts, and idempotency keys.' } },
-      { id: 'dec-proof-rule', class: 'dom_Decision', title: 'Decision: queue all external payment calls', status: 'accepted', updated_by: 'you', updated_at: '2026-12-29T20:30:00Z', data: { summary: 'Route external payment calls through the durable queue so checkout responds in under 150ms.' } },
+      { id: 'dec-proof-rule', class: 'dom_Decision', title: 'Decision: queue all external payment calls', status: 'accepted', updated_by: 'you', updated_at: '2026-12-29T20:30:00Z', data: { rigidity: 'hard', aspect: 'arch', summary: 'Hard invariant: route external payment calls through the durable queue so checkout responds in under 150ms.' } },
+      { id: 'dec-ui-sheet', class: 'dom_Decision', title: 'Decision: slide-over checkout settings sheet', status: 'accepted', updated_by: 'claude-code', updated_at: '2026-12-29T20:34:00Z', data: { rigidity: 'soft', aspect: 'ui', summary: 'Soft UI preference: opens settings in a side sheet. Automatically masked during multi-option brainstorming and superseded if you pivot.' } },
+      { id: 'dec-old-form', class: 'dom_Decision', title: 'Decision: full-page legacy payment form', status: 'superseded', updated_by: 'you', updated_at: '2026-12-29T19:50:00Z', data: { rigidity: 'soft', aspect: 'ui', summary: 'Superseded by a conversational UI pivot and hidden from default agent context so it cannot anchor new sessions.' } },
       { id: 'find-timeout-risk', class: 'dom_Finding', title: 'Risk: 3-second timeouts drop mobile orders', status: 'open', updated_by: 'claude-code', updated_at: '2026-12-29T21:05:00Z', data: { severity: 'high', summary: 'Cellular retries can submit duplicate payment requests when gateway responses lag.' } },
       { id: 'find-prop-dlq', class: 'dom_Finding', title: 'Risk: failed retries need a recovery view', status: 'proposed', updated_by: 'opencode', updated_at: '2026-12-29T22:28:00Z', data: { severity: 'medium', summary: 'AI suggestion: list orders that fail all 3 retries so support can follow up with the buyer.' } }
     ],
@@ -1470,7 +1616,9 @@
       { from: 'wi-prop-alert', to: 'comp-orders-db', slot: 'targets' },
       { from: 'find-timeout-risk', to: 'comp-gateway', slot: 'affects' },
       { from: 'find-prop-dlq', to: 'comp-orders-db', slot: 'affects' },
-      { from: 'dec-proof-rule', to: 'comp-gateway', slot: 'affects' }
+      { from: 'dec-proof-rule', to: 'comp-gateway', slot: 'affects' },
+      { from: 'dec-ui-sheet', to: 'comp-gateway', slot: 'affects' },
+      { from: 'dec-ui-sheet', to: 'dec-old-form', slot: 'supersedes' }
     ]
   };
 
@@ -1501,10 +1649,12 @@
         },
         {
           name: 'Decision',
-          description: 'An agreed technical or product rule your AI should follow.',
+          description: 'An agreed technical or product rule carrying rigidity (soft, hard, bet) and aspect.',
           fields: [
             { name: 'title', type: 'Text', required: true },
-            { name: 'summary', type: 'Text', required: true }
+            { name: 'summary', type: 'Text', required: true },
+            { name: 'rigidity', type: 'Choice (soft, hard, bet)', required: false },
+            { name: 'aspect', type: 'Choice (ui, arch, gameplay, voice, ops)', required: false }
           ],
           links: [
             { name: 'affects', to: 'Component', required: false }
@@ -1717,15 +1867,24 @@
     { title: '4. System and decisions', sub: 'Components, rules, and risks' }
   ];
 
+  const CLIENT_ID = 'cl-' + Math.random().toString(36).slice(2, 10) + '-' + Date.now().toString(36);
+
   const state = {
     liveConnected: false,
+    serverStopped: false,
+    byeSent: false,
+    inFlightSaves: 0,
     isSample: Boolean(initialBundle.isSample !== false && !EXPORT_INJECTED),
+    initialCleanBundle: JSON.parse(JSON.stringify(initialBundle)),
     bundle: JSON.parse(JSON.stringify(initialBundle)),
     nodes: [],
     edges: [],
     byId: {},
     activeTab: 'map',
     showPendingDrawer: true,
+    showSuperseded: false,
+    mobileColFocus: '1',
+    staged: { approved: [], rejected: [], rigidity: {}, done: {} },
     selectedId: null,
     hoveredId: null,
     showImpact: false,
@@ -1767,8 +1926,33 @@
     return clean;
   }
 
+  function isRuleOrDocClass(cls) {
+    const clean = String(cls || '').replace(/^dom_/, '');
+    return clean === 'Decision' || clean === 'Document' || clean === 'Guideline';
+  }
+
+  function inferAspect(title, summary) {
+    const text = (String(title || '') + ' ' + String(summary || '')).toLowerCase();
+    if (/(copywriting|humanizer|prose|tone|voice|naming|style guide)/.test(text)) return 'voice';
+    if (/(ui|hud|screen|canvas|theme|menu|layout|sheet|modal|form|drawer|view)/.test(text)) return 'ui';
+    if (/(gameplay|mechanic|combat|level|quest|physics|pinball)/.test(text)) return 'gameplay';
+    if (/(deploy|ssh|rex|ci|release|ops|docker|tunnel)/.test(text)) return 'ops';
+    return 'arch';
+  }
+
+  function inferRigidity(aspect, title, summary) {
+    if (aspect === 'voice') return 'hard';
+    const text = (String(title || '') + ' ' + String(summary || '')).toLowerCase();
+    if (/(migration|save_version|backward|invariant|security|must not corrupt|idempoten|timeout budget)/.test(text)) {
+      return 'hard';
+    }
+    return 'soft';
+  }
+
   function friendlyStatus(status) {
     if (status === 'proposed') return 'Needs review';
+    if (status === 'superseded') return 'Superseded';
+    if (status === 'archived') return 'Archived';
     if (status === 'done') return 'Done';
     if (status === 'accepted' || status === 'resolved' || status === 'confirmed' || status === 'verified' || status === 'canon' || status === 'passing') return 'Verified';
     if (status === 'open') return 'Open risk';
@@ -1793,6 +1977,7 @@
       implements: 'follows decision',
       realizes: 'ships into',
       affects: 'affects',
+      supersedes: 'supersedes',
       about: 'documents',
       measures: 'measures',
       part_of: 'part of'
@@ -1820,6 +2005,7 @@
 
   function cardAccentColor(n) {
     const dark = document.documentElement.getAttribute('data-theme') !== 'light';
+    if (n.status === 'superseded' || n.status === 'archived') return dark ? '#6d7890' : '#78756e';
     if (n.status === 'proposed') return dark ? '#f59e0b' : '#d97706';
     if (n.class.indexOf('Finding') !== -1) return dark ? '#fb7185' : '#e11d48';
     if (n.col === 0 || n.class.indexOf('Decision') !== -1) return dark ? '#a78bfa' : '#7c3aed';
@@ -1831,12 +2017,13 @@
    * 4. STATIONARY 4-COLUMN LAYOUT & VISIBILITY
    * ------------------------------------------------------------------ */
   function activeTimeCutoff() {
-    if (!state.sortedTimeline.length) return '9999';
-    const ix = Math.min(state.sortedTimeline.length, Math.max(1, state.historyLimit)) - 1;
-    return state.sortedTimeline[ix].updated_at || '9999';
+    if (!state.sortedTimeline.length || state.historyLimit >= state.sortedTimeline.length) return '9999-99-99';
+    const ix = Math.max(0, state.historyLimit - 1);
+    return state.sortedTimeline[ix].updated_at || '9999-99-99';
   }
 
   function isNodeVisible(n) {
+    if ((n.status === 'superseded' || n.status === 'archived') && !state.showSuperseded) return false;
     if ((n.updated_at || '') > activeTimeCutoff()) return false;
     if (state.actorFilter !== 'all' && n.updated_by !== state.actorFilter) return false;
     if (state.searchQuery) {
@@ -1874,15 +2061,29 @@
     document.getElementById('studio-project-title').textContent = bundle.title || 'Florque Memory';
     const dot = document.getElementById('conn-dot');
     const txt = document.getElementById('conn-text');
+    const stopBtn = document.getElementById('btn-shutdown-server');
     if (state.liveConnected) {
       dot.classList.add('live');
-      txt.textContent = 'Live workspace';
+      txt.textContent = state.inFlightSaves > 0 ? 'Saving...' : 'Saved to disk';
+      if (stopBtn) stopBtn.style.display = 'inline-flex';
+    } else if (state.serverStopped) {
+      dot.classList.add('live');
+      txt.textContent = 'Saved · server stopped';
+      if (stopBtn) stopBtn.style.display = 'none';
     } else {
       dot.classList.remove('live');
       txt.textContent = state.isSample ? 'Sample project' : 'Saved snapshot';
+      if (stopBtn) stopBtn.style.display = 'none';
     }
 
     state.nodes = (bundle.nodes || []).map(function (n) {
+      const mergedData = Object.assign({}, n.props || {}, n.data || {});
+      if (n.rigidity && !mergedData.rigidity) mergedData.rigidity = n.rigidity;
+      if (n.aspect && !mergedData.aspect) mergedData.aspect = n.aspect;
+      if (isRuleOrDocClass(n.class)) {
+        if (!mergedData.aspect) mergedData.aspect = inferAspect(n.title, mergedData.summary);
+        if (!mergedData.rigidity) mergedData.rigidity = inferRigidity(mergedData.aspect, n.title, mergedData.summary);
+      }
       return {
         id: n.id,
         class: n.class,
@@ -1890,7 +2091,7 @@
         status: n.status || 'active',
         updated_by: n.updated_by || 'claude-code',
         updated_at: n.updated_at || '2026-12-29T21:00:00Z',
-        data: n.data || {},
+        data: mergedData,
         col: columnForClass(n.class),
         x: 0,
         y: 0,
@@ -2067,19 +2268,36 @@
     const cw = holder.clientWidth || 900;
     const ch = holder.clientHeight || 540;
     const vis = state.nodes.filter(isNodeVisible);
-    const totalW = 4 * CARD_W + 3 * COL_GAP;
     const counts = [0, 0, 0, 0];
     vis.forEach(function (n) { counts[n.col] = (counts[n.col] || 0) + 1; });
+
+    if (cw <= 640 && state.mobileColFocus !== 'all') {
+      const colIdx = Math.max(0, Math.min(3, Number(state.mobileColFocus) || 0));
+      const laneW = CARD_W + 24;
+      const laneX = colIdx * (CARD_W + COL_GAP) - 12;
+      const colRows = Math.max(2, counts[colIdx] || 2);
+      const colH = 88 + colRows * (CARD_H + ROW_GAP);
+      const sX = (cw - 28) / laneW;
+      const sY = (ch - 20) / colH;
+      state.zoom = Math.min(1.36, Math.max(0.86, Math.min(sX, Math.max(0.96, sY))));
+      state.panX = Math.round((cw - laneW * state.zoom) * 0.5 - laneX * state.zoom);
+      state.panY = 12;
+      scheduleDraw();
+      return;
+    }
+
+    const totalW = 4 * CARD_W + 3 * COL_GAP;
     const maxRow = Math.max(3, counts[0], counts[1], counts[2], counts[3]);
     const totalH = 104 + maxRow * (CARD_H + ROW_GAP);
 
-    const padX = 44;
-    const padY = 32;
+    const padX = cw <= 640 ? 20 : 44;
+    const padY = cw <= 640 ? 20 : 32;
     const scaleX = (cw - padX) / totalW;
     const scaleY = (ch - padY) / totalH;
-    state.zoom = Math.min(1.08, Math.max(0.42, Math.min(scaleX, scaleY)));
-    state.panX = Math.max(16, Math.round((cw - totalW * state.zoom) * 0.5));
-    state.panY = 16;
+    const minZoom = cw <= 640 ? 0.30 : 0.42;
+    state.zoom = Math.min(1.08, Math.max(minZoom, Math.min(scaleX, scaleY)));
+    state.panX = Math.max(10, Math.round((cw - totalW * state.zoom) * 0.5));
+    state.panY = 14;
     scheduleDraw();
   }
 
@@ -2276,15 +2494,16 @@
       const inImpact = !impactSet || impactSet.has(n.id);
       const accent = cardAccentColor(n);
 
+      const isSup = n.status === 'superseded' || n.status === 'archived';
       ctx.save();
-      ctx.globalAlpha = (inImpact || isSel) ? 1.0 : 0.24;
+      ctx.globalAlpha = (inImpact || isSel) ? (isSup ? (isSel ? 0.86 : 0.50) : 1.0) : 0.22;
 
       roundedRectPath(ctx, n.x, n.y, CARD_W, CARD_H, 11);
       ctx.fillStyle = isSel ? cardSelBg : (isHov ? cardHoverBg : cardBg);
       ctx.fill();
 
-      if (n.status === 'proposed') {
-        ctx.setLineDash([5, 3]);
+      if (n.status === 'proposed' || isSup) {
+        ctx.setLineDash(isSup ? [3, 3] : [5, 3]);
       }
       ctx.lineWidth = isSel ? 2.2 : (isHov ? 1.6 : 1.1);
       ctx.strokeStyle = (isSel || isHov || n.status === 'proposed') ? accent : cardBorder;
@@ -2296,9 +2515,13 @@
       ctx.fillStyle = accent;
       ctx.fill();
 
-      ctx.font = '600 10.8px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.font = '600 10.6px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       ctx.fillStyle = mutedCol;
-      ctx.fillText(friendlyType(n.class) + ' · ' + friendlyStatus(n.status), n.x + 23, n.y + 21.5);
+      let metaLine = friendlyType(n.class) + ' · ' + friendlyStatus(n.status);
+      if (n.data && n.data.rigidity) {
+        metaLine += ' · ' + n.data.rigidity + (n.data.aspect ? ('/' + n.data.aspect) : '');
+      }
+      ctx.fillText(metaLine, n.x + 23, n.y + 21.5, CARD_W - 32);
 
       ctx.font = (isSel ? '650 ' : '560 ') + '12.6px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       ctx.fillStyle = inkCol;
@@ -2362,6 +2585,8 @@
   }
 
   let pointerSession = null;
+  let pinchSession = null;
+  const activeTouches = new Map();
   const DRAG_DEADZONE_PX = 5;
 
   function endPointerSession() {
@@ -2371,8 +2596,34 @@
     scheduleDraw();
   }
 
+  function removeTouchPointer(pointerId) {
+    activeTouches.delete(pointerId);
+    if (activeTouches.size < 2) {
+      pinchSession = null;
+    }
+  }
+
   canvas.addEventListener('pointerdown', function (e) {
-    if (e.button !== 0) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { canvas.setPointerCapture(e.pointerId); } catch (_err) {}
+
+    if (activeTouches.size === 2) {
+      pointerSession = null;
+      const pts = Array.from(activeTouches.values());
+      const dist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      const midClientX = (pts[0].x + pts[1].x) * 0.5;
+      const midClientY = (pts[0].y + pts[1].y) * 0.5;
+      const midWorld = clientToWorld(midClientX, midClientY);
+      pinchSession = {
+        startDist: dist,
+        startZoom: state.zoom,
+        wx: midWorld.wx,
+        wy: midWorld.wy
+      };
+      return;
+    }
+
     const pt = clientToWorld(e.clientX, e.clientY);
     const hit = hitTestCard(pt.wx, pt.wy);
     pointerSession = {
@@ -2386,10 +2637,29 @@
       cardStartY: hit ? hit.y : 0,
       moved: false
     };
-    try { canvas.setPointerCapture(e.pointerId); } catch (_err) {}
   });
 
   canvas.addEventListener('pointermove', function (e) {
+    if (activeTouches.has(e.pointerId)) {
+      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (pinchSession && activeTouches.size >= 2) {
+      const pts = Array.from(activeTouches.values());
+      const curDist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      const midClientX = (pts[0].x + pts[1].x) * 0.5;
+      const midClientY = (pts[0].y + pts[1].y) * 0.5;
+      const rect = canvas.getBoundingClientRect();
+      const midSx = midClientX - rect.left;
+      const midSy = midClientY - rect.top;
+      const nextZoom = Math.min(2.2, Math.max(0.30, pinchSession.startZoom * (curDist / pinchSession.startDist)));
+      state.userMovedViewport = true;
+      state.zoom = nextZoom;
+      state.panX = midSx - pinchSession.wx * nextZoom;
+      state.panY = midSy - pinchSession.wy * nextZoom;
+      scheduleDraw();
+      return;
+    }
+
     const pt = clientToWorld(e.clientX, e.clientY);
     if (!pointerSession) {
       const hit = hitTestCard(pt.wx, pt.wy);
@@ -2409,7 +2679,7 @@
     }
     pointerSession.moved = true;
 
-    if (pointerSession.card) {
+    if (pointerSession.card && e.pointerType === 'mouse') {
       const c = pointerSession.card;
       c.x = pointerSession.cardStartX + dxPx / state.zoom;
       c.y = pointerSession.cardStartY + dyPx / state.zoom;
@@ -2425,7 +2695,8 @@
   });
 
   canvas.addEventListener('pointerup', function (e) {
-    if (!pointerSession) return;
+    removeTouchPointer(e.pointerId);
+    if (!pointerSession || pointerSession.pointerId !== e.pointerId) return;
     const clickedCard = !pointerSession.moved ? pointerSession.card : null;
     try { canvas.releasePointerCapture(e.pointerId); } catch (_err) {}
     endPointerSession();
@@ -2434,8 +2705,14 @@
     }
   });
 
-  canvas.addEventListener('pointercancel', endPointerSession);
-  canvas.addEventListener('lostpointercapture', endPointerSession);
+  canvas.addEventListener('pointercancel', function (e) {
+    removeTouchPointer(e.pointerId);
+    endPointerSession();
+  });
+  canvas.addEventListener('lostpointercapture', function (e) {
+    removeTouchPointer(e.pointerId);
+    endPointerSession();
+  });
   canvas.addEventListener('pointerleave', function () {
     if (!pointerSession && state.hoveredId) {
       state.hoveredId = null;
@@ -2479,8 +2756,71 @@
   }
 
   /* ------------------------------------------------------------------
-   * 7. LIVE SERVER SYNC & USER ACTIONS
+   * 7. LIVE EPHEMERAL AUTO-GC SERVER SYNC & USER ACTIONS
    * ------------------------------------------------------------------ */
+  let heartbeatTimer = null;
+  let liveEventSource = null;
+
+  function sendHeartbeat() {
+    if (!state.liveConnected || state.serverStopped) return;
+    fetch('/api/heartbeat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_id: CLIENT_ID })
+    }).catch(function () {});
+  }
+
+  function sendByeBeacon() {
+    if (!state.liveConnected || state.serverStopped || state.byeSent) return;
+    state.byeSent = true;
+    const payload = JSON.stringify({ client_id: CLIENT_ID });
+    try {
+      if (navigator.sendBeacon) {
+        const blob = new Blob([payload], { type: 'application/json' });
+        if (navigator.sendBeacon('/api/bye', blob)) return;
+      }
+    } catch (_e) {}
+    try {
+      fetch('/api/bye', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        keepalive: true
+      }).catch(function () {});
+    } catch (_e2) {}
+  }
+
+  async function shutdownEphemeralServer() {
+    if (!state.liveConnected || state.serverStopped) return;
+    state.serverStopped = true;
+    state.liveConnected = false;
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    if (liveEventSource) {
+      try { liveEventSource.close(); } catch (_e) {}
+      liveEventSource = null;
+    }
+    try {
+      await fetch('/api/shutdown', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_id: CLIENT_ID })
+      });
+    } catch (_err) {}
+    const dot = document.getElementById('conn-dot');
+    const txt = document.getElementById('conn-text');
+    const stopBtn = document.getElementById('btn-shutdown-server');
+    dot.classList.add('live');
+    txt.textContent = 'Saved · server stopped';
+    if (stopBtn) stopBtn.style.display = 'none';
+    renderStagedBar();
+    document.getElementById('story-banner-text').textContent =
+      'Changes saved to .agents/memory/shards · Ephemeral server stopped cleanly.';
+    showToast('Changes saved to disk · Server stopped cleanly');
+  }
+
   async function tryConnectLiveServer() {
     if (typeof window === 'undefined' || window.location.protocol === 'file:') return;
     try {
@@ -2492,6 +2832,10 @@
       const ont = await ontRes.json();
       const graph = await graphRes.json();
       state.liveConnected = true;
+      state.serverStopped = false;
+      state.byeSent = false;
+      state.staged = { approved: [], rejected: [], rigidity: {}, done: {} };
+      renderStagedBar();
       document.getElementById('chatgpt-openapi-url').textContent = window.location.origin + '/openapi.json';
       hydrateBundle(Object.assign({}, state.bundle, ont, {
         isSample: false,
@@ -2499,9 +2843,14 @@
         edges: graph.edges || ont.edges || state.bundle.edges
       }), true);
 
+      sendHeartbeat();
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      heartbeatTimer = setInterval(sendHeartbeat, 15000);
+
       if (typeof EventSource !== 'undefined') {
-        const es = new EventSource('/api/events');
+        liveEventSource = new EventSource('/api/events');
         const reload = async function () {
+          if (!state.liveConnected || state.serverStopped) return;
           try {
             const r = await fetch('/api/graph');
             if (r.ok) {
@@ -2510,26 +2859,159 @@
             }
           } catch (_e) {}
         };
-        es.addEventListener('graph_updated', reload);
-        es.onmessage = reload;
+        liveEventSource.addEventListener('graph_updated', reload);
+        liveEventSource.onmessage = reload;
       }
     } catch (_err) {}
   }
 
+  window.addEventListener('pagehide', sendByeBeacon);
+  window.addEventListener('beforeunload', sendByeBeacon);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') {
+      state.byeSent = false;
+      sendHeartbeat();
+    }
+  });
+
   async function postLive(url, body) {
-    if (!state.liveConnected) return;
+    if (!state.liveConnected || state.serverStopped) return;
+    const dot = document.getElementById('conn-dot');
+    const txt = document.getElementById('conn-text');
+    state.inFlightSaves += 1;
+    dot.classList.remove('live');
+    txt.textContent = 'Saving...';
+    const started = Date.now();
     try {
       await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
       });
-    } catch (_e) {}
+    } catch (_e) {
+    } finally {
+      const elapsed = Date.now() - started;
+      const settle = function () {
+        state.inFlightSaves = Math.max(0, state.inFlightSaves - 1);
+        if (state.inFlightSaves === 0 && state.liveConnected && !state.serverStopped) {
+          dot.classList.add('live');
+          txt.textContent = 'Saved to disk';
+        }
+      };
+      if (elapsed < 160) setTimeout(settle, 160 - elapsed);
+      else settle();
+    }
+  }
+
+  function buildFlorqueApplySpec() {
+    const clauses = [];
+    let changeCount = 0;
+    if (state.staged.approved.length) {
+      clauses.push('approve ' + state.staged.approved.join(','));
+      changeCount += state.staged.approved.length;
+    }
+    if (state.staged.rejected.length) {
+      clauses.push('reject ' + state.staged.rejected.join(','));
+      changeCount += state.staged.rejected.length;
+    }
+    Object.keys(state.staged.rigidity).forEach(function (id) {
+      clauses.push('rigidity ' + id + '=' + state.staged.rigidity[id]);
+      changeCount += 1;
+    });
+    Object.keys(state.staged.done).forEach(function (id) {
+      clauses.push('done ' + id + '=' + state.staged.done[id]);
+      changeCount += 1;
+    });
+    return {
+      count: changeCount,
+      line: clauses.length ? ('florque apply: ' + clauses.join('; ')) : ''
+    };
+  }
+
+  function renderStagedBar() {
+    const bar = document.getElementById('staged-review-bar');
+    if (!bar) return;
+    if (state.liveConnected || state.serverStopped) {
+      bar.classList.remove('visible');
+      return;
+    }
+    const spec = buildFlorqueApplySpec();
+    if (!spec.count) {
+      bar.classList.remove('visible');
+      return;
+    }
+    document.getElementById('staged-count-label').textContent =
+      spec.count + (spec.count === 1 ? ' review change staged' : ' review changes staged');
+    document.getElementById('staged-cmd-preview').textContent = spec.line;
+    bar.classList.add('visible');
+  }
+
+  function stageApproveOp(nodeId) {
+    if (state.liveConnected || state.serverStopped) return;
+    state.staged.rejected = state.staged.rejected.filter(function (x) { return x !== nodeId; });
+    if (state.staged.approved.indexOf(nodeId) === -1) {
+      state.staged.approved.push(nodeId);
+    }
+    renderStagedBar();
+  }
+
+  function stageRejectOp(nodeId) {
+    if (state.liveConnected || state.serverStopped) return;
+    state.staged.approved = state.staged.approved.filter(function (x) { return x !== nodeId; });
+    delete state.staged.done[nodeId];
+    delete state.staged.rigidity[nodeId];
+    if (state.staged.rejected.indexOf(nodeId) === -1) {
+      state.staged.rejected.push(nodeId);
+    }
+    renderStagedBar();
+  }
+
+  function stageRigidityOp(nodeId, rig) {
+    if (state.liveConnected || state.serverStopped) return;
+    state.staged.rigidity[nodeId] = rig;
+    renderStagedBar();
+  }
+
+  function stageDoneOp(nodeId, uri) {
+    if (state.liveConnected || state.serverStopped) return;
+    state.staged.rejected = state.staged.rejected.filter(function (x) { return x !== nodeId; });
+    state.staged.done[nodeId] = uri;
+    renderStagedBar();
+  }
+
+  function resetStagedChanges() {
+    state.staged = { approved: [], rejected: [], rigidity: {}, done: {} };
+    state.manualOffsets = {};
+    state.userMovedViewport = false;
+    hydrateBundle(JSON.parse(JSON.stringify(state.initialCleanBundle)), false);
+    renderStagedBar();
+    fitMapToViewport();
+    showToast('Reset staged review changes');
+  }
+
+  function setMobileColumnFocus(colKey) {
+    state.mobileColFocus = String(colKey);
+    state.userMovedViewport = false;
+    document.querySelectorAll('[data-mcol]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-mcol') === state.mobileColFocus ? 'true' : 'false');
+    });
+    fitMapToViewport();
   }
 
   function selectCard(nodeId) {
     if (!state.byId[nodeId]) return;
     state.selectedId = nodeId;
+    const holder = document.getElementById('canvas-holder');
+    if (holder && holder.clientWidth <= 640 && state.mobileColFocus !== 'all') {
+      const targetCol = String(state.byId[nodeId].col);
+      if (state.mobileColFocus !== targetCol) {
+        state.mobileColFocus = targetCol;
+        document.querySelectorAll('[data-mcol]').forEach(function (b) {
+          b.setAttribute('aria-pressed', b.getAttribute('data-mcol') === targetCol ? 'true' : 'false');
+        });
+        if (!state.userMovedViewport) fitMapToViewport();
+      }
+    }
     document.getElementById('story-banner-text').innerHTML = buildPlainStoryHtml(nodeId);
     renderMapInspector();
     scheduleDraw();
@@ -2541,6 +3023,7 @@
     n.status = 'active';
     n.updated_by = 'you';
     n.updated_at = new Date().toISOString().slice(0, 19) + 'Z';
+    stageApproveOp(nodeId);
     postLive('/api/approve', { id: nodeId, status: 'active', actor: 'human' });
     postLive('/api/remember', { type: n.class, id: nodeId, props: { status: 'active' } });
     showToast('Approved "' + n.title + '". It is now active.');
@@ -2550,6 +3033,8 @@
   function discardCard(nodeId) {
     const n = state.byId[nodeId];
     if (!n) return;
+    stageRejectOp(nodeId);
+    postLive('/api/approve', { id: nodeId, status: 'rejected', actor: 'human' });
     state.nodes = state.nodes.filter(function (x) { return x.id !== nodeId; });
     state.edges = state.edges.filter(function (e) { return e.from !== nodeId && e.to !== nodeId; });
     delete state.byId[nodeId];
@@ -2611,6 +3096,7 @@
     n.updated_by = 'you';
     n.updated_at = nowIso;
     delete state.proofErrors[nodeId];
+    stageDoneOp(nodeId, cleanUri);
 
     state.sortedTimeline = state.nodes.slice().sort(function (a, b) {
       return (a.updated_at || '').localeCompare(b.updated_at || '');
@@ -2705,6 +3191,22 @@
     });
   }
 
+  function toggleCardRigidity(nodeId) {
+    const n = state.byId[nodeId];
+    if (!n) return;
+    const cur = (n.data && n.data.rigidity) || 'soft';
+    const next = cur === 'hard' ? 'soft' : 'hard';
+    const aspect = (n.data && n.data.aspect) || inferAspect(n.title, n.data && n.data.summary);
+    n.data = Object.assign({}, n.data || {}, { rigidity: next, aspect: aspect });
+    n.updated_by = 'you';
+    stageRigidityOp(n.id, next);
+    postLive('/api/remember', { type: n.class, id: n.id, props: { rigidity: next, aspect: aspect } });
+    showToast(next === 'hard'
+      ? ('Locked "' + n.title + '" as a hard invariant')
+      : ('Set "' + n.title + '" to soft (masked during option brainstorming)'));
+    refreshAll();
+  }
+
   function renderMapInspector() {
     const pane = document.getElementById('map-inspector');
     const pendingHtml = buildInlinePendingHtml();
@@ -2727,6 +3229,31 @@
         connected.push({ role: 'used by (' + friendlyVerb(e.slot) + ')', peer: state.byId[e.from] });
       }
     });
+
+    const hasRigidity = Boolean(isRuleOrDocClass(n.class) || (n.data && (n.data.rigidity || n.data.aspect)));
+    const curRig = (n.data && n.data.rigidity) || (hasRigidity ? 'soft' : '');
+    const curAspect = (n.data && n.data.aspect) || (hasRigidity ? inferAspect(n.title, n.data && n.data.summary) : '');
+    const metaBadgesHtml = hasRigidity
+      ? ('<span class="meta-pill rig-' + escapeHtml(curRig) + '">' + escapeHtml(curRig) + '</span>' +
+         (curAspect ? '<span class="meta-pill aspect-tag">' + escapeHtml(curAspect) + '</span>' : ''))
+      : '';
+
+    let rigidityBlock = '';
+    if (hasRigidity && n.status !== 'superseded') {
+      const isHard = curRig === 'hard';
+      rigidityBlock =
+        '<div class="card-divider" style="display:flex;flex-direction:column;gap:7px;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+            '<strong style="font-size:12.8px;">' + (isHard ? 'Hard invariant (kept across pivots)' : 'Soft preference (anti-reskin maskable)') + '</strong>' +
+            '<button type="button" class="btn btn-sm" data-toggle-rigidity="' + escapeHtml(n.id) + '">' + (isHard ? 'Switch to soft' : 'Lock as hard') + '</button>' +
+          '</div>' +
+          '<p style="font-size:12.3px;color:var(--ink-secondary);">' +
+            (isHard
+              ? 'Stays enforced even when you ask your AI for wild alternatives or pivot UI and gameplay.'
+              : 'Masked automatically when you ask for multiple options, and marked superseded if you pivot.') +
+          '</p>' +
+        '</div>';
+    }
 
     let actionBlock = '';
     if (n.status === 'proposed') {
@@ -2759,8 +3286,11 @@
     pane.innerHTML =
       pendingHtml +
       '<div class="card">' +
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
-          '<span style="font-size:12px;font-weight:600;color:var(--ink-secondary);">' + escapeHtml(friendlyType(n.class)) + '</span>' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+            '<span style="font-size:12px;font-weight:600;color:var(--ink-secondary);">' + escapeHtml(friendlyType(n.class)) + '</span>' +
+            metaBadgesHtml +
+          '</div>' +
           '<span class="status-tag ' + escapeHtml(stClass) + '">' + escapeHtml(friendlyStatus(n.status)) + '</span>' +
         '</div>' +
         '<h2 style="font-size:16.5px;font-weight:660;line-height:1.3;">' + escapeHtml(n.title) + '</h2>' +
@@ -2768,6 +3298,7 @@
         (n.data.target ? '<p class="inline-feedback"><strong>Target:</strong> ' + escapeHtml(n.data.target) + '</p>' : '') +
         (n.data.uri ? '<p class="inline-feedback mono"><strong>Proof:</strong> ' + escapeHtml(n.data.uri) + '</p>' : '') +
         '<span style="font-size:12px;color:var(--ink-muted);">Updated by ' + escapeHtml(friendlyActor(n.updated_by)) + '</span>' +
+        rigidityBlock +
         actionBlock +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:8px;">' +
@@ -2783,6 +3314,9 @@
     wireInlinePendingHandlers(pane);
     pane.querySelectorAll('[data-jump]').forEach(function (b) {
       b.onclick = function () { selectCard(b.getAttribute('data-jump')); };
+    });
+    pane.querySelectorAll('[data-toggle-rigidity]').forEach(function (b) {
+      b.onclick = function () { toggleCardRigidity(b.getAttribute('data-toggle-rigidity')); };
     });
     pane.querySelectorAll('[data-insp-approve]').forEach(function (b) {
       b.onclick = function () { approveCard(b.getAttribute('data-insp-approve')); };
@@ -3334,7 +3868,7 @@
     if (peerNames.length) {
       lines.push(' <span style="color:#6ee7b7;">├─</span> ' + escapeHtml(peerNames.slice(0, 2).join('   |   ')));
     }
-    lines.push(' <span style="color:#94a3b8;">[h/j/k/l] move  [b] impact  [a/A] approve  [d] done(HEAD)  [/] search  [1-3] view  [q] quit</span>');
+    lines.push(' <span style="color:#94a3b8;">[h/j/k/l] move [b] impact [a/A] approve [x] reject [d] done [g] soft/hard [/] search [q] quit</span>');
     return lines.join('\n');
   }
 
@@ -3397,8 +3931,11 @@
     layoutFourColumns();
     const vis = state.nodes.filter(isNodeVisible);
     const pending = state.nodes.filter(function (n) { return n.status === 'proposed'; }).length;
+    const supersededCount = state.nodes.filter(function (n) { return n.status === 'superseded' || n.status === 'archived'; }).length;
     document.getElementById('inbox-count-pill').textContent = String(pending);
     document.getElementById('map-pending-count').textContent = String(pending);
+    document.getElementById('map-superseded-count').textContent = String(supersededCount);
+    document.getElementById('btn-superseded-toggle').style.display = supersededCount > 0 ? 'inline-flex' : 'none';
     document.getElementById('map-summary-counts').textContent = vis.length + ' cards shown · ' + pending + ' waiting for review';
     document.getElementById('story-banner-text').innerHTML = buildPlainStoryHtml(state.selectedId);
 
@@ -3425,22 +3962,54 @@
     };
   });
 
+  function fallbackExecCopy(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    } catch (_err) {}
+  }
+
   function copyToClipboard(text, label) {
+    window.__LAST_FLORQUE_COPY__ = text;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () {
         showToast('Copied ' + label);
+      }).catch(function () {
+        fallbackExecCopy(text);
+        showToast('Copied ' + label);
       });
     } else {
+      fallbackExecCopy(text);
       showToast('Copied ' + label);
     }
   }
+
+  document.querySelectorAll('[data-mcol]').forEach(function (b) {
+    b.onclick = function () { setMobileColumnFocus(b.getAttribute('data-mcol')); };
+  });
+
+  document.getElementById('btn-copy-staged').onclick = function () {
+    const spec = buildFlorqueApplySpec();
+    if (spec.line) {
+      copyToClipboard(spec.line, '1-line apply command (paste into AI chat)');
+    }
+  };
+  document.getElementById('btn-reset-staged').onclick = resetStagedChanges;
 
   document.getElementById('ssh-install-cmd').textContent =
     'curl -fsSL https://raw.githubusercontent.com/andrew-vos/florque-memory/develop/packaging/install.sh | sh -s -- -y --migrate --mcp';
   document.getElementById('ssh-remote-ui-cmd').textContent =
     'mem remote-ui user@host --dir /path/to/repo';
   document.getElementById('ssh-export-hint').textContent =
-    'Inside Rex over SSH, mem rex ui (or rex open http://127.0.0.1:8420/) forwards automatically to your local browser. Zero port forwarding: ssh user@host "cd /path/to/repo && mem export-ui --stdout" > map.html';
+    'mem ui launches an ephemeral live-saving loopback server (tunneled automatically to your phone or laptop via rex open or mem remote-ui) and shuts itself down 6 seconds after you close the browser tab.';
+  document.getElementById('btn-shutdown-server').onclick = shutdownEphemeralServer;
   document.getElementById('tui-agent-cmd').textContent =
     'mem tui --render --width 110 && mem tui --act approve:all';
 
@@ -3477,6 +4046,13 @@
     state.showPendingDrawer = !state.showPendingDrawer;
     document.getElementById('btn-pending-drawer').setAttribute('aria-expanded', state.showPendingDrawer ? 'true' : 'false');
     renderMapInspector();
+  };
+
+  document.getElementById('btn-superseded-toggle').onclick = function () {
+    state.showSuperseded = !state.showSuperseded;
+    document.getElementById('btn-superseded-toggle').setAttribute('aria-pressed', state.showSuperseded ? 'true' : 'false');
+    refreshAll();
+    if (!state.userMovedViewport) fitMapToViewport();
   };
 
   document.getElementById('btn-open-tui').onclick = openTuiModal;
@@ -3566,6 +4142,7 @@
     pending.forEach(function (n) {
       n.status = 'active';
       n.updated_by = 'you';
+      stageApproveOp(n.id);
       postLive('/api/approve', { id: n.id, status: 'active', actor: 'human' });
     });
     showToast('Approved ' + pending.length + ' suggestions');

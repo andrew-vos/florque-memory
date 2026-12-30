@@ -73,7 +73,7 @@ priv fn render_skill_md(ont: Ontology, skill_name: str) -> str {
         for b in ont.bridges { bnames.push("`${b.name}` (${b.source} to ${std.text.join(b.targets, "|")})") }
         " Cross-domain links: ${std.text.join(bnames, ", ")}."
     }
-    "---\nname: ${skill_name}\ndescription: Structured, rule-checked project memory for ${ont.title} (${ont.name}). Look up compact context with brief before editing code, record agreed decisions and tasks, and complete finished work with Git HEAD proof.\n---\n\n# ${ont.title} memory (`${skill_name}`)\n\nThis folder stores project memory in Git-tracked sharded JSONL files under `.agents/memory/shards/` (schema hash `${ont.schema_hash}`) through the native `mem` binary, with out-of-repo search indexes in your OS user cache. Available types: ${std.text.join(classes, ", ")}.${bridges_line}\n\n## Operating rules\n\n1. Invisible research rule. During open-ended research, codebase exploration, or question answering, run at most one `scripts/mem brief \"<topic>\"` read call (under 350 tokens) and write zero memory cards until a decision is agreed or code ships.\n2. One-call completion and brownfield sync. When code commits land, mark the task complete in one call with `scripts/mem done <id>` (auto-attaches the Git HEAD commit deliverable). Use `scripts/mem migrate` or `scripts/mem import` to sync code modules, `GLOSSARY.md`, ADR, and design Markdown files, and check any `stale_docs` drift warnings.\n3. Universal terminal UI and Rex split-pane HUD. Coding agents (Claude Code, Codex, Antigravity, Cursor, Pi, OpenCode) must call `scripts/mem tui --render` or `scripts/mem tui --act <op>` (such as `select:<id>`, `blast`, `approve:<id>`, `done:<id>`, `filter:<query>`) or the MCP `tui_render` and `tui_act` tools so execution returns immediately without waiting on terminal input. When running inside a Rex session (`$$REX_BLOCK` set) and the user asks for a live dashboard, run `scripts/mem rex tui` (or MCP `rex_open_tui`) to open the live-syncing Truecolor TUI in a side split pane without stealing focus.\n4. When to surface TUI vs HTML UI. Keep memory 90 percent invisible in chat (`brief` and `done`), use `mem tui` or `mem rex tui` for terminal progress and pending approvals over SSH, and use `mem ui`, `mem rex ui`, `mem remote-ui user@host`, or `mem export-ui --stdout` for 50-plus card visual maps or shareable HTML snapshots.\n5. Schema reference. Run `scripts/mem pending` and `scripts/mem approve --all` to manage proposed drafts, or read `references/ontology.md` (`scripts/mem describe`) when creating custom types.\n"
+    "---\nname: ${skill_name}\ndescription: Structured, rule-checked project memory for ${ont.title} (${ont.name}). Automatically run diverge_options when the user asks for multiple options or says start over (zero reskins), run pivot_direction when they pick a new direction, look up compact context with brief, and complete work with Git HEAD proof.\n---\n\n# ${ont.title} memory (`${skill_name}`)\n\nThis folder stores project memory in Git-tracked sharded JSONL files under `.agents/memory/shards/` (schema hash `${ont.schema_hash}`) with an auto-updated `.agents/memory/OVERVIEW.md` Mermaid summary and out-of-repo search indexes in your OS user cache. Available types: ${std.text.join(classes, ", ")}.${bridges_line}\n\n## Rule 0: Human override, anti-reskin options, and conversational pivots\n\n1. Live user requests always outrank `soft` and `bet` decisions. Never refuse or water down a user's idea by citing an old ADR; warn once only if a `hard` safety or compatibility invariant breaks.\n2. Automatic anti-reskin divergence (zero manual commands). Whenever the user asks in normal chat for multiple options, variants, redesigns, or says \"scrap this\", \"start over\", or \"давай по новой\", automatically call `diverge_options` (`scripts/mem diverge \"<user words>\" -n <N>`). If your harness supports subagents, dispatch a clean-room subagent with the returned `blind_subagent_prompt` so you output structurally distinct mechanisms rather than ten visual reskins.\n3. Automatic conversational pivot. Whenever the user picks one of those new options (or says \"undo pivot\"), automatically call `pivot_direction` (`scripts/mem pivot \"<chosen option>\"` or `scripts/mem pivot --undo`) to park conflicting `soft` ADRs as `superseded` and show a one-line change receipt.\n\n## Everyday operating rules\n\n1. Invisible research rule. During open-ended research, codebase exploration, or question answering, run at most one `scripts/mem brief \"<topic>\"` read call (under 350 tokens; add `--wild` when exploring fresh alternatives) and write zero memory cards until a decision is agreed or code ships.\n2. One-call completion and brownfield sync. When code commits land, mark the task complete in one call with `scripts/mem done <id>` (auto-attaches the Git HEAD commit deliverable). Use `scripts/mem migrate` or `scripts/mem import` to sync code modules, `GLOSSARY.md`, ADR, and design Markdown files, and check any `stale_docs` drift warnings.\n3. Universal terminal UI and Rex split-pane HUD. Coding agents (Claude Code, Codex, Antigravity, Cursor, Pi, OpenCode) must call `scripts/mem tui --render` (add `--mobile` for 46-column phone chat screens) or `scripts/mem tui --act <op>` (`select:<id>`, `blast`, `approve:<id>`, `approve:all`, `reject:<id>`, `rigidity:<id>:hard|soft`, `done:<id>`, `filter:<query>`) or the MCP `tui_render` and `tui_act` tools so execution returns immediately without waiting on terminal input. When running inside a Rex session (`$$REX_BLOCK` set) and the user asks for a live dashboard, run `scripts/mem rex tui` (or MCP `rex_open_tui`) to open the live-syncing Truecolor TUI in a side split pane without stealing focus.\n4. Live-saving auto-GC HTML UI (`scripts/mem ui` and `scripts/mem rex ui`). Running `scripts/mem ui` transparently launches or reuses a single per-workspace ephemeral loopback server on a free dynamic port, saves every click (`Approve`, `Reject`, `Done`, `Hard/Soft` rigidity toggle) directly to `.agents/memory/shards/`, tunnels automatically via `rex open` on phone or SSH inside Rex, and shuts itself down automatically 6 seconds after the browser tab closes (zero zombie servers). If a user pastes an offline `florque apply: ...` patch from an air-gapped `export-ui` file, apply it with `scripts/mem apply \"<patch>\"` (or `apply_review_patch`).\n5. Schema reference. Run `scripts/mem pending` and `scripts/mem approve --all` to manage proposed drafts, inspect `.agents/memory/OVERVIEW.md` on GitHub mobile, or read `references/ontology.md` (`scripts/mem describe`) when creating custom types.\n"
 }
 
 priv fn render_self_healing_launcher(manifest_flag: str, manifest_rel: str) -> str {
@@ -585,4 +585,42 @@ pub fn run_update_status_json(check_only: bool) -> str {
     w.end_object()
     let raw = std.json.Writer.finish(move w)
     pretty_json(raw)
+}
+
+/// Installs the user-level Global `florque` Bootstrapper Skill into `<home>/.agents/skills/florque/SKILL.md`
+/// and links `<home>/.claude/skills/florque -> ../../.agents/skills/florque` so any fresh repo opened
+/// from phone, SSH, Rex, Claude Code, Codex, Antigravity, Pi, or Cursor knows how to onboard `florque-memory`.
+pub fn run_install_global_json(home_override: Option<str>) -> str needs { std.sys.Fs, std.sys.Env } fails { EngineError } {
+    let home_dir: str = match home_override {
+        .Some(h) => h.clone(),
+        .None => match std.sys.Env.var("HOME") {
+            .Some(eh) => eh,
+            .None => fail val_err("HOME is not set; pass `--home DIR` to `mem install-global`"),
+        },
+    }
+    if home_dir.trim().is_empty() {
+        fail val_err("Target home directory cannot be empty")
+    }
+
+    let skill_dir = std.path.join(home_dir, ".agents/skills/florque")
+    std.sys.Fs.make_dir_all(skill_dir) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot create ${skill_dir}"),
+    }
+    let skill_file = std.path.join(skill_dir, "SKILL.md")
+    let content_bytes: [u8] = EMBEDDED_GLOBAL_FLORQUE_SKILL_MD
+    std.sys.Fs.write_atomic(skill_file, content_bytes) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot write ${skill_file}"),
+    }
+
+    let (claude_link, link_updated) = ensure_canonical_skill_links(home_dir, "florque")?
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("home", home_dir)
+    w.field_str("global_skill", skill_file)
+    w.field_str("claude_symlink", claude_link)
+    w.field_bool("symlink_updated", link_updated)
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
 }

@@ -43,7 +43,7 @@ Your endpoint will be live at `https://<your-app>.fly.dev`, and opening `https:/
 1. Open [chatgpt.com/gpts/editor](https://chatgpt.com/gpts/editor) and select **Configure**.
 2. Set the name to `Florque Memory Assistant` and paste [`CUSTOM_GPT_INSTRUCTIONS.md`](./CUSTOM_GPT_INSTRUCTIONS.md) into **Instructions**.
 3. Click **Create new action**, choose **API Key** with **Auth Type: Bearer**, and paste your `MEMORY_API_TOKEN`.
-4. Click **Import from URL**, enter `https://<your-endpoint>/openapi.json`, and click **Import**. ChatGPT loads `search_memory`, `get_context`, `remember_entity`, `remember_batch`, `link_entities`, `validate_memory`, and `configure_memory_space` typed to your active schema.
+4. Click **Import from URL**, enter `https://<your-endpoint>/openapi.json`, and click **Import**. ChatGPT loads `brief_context`, `diverge_options`, `pivot_direction`, `search_memory`, `get_context`, `remember_entity`, `remember_batch`, `complete_work_item`, `link_entities`, `validate_memory`, and `configure_memory_space` typed to your active schema.
 5. Click **Create** and choose **Only me** or **Anyone with the link**.
 
 ## Built-in OpenAPI REST endpoints
@@ -51,7 +51,10 @@ Your endpoint will be live at `https://<your-app>.fly.dev`, and opening `https:/
 | Endpoint | Auth | Purpose |
 |---|---|---|
 | `GET /openapi.json` | Public or Bearer | Dynamic OpenAPI 3.1.0 specification matching your active types, enums, and `configure_memory_space` |
-| `POST /v1/tools/search_memory` | Bearer (when `--token` is set) | Hybrid BM25, subword cosine, and 1-hop graph search |
+| `POST /v1/tools/brief_context` | Bearer (when `--token` is set) | Compact `<350`-token hybrid search + 1-hop decisions/risks + `stale_docs` drift check |
+| `POST /v1/tools/diverge_options` | Bearer | Anti-reskin creative divergence masking `soft` ADRs into `anti_anchors` and assigning orthogonal structural mechanism axes |
+| `POST /v1/tools/pivot_direction` | Bearer | Conversational direction pivot marking conflicting `soft` decisions `superseded` (with 1-step `undo`) |
+| `POST /v1/tools/search_memory` | Bearer | Hybrid BM25, subword cosine, and 1-hop graph search |
 | `POST /v1/tools/get_context` | Bearer | Containment chain to root, children, inherited goals, and cross-domain links |
 | `POST /v1/tools/remember_entity` | Bearer | Validated single-node upsert (`proposed` draft or enforced `active` / `done`) |
 | `POST /v1/tools/remember_batch` | Bearer | Atomic multi-node and link upsert in one request |

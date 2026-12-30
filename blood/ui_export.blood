@@ -98,6 +98,10 @@ pub fn write_ui_node_entry(mut w: std.json.Writer, ont: Ontology, n: StoredNode)
     w.field_str("title", title_s)
     let status_s: str = if n.props.get_view("status") is .Some(sv) { sv.as_text() } else { "active" }
     w.field_str("status", status_s)
+    if is_decision_or_doc_class(n.cls) || n.props.contains("rigidity") || n.props.contains("dom_rigidity") || n.extra.contains("rigidity") {
+        w.field_str("rigidity", node_effective_rigidity(n))
+        w.field_str("aspect", node_effective_aspect(n))
+    }
     let updated_s: str = if n.props.get_view("updated_at") is .Some(uv) { uv.as_text() } else { "" }
     w.field_str("updated_at", updated_s)
     let actor_s: str = if n.props.get_view("updated_by") is .Some(av) { av.as_text() } else { "agent" }

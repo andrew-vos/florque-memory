@@ -439,6 +439,19 @@ priv fn upsert_imported_card(
             }
         }
     }
+    if is_decision_or_doc_class(cls.name) {
+        let (inf_asp, inf_rig) = infer_aspect_and_rigidity("${spec.node_id} ${spec.title_str} ${spec.summary_str} ${spec.rel_path}")
+        if cls.find_slot("aspect").is_some() {
+            w.field_str("aspect", inf_asp)
+        } else if cls.find_slot("dom_aspect").is_some() {
+            w.field_str("dom_aspect", inf_asp)
+        }
+        if cls.find_slot("rigidity").is_some() {
+            w.field_str("rigidity", inf_rig)
+        } else if cls.find_slot("dom_rigidity").is_some() {
+            w.field_str("dom_rigidity", inf_rig)
+        }
+    }
     w.end_object()
     let payload = std.json.Value.parse(std.json.Writer.finish(move w)) ?? .Null
     if (try eng.remember_with_mode_json(cls.name, payload, true)).is_ok() {
@@ -851,6 +864,8 @@ title: Game Architecture and Lore Domain
 description: Tailored game systems, gameplay mechanics, scenes, save schemas, ADRs, and risks.
 enums:
   DecisionState: [proposed, accepted, superseded, rejected]
+  Rigidity: [hard, soft, bet]
+  Aspect: [voice, ui, gameplay, arch, ops]
   RiskSeverity: [low, medium, high, critical]
 types:
   System:
@@ -894,9 +909,12 @@ types:
       description: {}
       rationale: {}
       status: {type: DecisionState}
+      rigidity: {type: Rigidity}
+      aspect: {type: Aspect}
       evidence: {list: true}
     links:
       affects: {to: [System, Mechanic, Scene, AssetOrSave], many: true}
+      supersedes: {to: Decision, many: true}
   Finding:
     description: Frame-budget bottleneck, save-breaking regression risk, or tech debt.
     fields:
@@ -949,6 +967,8 @@ description: Tailored modules, API contracts, data stores, ADRs, and reliability
 enums:
   ComponentKind: [service, module, gateway, datastore, library, cli]
   DecisionState: [proposed, accepted, superseded, rejected]
+  Rigidity: [hard, soft, bet]
+  Aspect: [voice, ui, gameplay, arch, ops]
   RiskSeverity: [low, medium, high, critical]
 types:
   System:
@@ -985,9 +1005,12 @@ types:
       description: {}
       rationale: {}
       status: {type: DecisionState}
+      rigidity: {type: Rigidity}
+      aspect: {type: Aspect}
       evidence: {list: true}
     links:
       affects: {to: [System, Component, DataEntity], many: true}
+      supersedes: {to: Decision, many: true}
   Finding:
     description: Reliability risk, coupling bottleneck, or security gap.
     fields:
@@ -1034,6 +1057,8 @@ title: Knowledge and Research Domain
 description: Concepts, primary sources, decisions, and open questions inferred from project notes.
 enums:
   DecisionState: [proposed, accepted, superseded, rejected]
+  Rigidity: [hard, soft, bet]
+  Aspect: [voice, ui, gameplay, arch, ops]
 types:
   TopicArea:
     description: Root subject area or workspace scope.
@@ -1058,9 +1083,12 @@ types:
       description: {}
       rationale: {}
       status: {type: DecisionState}
+      rigidity: {type: Rigidity}
+      aspect: {type: Aspect}
       evidence: {list: true}
     links:
       affects: {to: [TopicArea, Concept], many: true}
+      supersedes: {to: Decision, many: true}
 "##
     let bridges_yaml = r##"name: workgraph-knowledge-bridges
 bridges:

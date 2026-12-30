@@ -297,6 +297,48 @@ ln -sfn "${DATA_DIR}/bin/current" "${BIN_LINK_DIR}/florque-mem"
 
 log "Installed mem v${VERSION} (${OS_TAG}-${ARCH_TAG}, ${BYTE_SIZE} bytes) -> ${BIN_LINK_DIR}/${EXE}"
 
+install_global_florque_skill() {
+  [ -n "${HOME:-}" ] || return 0
+  if "${DEST_DIR}/${EXE}" install-global >/dev/null 2>&1; then
+    log "Installed global florque skill (~/.agents/skills/florque & ~/.claude/skills/florque)"
+    return 0
+  fi
+  global_skill_dir="${HOME}/.agents/skills/florque"
+  claude_skills_dir="${HOME}/.claude/skills"
+  mkdir -p "$global_skill_dir" "$claude_skills_dir"
+  script_self_dir=""
+  if [ -n "${0:-}" ] && [ -f "$0" ]; then
+    script_self_dir="$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)"
+  fi
+  if [ -n "$script_self_dir" ] && [ -f "${script_self_dir}/global-skill/florque/SKILL.md" ]; then
+    cp "${script_self_dir}/global-skill/florque/SKILL.md" "${global_skill_dir}/SKILL.md"
+  else
+    cat > "${global_skill_dir}/SKILL.md" <<'GSKILL'
+---
+name: florque
+description: Install, migrate, query, and open Florque Memory (mem) for any project anywhere (local folders, remote SSH hosts, Rex sessions, or GitHub repositories) from mobile or desktop chat. Uses direct-disk mem tui or mem ui's implicit ephemeral auto-garbage-collected live server so every UI edit saves automatically and shuts down cleanly when closed.
+---
+
+# Florque global bootstrapper and anywhere workflow
+
+1. Find the requested project locally (`$PWD`, `~/Projects/<name>`), across Rex hosts (`rex hosts check --json` and `rex -S <host> ls --json`), or on GitHub (`gh repo list --limit 50 --json nameWithOwner,url`).
+2. Install and migrate with zero dependencies:
+   `curl -fsSL https://raw.githubusercontent.com/andrew-vos/florque-memory/develop/packaging/install.sh | sh -s -- -y --migrate --mcp --dir "<project_dir>"`
+   (or `~/.local/bin/mem migrate "<project_dir>"` when `mem` is already installed).
+3. Open the UI with automatic disk persistence and automatic server cleanup:
+   - Run `mem ui` inside the project (or on the remote Rex host). `mem ui` transparently launches a per-workspace ephemeral loopback server (`127.0.0.1:<free_port>`), opens it on the user's phone or computer (`rex open http://127.0.0.1:<port>/` inside Rex, or `open`/`xdg-open` locally), saves every tap (`Approve`, `Reject`, `Done`, `soft`/`hard`) directly to `.agents/memory/shards/` in real time, and shuts itself down automatically 6 seconds after the browser tab closes (or immediately on `Done and close` / `mem ui --stop`).
+   - Over plain SSH without Rex, `mem remote-ui user@host --dir <remote_dir>` couples the tunnel to the ephemeral server and auto-exits on both machines when closed.
+   - In terminal or inline agent chat, `mem tui` (`mem rex tui`, `mem tui --mobile`, or non-blocking `mem tui --act approve|reject|done|rigidity|blast|filter`) writes directly to `.agents/memory/shards/` with zero servers.
+   - For air-gapped static `export-ui` snapshots, run `mem apply "<florque apply: ...>"` (`apply_review_patch`) if the user pastes a staged token.
+4. For multi-option requests, run `mem diverge "<user words>" -n 8` (`diverge_options`); for direction changes, run `mem pivot "<chosen option>"` (`pivot_direction`).
+GSKILL
+  fi
+  ln -sfn "../../.agents/skills/florque" "${claude_skills_dir}/florque"
+  log "Installed global florque skill -> ${global_skill_dir}/SKILL.md"
+}
+
+install_global_florque_skill
+
 case ":${PATH}:" in
   *":${BIN_LINK_DIR}:"*) ;;
   *)

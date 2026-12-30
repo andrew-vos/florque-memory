@@ -1,9 +1,9 @@
-# florque-memory: Remote SSH, Rex Truecolor TUI, immediate memory map, and Blood single-binary reference
+# florque-memory: zero-command anti-reskin options, auto-GC live UI, mobile/SSH/Rex TUI, and Blood single-binary reference
 
 > [!IMPORTANT]
-> Open `docs/BLUEPRINT.html` (`make open-blueprint`) in any browser for the self-contained offline interactive app (opening directly onto the four-column `Memory map` and inline `Pending review` drawer), Remote SSH and Rex split-pane workflow guide, 24-bit Truecolor `mem tui` preview, and searchable 31-file Blood source browser (`21,956` LOC across 30 `.blood` modules plus `package.lock`, zero external links).
+> Open `docs/BLUEPRINT.html` (`make open-blueprint`) in any browser for the self-contained offline interactive app (mobile-ready four-column `Memory map`, inline `Pending review` drawer, and `hard`/`soft` rigidity locks), zero-command anti-reskin creative divergence and pivot walkthrough, 4-trigger self-garbage-collecting live `mem ui` architecture, and searchable 32-file Blood source browser (`25,618` LOC across 31 `.blood` modules plus `package.lock`, zero external links).
 
-Every new AI chat starts with a blank slate. Your assistant forgets project goals, earlier architecture decisions, and which tasks depend on which components. `florque-memory` gives AI assistants and humans a shared, rule-checked project graph stored in your repository as sharded Git JSONL files and shipped as one `1.38 MB` native executable (`mem`). It runs locally, over SSH, and inside Rex on macOS and Linux without Python, Node, Docker, or a cloud account.
+Every new AI chat starts with a blank slate, and once an assistant does read your project notes, asking for "8 different options" usually produces eight visual reskins of the exact same design. `florque-memory` gives AI assistants and humans a shared, rule-checked project graph stored in your repository as sharded Git JSONL files and shipped as one `1.54 MB` native executable (`mem`). It remembers hard constraints, masks soft conventions automatically when you want genuinely different ideas, and runs locally, from your phone in Rex, and over SSH on macOS and Linux without Python, Node, Docker, or background daemons.
 
 ## Get started in 30 seconds (local or remote SSH)
 
@@ -15,7 +15,7 @@ Open a terminal or a Rex pane on any remote SSH Linux server (`x86_64` or `arm64
 curl -fsSL https://raw.githubusercontent.com/andrew-vos/florque-memory/develop/packaging/install.sh | sh -s -- -y --migrate --mcp
 ```
 
-That single command downloads and SHA-256-verifies the static `mem` binary (`mem-macos-arm64`, `mem-linux-x86_64`, or `mem-linux-arm64` from GitHub Releases), installs `~/.local/bin/mem`, infers a tailored domain schema from your codebase and `GLOSSARY.md`, imports existing modules, ADRs, and Markdown notes into `.agents/memory/shards/`, and wires `.agents/skills/`, `.claude/skills/`, and a portable relative `.mcp.json`.
+That single command downloads and SHA-256-verifies the static `mem` binary (`mem-macos-arm64`, `mem-linux-x86_64`, or `mem-linux-arm64` from GitHub Releases), installs `~/.local/bin/mem` and the global `~/.agents/skills/florque/` bootstrapper skill (`mem install-global`), infers a tailored domain schema from your codebase and `GLOSSARY.md`, imports existing modules, ADRs, and Markdown notes into `.agents/memory/shards/` with automatic `rigidity` (`hard`, `soft`, `bet`) and `aspect` (`voice`, `ui`, `gameplay`, `arch`, `ops`) tags, generates `.agents/memory/OVERVIEW.md` with a GitHub-mobile Mermaid map, and wires `.agents/skills/`, `.claude/skills/`, and a portable relative `.mcp.json`.
 
 If you prefer pushing from your local laptop onto an SSH server, run:
 
@@ -25,79 +25,83 @@ mem push-ssh user@host --dir /path/to/repo --migrate
 
 For brand-new empty folders, `mem install -y` initializes `.agents/memory/shards/` without scanning brownfield code. Desktop users without a terminal can double-click `Florque-Memory.mcpb` in [`packaging/mcpb/`](packaging/mcpb/) or load [`packaging/antigravity-plugin/`](packaging/antigravity-plugin/).
 
-### 2. Automatic pickup across every coding harness
+### 2. Talk naturally: zero reskins and conversational pivots without manual commands
 
-Every major coding harness (whether running as a TUI over SSH or through Desktop Remote-SSH) picks up the workspace automatically:
+You never need to run CLI commands by hand during ideation or daily coding. Every major harness (Claude Code, Codex, Antigravity, Cursor, Pi, OpenCode, and ChatGPT Custom GPTs) loads Rule 0 from the generated skill and MCP schema automatically:
 
-- Claude Code, Codex, Antigravity, Cursor, Pi, and OpenCode read the linked skill in `.agents/skills/` and `.claude/skills/` plus the stdio MCP server in `.mcp.json`.
-- If you initialize a repository on macOS and later open it over SSH on Linux (or pull across `x86_64` and `arm64` hosts), the generated `.agents/skills/<project>-memory/scripts/mem` launcher detects the host OS and CPU architecture and downloads the matching SHA-256-verified static binary automatically.
-- Search and TUI session caches live outside your repository in your OS user cache (`$XDG_CACHE_HOME/florque-memory/` or `~/Library/Caches/florque-memory/`), keeping `git status` clean.
+1. Ask in plain English or Russian for options (for example, *"Give me 8 genuinely different options for our settings UI"* or *"Все хуйня, давай по новой 6 вариантов интерфейса"*). Your agent calls `diverge_options` automatically: it keeps your `voice` copywriting rules and `hard` technical invariants (like save-file backward compatibility), masks the prose of existing `soft` UI or gameplay ADRs into short `anti_anchors` so they cannot bias the prompt, and assigns each option a mandatory non-overlapping structural mechanism (plus a clean-room `blind_subagent_prompt` for subagent harnesses).
+2. Pick any direction naturally (for example, *"Scrap the old UI, let's build option 7"*). Your agent calls `pivot_direction` automatically: it parks conflicting `soft` ADRs as `superseded` so they never haunt future chats, opens a new `bet` decision card, and prints a one-line receipt. Saying *"Undo pivot"* restores the previous decisions in one step.
+3. During normal implementation, your agent runs `mem brief "<topic>"` (`<350` tokens) before editing unfamiliar modules, saves uncertain ideas as `proposed` drafts, and runs `mem done <id> --head` when commits land.
 
 ### 3. When to stay invisible vs. open `mem tui` vs. open the HTML map
 
-1. Ninety percent of your time stays invisible inside your normal AI chat. Agents run `mem brief "<topic>"` (`<350` tokens) before touching unfamiliar modules, save new suggestions as `proposed` drafts, and run `mem done <id> --head` when commits land.
-2. Nine percent of your time uses the live terminal board (`mem tui` or `mem rex tui`) over SSH or locally. Keep `mem rex tui` open in a Rex side split pane to watch cards update in real time every 200 ms as your agent works, click or press `b` to trace impact, and press `a` or `d` to approve drafts and close tasks without leaving the terminal.
-3. One percent of your time uses the browser visual map (`mem ui`, `mem rex ui`, `mem remote-ui user@host --dir /path/to/repo`, or `mem export-ui --stdout > map.html`) when inspecting large 50-plus card graphs or attaching a zero-server HTML snapshot to a pull request.
+1. Ninety percent of your time stays invisible inside your normal AI chat (`brief`, `diverge_options`, `pivot_direction`, and `done`), while `.agents/memory/OVERVIEW.md` keeps an always-current Mermaid diagram and review table readable right on GitHub mobile.
+2. Nine percent of your time uses the direct-disk terminal board (`mem tui`, `mem rex tui`, or `mem tui --mobile` for `<= 46`-column phone screens) over SSH or locally. Every action writes directly to `.agents/memory/shards/` with zero servers (`a` / `A` approve, `x` reject, `g` toggle `soft` and `hard` rigidity, `d` complete with Git `HEAD` proof, `b` trace impact, `/` filter).
+3. One percent of your time uses the live-saving browser map (`mem ui`, `mem rex ui`, or `mem remote-ui user@host --dir /path/to/repo`). Running `mem ui` transparently starts or reuses a single per-workspace ephemeral loopback server on a free dynamic port (`$XDG_CACHE_HOME/florque-memory/<hash>.ui.json`), forwards it automatically to your phone or desktop browser via `rex open` inside Rex, saves every tap directly to `.agents/memory/shards/` (`Saved to disk`), and shuts itself down automatically 6 seconds after you close the tab (`Done and close` stops it immediately, and `mem export-ui` + `mem apply` cover air-gapped `.html` attachments).
 
 Full SSH and Rex recipes live in the [remote SSH and Rex workflow guide](docs/SSH_AND_REX_GUIDE.md), the [non-technical quickstart](docs/QUICKSTART_NON_TECHNICAL.md), the [template cookbook](docs/SCHEMA_COOKBOOK.md), the [build and verification guide](docs/BUILD_AND_RUN_GUIDE.md), and the offline [engineering blueprint](docs/BLUEPRINT.html).
 
 ## Terminal UI (`mem tui` and `mem rex tui`) and immediate browser map (`mem ui`)
 
-Running `mem tui` in any modern terminal (Rex, Ghostty, Kitty, WezTerm, or iTerm2, locally or over SSH) opens a 24-bit Truecolor `#0b0d12` obsidian board with DEC Mode 2026 zero-flicker synchronized draws, SGR mouse click and scrollwheel support, 200 ms live file-watch auto-sync, four swimlane columns on wide terminals (`>= 108` cols), and automatic focused column tabs in narrow Rex split panes (`< 108` cols). When invoked by any coding agent (`!isatty` or `--render` / `--act <op>`), `mem tui` switches automatically to token-clean monochrome snapshots and exits in roughly `2 ms` so agent tool calls never hang.
+Running `mem tui` in any modern terminal (Rex on iPhone or desktop, Ghostty, Kitty, WezTerm, or iTerm2, locally or over SSH) opens a 24-bit Truecolor `#0b0d12` obsidian board with DEC Mode 2026 zero-flicker synchronized draws, SGR mouse and touch hitboxes, 200 ms live file-watch auto-sync, four swimlane columns on wide terminals (`>= 108` cols), focused column tabs in narrow Rex split panes (`< 108` cols), and a phone-width layout (`mem tui --mobile`, `<= 46` cols). Every review action (`a`/`A` approve, `x` reject, `g` toggle `soft`/`hard`, `d` done) persists straight to `.agents/memory/shards/` with zero background processes. When invoked by any coding agent (`!isatty` or `--render` / `--act <op>`), `mem tui` switches automatically to token-clean monochrome snapshots and exits in roughly `2 ms` so agent tool calls never hang.
 
-Running `mem ui` starts a local server at `http://127.0.0.1:8420` and opens directly onto the stationary four-column memory map at millisecond zero, with an inline collapsible `Pending review` drawer right beside the map:
+Running `mem ui` transparently launches or reuses an implicit ephemeral loopback server on a free dynamic `127.0.0.1:<port>`, opens directly onto the stationary four-column memory map at millisecond zero (auto-tunneling via `rex open` on phone or SSH inside Rex), saves every click straight to `.agents/memory/shards/`, and garbage-collects itself automatically 6 seconds after the browser tab closes:
 
 | Tab | What you can do there |
 |---|---|
-| `1. Memory map` | Browse the stationary four-column card map (Goals, Tasks and work, Proof shipped, System and decisions), trace what breaks if a card changes, and approve drafts in the inline `Pending review` sidebar. |
+| `1. Memory map` | Browse the stationary four-column card map (Goals, Tasks and work, Proof shipped, System and decisions), toggle `soft` vs. `hard` rigidity locks, trace what breaks if a card changes, and approve drafts inline. |
 | `2. Review inbox` | Filter all AI-suggested drafts, approve or discard items in one click, and attach Git `HEAD` proof to complete active tasks. |
 | `3. What to track` | Switch between five starter templates or customize card types, fields, links, and rules visually. |
-| `4. Start and install` | Copy local, remote SSH, and Rex setup commands and starter prompts for Claude, Cursor, Antigravity, Codex, Pi, OpenCode, or ChatGPT. |
+| `4. Start and install` | Copy local, remote SSH, Rex, and zero-command anti-reskin starter prompts for Claude, Cursor, Antigravity, Codex, Pi, OpenCode, or ChatGPT. |
 
 ## Why use a checked graph instead of Markdown notes
 
-A folder of `.md` files grows contradictory over time, and relationships between tasks, decisions, and systems stay buried inside paragraphs.
+A folder of `.md` files grows contradictory over time, relationships stay buried inside paragraphs, and old architecture notes over-constrain creative exploration because every file looks equally binding.
 
 ![Six Markdown files on the left, the same items connected as a graph on the right](docs/img/plain-vs-graph.svg)
 
-In `florque-memory`, each card has a defined type (such as `Goal`, `WorkItem`, `Deliverable`, `Document`, `Component`, `Decision`, `Character`, or `Claim`) and named links (such as `serves`, `targets`, `addresses`, or `backed_by`). Three built-in checks keep agents and docs in sync:
+In `florque-memory`, each card has a defined type (such as `Goal`, `WorkItem`, `Deliverable`, `Document`, `Component`, `Decision`, `Character`, or `Claim`), named links (`serves`, `targets`, `addresses`, `supersedes`), and governance rigidity (`hard`, `soft`, `bet`). Four built-in checks keep agents in sync without trapping you in yesterday's design:
 
-1. New AI suggestions can be saved with `--draft` in `proposed` status. They wait in your review inbox or `mem pending` queue with clear warnings instead of mixing unverified ideas into active project truth.
-2. The engine blocks any attempt to mark a task `done` until it links a `Deliverable` card carrying a commit SHA, pull request URL, document path, or artifact link (`mem done <id> --head` wires the current Git commit in one call).
-3. Cards imported with `mem import` or `mem migrate` record the source file's SHA-256 digest and surface `stale_docs` warnings in `brief`, `context`, and `doctor` whenever the file changes on disk.
+1. `hard` invariants and `voice` rules stay active across every brainstorm and pivot, while `soft` conventions yield whenever you ask to explore fresh options or change direction.
+2. New AI suggestions can be saved with `--draft` in `proposed` status, waiting in your review inbox or `mem pending` queue instead of polluting active project truth.
+3. Marking a task `done` requires a linked `Deliverable` card carrying a commit SHA, pull request URL, or artifact path (`mem done <id> --head` attaches the current Git commit in one call).
+4. Cards imported with `mem import` or `mem migrate` stamp the source file's SHA-256 digest and surface `stale_docs` warnings in `brief`, `context`, and `doctor` whenever the file changes on disk.
 
 ## Developer reference
 
-`mem` (`v0.3.0-blood`) is compiled ahead of time in Blood `v0.0.26` (`--opt z --lto full`) into a `1,451,056-byte` (`1.38 MB`) native Mach-O binary on macOS arm64 (linking only `/usr/lib/libSystem.B.dylib`) and standalone static `musl` ELF binaries on Linux (`1.43 MB` on `arm64`, `1.66 MB` on `x86_64`). Cold CLI validation completes in `3.18 ms`, which is 46x faster than the Python `.venv` baseline. Full details live in the [developer guide](docs/DEVELOPER_GUIDE.md) and the [Blood architecture and benchmark report](BLOOD_COMPARISON.md).
+`mem` (`v0.4.0-blood`) is compiled ahead of time in Blood `v0.0.26` (`--opt z --lto full`) into a `1,617,104-byte` (`1.54 MB`) native Mach-O binary on macOS arm64 (linking only `/usr/lib/libSystem.B.dylib`) and standalone static `musl` ELF binaries on Linux (`1.67 MB` on `arm64`, `1.87 MB` on `x86_64`). Cold CLI validation completes in `3.18 ms`, which is 46x faster than the Python `.venv` baseline. Full details live in the [developer guide](docs/DEVELOPER_GUIDE.md) and the [Blood architecture and benchmark report](BLOOD_COMPARISON.md).
 
 ### Common CLI commands
 
 ```sh
-# Onboarding, brownfield migration, and remote SSH bootstrap
+# Anti-reskin creative divergence and conversational pivots (called automatically by AI agents)
+mem diverge "give me 8 options for settings UI" # Mask soft UI ADRs and emit 8 orthogonal structural axes
+mem diverge "давай по новой 6 вариантов боя"    # Auto-detect Russian + gameplay + fresh reset (0 canon reskins)
+mem brief "settings layout" --wild              # Compact <350-token briefing with soft ADRs masked out
+mem pivot "Diegetic cockpit switches UI"        # Park old soft UI ADRs as superseded and open a new bet
+mem pivot --undo                                # Restore superseded decisions and archive the abandoned bet
+
+# Onboarding, global skill, brownfield migration, and remote SSH bootstrap
+mem install-global                              # Install ~/.agents/skills/florque global bootstrapper skill
 mem migrate .                                   # Infer domain schema and import code modules, GLOSSARY.md, and ADRs
 mem install -y --preset software_architecture   # Create .agents/memory/shards/, skills, and portable .mcp.json
 mem push-ssh user@host --dir /srv/app --migrate # Push or fetch matching static mem binary on SSH host and migrate
 mem doctor --fix                                # Check and repair workspace files, .mcp.json, locks, and stale_docs
 
-# Rex split-pane HUD, Truecolor TUI, SSH-ready web UI, and MCP
+# Rex split-pane HUD, direct-disk TUI (desktop + mobile), auto-GC live web UI, and MCP
+mem ui                                          # Live-saving ephemeral web map (auto-shuts down 6s after tab close)
+mem rex ui                                      # Tunnel live-saving auto-GC web map to phone/laptop browser in Rex
+mem remote-ui user@host --dir /srv/app          # Coupled SSH tunnel + remote ephemeral UI (exits when tab closes)
 mem rex tui                                     # Open live-syncing Truecolor TUI in a Rex side split pane
-mem rex ui                                      # Start server in Rex and forward localhost UI to your laptop browser
-mem tui                                         # Interactive Truecolor mouse + 200 ms live-watch terminal board
-mem tui --render --width 110                    # Non-blocking monochrome snapshot for coding agents
-mem tui --act approve:all                       # Stateful non-blocking TUI action (select, col, blast, approve, done)
-mem ui --port 8420                              # Start the immediate-open visual web app (prints SSH guide over SSH)
-mem remote-ui user@host --dir /srv/app          # Tunnel remote SSH mem serve to local 127.0.0.1:8420 and open browser
-mem export-ui --stdout > florque-map.html       # Emit a zero-server standalone HTML map snapshot to stdout
-mem mcp                                         # Start the JSON-RPC 2.0 stdio MCP server
+mem tui                                         # Direct-disk Truecolor mouse + 200 ms live-watch terminal board
+mem tui --mobile --plain                        # 46-column compact phone layout for mobile terminals and chat
+mem export-ui --stdout > florque-map.html       # Emit an air-gapped static HTML map snapshot (pair with mem apply)
 
-# Query memory (~3.2 ms cold) and 1-call lifecycle
-mem brief "payment retries"                     # Compact <350-token briefing with neighbors, rules, and stale_docs
+# Everyday queries (~3.2 ms cold) and 1-call lifecycle
+mem brief "payment retries"                     # Compact <350-token briefing with rigidity/aspect tags and stale_docs
 mem search "payment retries" --explain          # Hybrid BM25, subword/concept cosine, and 1-hop graph boost
-mem context task-1                              # Ancestors to root, inherited goals, proof, and stale_docs
-mem pending                                     # List proposed drafts waiting for review
-mem approve --all                               # Promote one id or all valid drafts to active
+mem pending && mem approve --all                # Inspect and promote proposed drafts to active
 mem done task-1 --head                          # Create a Deliverable from Git HEAD and mark task-1 done in one call
-mem remember WorkItem --draft -p title="Add webhook circuit breaker" -p part_of=init-1
 mem validate                                    # Audit every stored card, link, rule, and quarantined field
 ```
 
@@ -107,178 +111,112 @@ mem validate                                    # Audit every stored card, link,
 
 ```sh
 make setup          # Download and SHA-256-verify Blood 0.0.26 into .toolchain/
-make build          # Build the 1.38 MB LTO single binary at dist/mem
+make build          # Build the 1.54 MB LTO single binary at dist/mem
 make release-assets # Build macOS arm64 + static Linux x86_64/arm64 binaries + dist/checksums.txt
 make build-desktop  # Build dist/florque-desktop-studio and dist/Florque Studio.app
 make open-desktop   # Launch the native macOS Metal desktop app with a sharded sample graph
-make serve          # Start the live HTML visual app and OpenAPI server on port 8420
+make ui             # Launch the live-saving auto-GC ephemeral HTML visual app
 make tui            # Render or interact with the terminal board via dist/mem tui
-make check-all      # Run check, lint, 16/16 native tests, video verify, and empty-/tmp binary test
+make check-all      # Run check, lint, 18/18 native tests, video verify, and empty-/tmp binary test
 ```
 
-## Release v0.3.0 binaries, desktop app, TUI, video, and verification summary
+## Release v0.4.0 binaries, auto-GC UI, TUI, video, and verification summary
 
-The native Blood implementation (`v0.3.0-blood`) ships on branches `develop` and `exp/blood-rewrite` (with the original Python upstream preserved on `legacy/python-upstream` at `c915b90`), and prebuilt static binaries are published on GitHub Release `v0.3.0` (`andrew-vos/florque-memory`).
+The native Blood implementation (`v0.4.0-blood`) ships on branches `develop` and `exp/blood-rewrite` (with the original Python upstream preserved on `legacy/python-upstream` at `c915b90`), and prebuilt static binaries are published on GitHub Release `v0.4.0` (`andrew-vos/florque-memory`).
 
 | Artifact | Path | Size and verification |
 |---|---|---|
-| macOS arm64 single binary | `dist/mem` / `dist/mem-macos-arm64` (`make build`) | `1,451,056 bytes` (`1.38 MB`), Mach-O arm64 linking only `/usr/lib/libSystem.B.dylib`, embeds 7 schemas, importer, Truecolor `mem tui`, Rex/SSH helpers, and `148,028-byte` visual app |
-| Static Linux `musl` binaries | `dist/mem-linux-arm64` and `dist/mem-linux-x86_64` (`make release-assets`) | `1,502,352 bytes` (`1.43 MB` `aarch64`) and `1,739,856 bytes` (`1.66 MB` `x86-64`), statically linked stripped ELF executables (`0` shared libraries) |
-| Native macOS Metal desktop app | `dist/Florque Studio.app` and `dist/florque-desktop-studio` (`make open-desktop`) | `1,756,211 bytes` (`1.67 MB`), compiled via Blood `pkg/ui` (`ui/desktop_studio/studio_app.blood`, `1,235` LOC) |
-| Immediate-open browser visual app | `ui/studio.html` (`make serve`, `mem rex ui`, `mem remote-ui`, `export-ui --stdout`) | `148,028 bytes` (`3,693 lines`), opens directly onto `1. Memory map` + inline `Pending review` drawer, `0` external URLs, `[]` on `impeccable detect` |
+| macOS arm64 single binary | `dist/mem` / `dist/mem-macos-arm64` (`make build`) | `1,617,104 bytes` (`1.54 MB`), Mach-O arm64 linking only `/usr/lib/libSystem.B.dylib`, embeds 7 schemas, global `florque` skill, anti-reskin `diverge`/`pivot`, direct-disk Truecolor + `--mobile` `mem tui`, 4-trigger auto-GC `mem ui`, and `172,716-byte` visual app |
+| Static Linux `musl` binaries | `dist/mem-linux-arm64` and `dist/mem-linux-x86_64` (`make release-assets`) | `1,748,816 bytes` (`1.67 MB` `aarch64`) and `1,960,624 bytes` (`1.87 MB` `x86-64`), statically linked stripped ELF executables (`0` shared libraries) |
+| Native macOS Metal desktop app | `dist/Florque Studio.app` and `dist/florque-desktop-studio` (`make open-desktop`) | `1,756,211 bytes` (`1.67 MB`), compiled via Blood `pkg/ui` (`ui/desktop_studio/studio_app.blood`, `1,236` LOC) |
+| Live-saving auto-GC browser app | `ui/studio.html` (`mem ui`, `mem rex ui`, `mem remote-ui`, `export-ui`) | `172,716 bytes` (`4,270 lines`), 390px iPhone touch UI + real-time shard saving + 6s tab-close auto-GC, `0` external URLs, `[]` on `impeccable detect` |
 | 1080p60 Bloodshot product film | `video/florque-memory-demo.mp4` (`make video`) | `18,546,134 bytes` (`17.7 MiB`), `68.0s` `1920x1080` @ 60fps + 48 kHz stereo AAC (`-16.21 LUFS`), `12.5 pt` minimum font floor, `4,080/4,080` frames `CLEAN` on `bloodshot verify` |
-| Blood compiler and test gates | `blood/`, `ui/desktop_studio/`, and `video/florque_memory_demo/` (`make check-all`) | `21,956` Blood LOC across 30 `.blood` files, `0` errors, `0` lints, `0` dead definitions, `16/16` native test suites passed |
+| Blood compiler and test gates | `blood/`, `ui/desktop_studio/`, and `video/florque_memory_demo/` (`make check-all`) | `25,618` Blood LOC across 31 `.blood` files, `0` errors, `0` lints, `0` dead definitions, `18/18` native test suites passed |
 
-## Remote SSH and Rex workflow guide
+## Remote SSH, mobile, and Rex workflow guide
 
-Florque Memory (`mem`) is a single static native binary compiled from Blood (`v0.0.26`) with zero runtime dependencies. That makes remote Linux (`x86_64` and `arm64`) and macOS SSH hosts work identically to your local laptop, whether you drive your work inside Rex (`rex`), a plain SSH terminal, or a Desktop Remote-SSH editor.
+Florque Memory (`mem`) is a single static native binary compiled from Blood (`v0.0.26`) with zero runtime dependencies. Every action works symmetrically across `mem tui` and the HTML visual map, across every AI harness (Claude Code, Claude mobile, Codex, Antigravity, Pi, OpenCode, and Cursor), and across local machines, remote Linux (`x86_64` and `arm64`) SSH hosts, Rex sessions, and GitHub repositories.
 
-### When to stay in chat vs open `mem tui` vs open the HTML map
+### Transparent live persistence and automatic server garbage collection
 
-You do not need a visual window open all day to get full value from Florque:
+When you open the HTML UI (`mem ui` or `mem remote-ui`), you never manage ports, run `mem serve` by hand, copy-paste changes, or hunt down background processes:
 
-1. **90% of daily work stays invisible in chat**: Your coding agent runs one `mem brief "<topic>"` lookup (`<350` tokens) before planning changes, saves uncertain ideas as `proposed` drafts, and runs `mem done <id> --head` when commits land.
-2. **9% happens in a live `mem tui` split pane inside Rex over SSH**: Open `mem rex tui` (or `mem tui`) beside Claude Code, Codex, Antigravity, Pi, or OpenCode to watch cards update live every 250 ms and approve pending items with one keypress (`a`) or mouse click without leaving your terminal.
-3. **1% uses the HTML map (`mem remote-ui`, `mem rex ui`, or `mem export-ui --stdout`)**: Open the browser canvas when panning across 50+ cards during system design, editing custom domain schemas visually, or attaching a standalone `.html` snapshot to a pull request.
+1. **Direct real-time saving to `.agents/memory/shards/`**. Running `mem ui` checks a single-instance per-workspace lease (`$XDG_CACHE_HOME/florque-memory/<workspace-xxh64>.ui.json`), picks a free loopback port (`127.0.0.1:<port>`), starts a detached `_serve-ephemeral` worker in milliseconds, opens the browser (`rex open http://127.0.0.1:<port>/` inside Rex so remote SSH ports tunnel straight to your phone or laptop browser, or `open` / `xdg-open` locally), and returns control to your terminal or agent immediately. Every tap on `Approve`, `Discard`, `Done`, or `Lock as hard` writes straight to `.agents/memory/shards/*.jsonl` (`Saved to disk` indicator in the top bar).
+2. **Four automatic shutdown triggers (zero zombie servers)**.
+   - Closing the browser tab fires `navigator.sendBeacon('/api/bye')`. After a 6-second grace window (allowing `Cmd+R` page reloads to reconnect cleanly), `_serve-ephemeral` flushes disk state, unlinks `.ui.json`, and exits `0`.
+   - Tapping **Done and close** in the top bar (or running `mem ui --stop`) sends `POST /api/shutdown`, unlinks `.ui.json`, and exits `0` immediately.
+   - If spawned and no browser connects within 90 seconds, `_serve-ephemeral` unlinks `.ui.json` and exits `0`.
+   - Every open tab sends a 15-second `/api/heartbeat` (and refreshes on `visibilitychange`). If a phone screen locks and iOS freezes Safari without sending `pagehide`, missed heartbeats and the 10-minute idle timer unlink `.ui.json` and exit `0` automatically.
+3. **Coupled local and remote cleanup over plain SSH (`mem remote-ui`)**. When you run `mem remote-ui user@host --dir /srv/my-project` from a laptop without Rex, the SSH `-L` tunnel couples directly to remote `_serve-ephemeral`. Closing your local browser tab stops remote `_serve-ephemeral` after 6 seconds and exits the local `ssh` tunnel process automatically, leaving zero leftover processes on either machine.
+4. **Zero-server direct-disk `mem tui` and air-gapped fallback**. In `mem tui` (interactive TTY, `mem rex tui`, `mem tui --mobile`, or agent `mem tui --act`), every mutation writes straight to `.agents/memory/shards/*.jsonl` with zero servers at all. And if you ever open a static `file://` snapshot exported via `mem export-ui` in an air-gapped sandbox where `/api/ping` is unreachable, `ui/studio.html` automatically stages a 1-line `florque apply:` token that `mem apply` commits in one step.
+
+### Mobile workflow (Rex on iPhone, Claude mobile, and GitHub mobile)
+
+1. **Ask in plain chat from anywhere**. Installing `mem` once (`install.sh` or `mem install-global`) places the global bootstrapper skill at `~/.agents/skills/florque/SKILL.md` and `~/.claude/skills/florque`. From any folder on your phone or laptop, say:
+   > "Install and set up Florque for my `seamwood` game project (either in GitHub or on any machine reachable by Rex), and open the UI so I can review it."
+   Your agent locates `seamwood` locally, across connected `rex` hosts (`rex hosts check --json`), or on GitHub (`gh repo list`), runs `install.sh -y --migrate --mcp --dir <repo>`, and opens the UI.
+2. **Thumb-friendly iPhone ergonomics (`360px` to `430px`)**.
+   - On phone screens, `ui/studio.html` provides 44px touch targets, two-finger pinch zoom, one-finger pan, and an `All | Goals | Tasks | Proof | System` column pill bar that frames each column at full readable card width without squinting.
+   - Inside Rex on iPhone, `mem ui` tunnels the ephemeral live-saving server via `rex open http://127.0.0.1:<port>/` so every tap saves straight to disk and the server shuts down 6 seconds after you close the tab.
+   - On GitHub mobile, every write updates `.agents/memory/OVERVIEW.md` with a rendered Mermaid `flowchart LR` and Pending Review table; in mobile terminals or chat bubbles, `mem tui --mobile` renders a crisp `<= 48`-column stack.
+
+### When to stay in chat vs open `mem tui` vs open `mem ui`
+
+1. **90% of daily work stays invisible in chat**. Your agent runs one `mem brief "<topic>"` lookup (`<350` tokens), calls `diverge_options` automatically when you ask for multiple options so you never get 10 reskins, calls `pivot_direction` when you switch directions, and runs `mem done <id> --head` when commits land.
+2. **9% happens in `mem tui` (`mem rex tui` or `mem tui --mobile`)**. Watch cards update live every 250 ms alongside your coding agent over SSH and approve, reject, complete, or toggle `soft` and `hard` rigidity directly on disk with zero servers.
+3. **1% uses `mem ui` (or `mem remote-ui`)**. Open the browser map for 50+ card visual exploration, mobile touch review, or visual template editing, with automatic real-time saving and 6-second auto-shutdown on tab close.
 
 ### Step 1: Install on a remote SSH host in one command
 
 Open a terminal or Rex pane on the remote machine (`Linux x86_64`, `Linux arm64`, or `macOS arm64`) and run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/andrew-vos/florque-memory/develop/packaging/install.sh | sh
-```
-
-To install the binary, run brownfield migration on the current repository, and generate `.mcp.json` in one step:
-
-```sh
 curl -fsSL https://raw.githubusercontent.com/andrew-vos/florque-memory/develop/packaging/install.sh | sh -s -- -y --migrate --mcp
 ```
 
-Or push Florque to a remote SSH host directly from your local Mac without logging in first:
+Or push Florque to a remote SSH host directly from your local Mac:
 
 ```sh
 mem push-ssh user@host --dir /srv/my-project --migrate
 ```
 
-What the installer puts on disk:
-1. Downloads the matching static release binary (`mem-linux-x86_64`, `mem-linux-arm64`, or `mem-macos-arm64`) from `https://github.com/andrew-vos/florque-memory/releases/latest/download/`, verifies its SHA-256 checksum against `checksums.txt`, and smoke-tests `mem --version` before promoting symlinks.
-2. Stores versioned binaries under `~/.local/share/memory-engine/bin/<version>/mem` and links `~/.local/bin/mem`.
-3. Checks whether `~/.local/bin` is on `$PATH`. On bare Ubuntu or Debian SSH boxes where `~/.local/bin` is missing from non-interactive shells, add it once:
+The installer verifies `mem-linux-x86_64`, `mem-linux-arm64`, or `mem-macos-arm64` against `checksums.txt`, links `~/.local/bin/mem`, installs the global `~/.agents/skills/florque` and `~/.claude/skills/florque` skill, migrates the target repository, and prints `export PATH="$HOME/.local/bin:$PATH"` guidance if `~/.local/bin` is missing on bare Linux SSH shells.
 
-```sh
-export PATH="$HOME/.local/bin:$PATH"
-printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> ~/.profile
-```
+### Step 2: Universal harness pickup and cross-OS self-healing
 
-### Step 2: Automatic pickup by every AI harness (TUI and Desktop Remote-SSH)
-
-Running `mem install -y` or `mem migrate .` inside a repository writes three relative, Git-portable integration points so every coding agent on that machine picks up Florque immediately:
-
-| Harness | Mode over SSH | How it discovers Florque |
+| Harness | Mobile / SSH / Desktop surface | How it discovers Florque |
 |---|---|---|
-| Claude Code | Terminal TUI over SSH & IDE extension | Reads `.claude/skills/<slug>-memory` (relative symlink to `../../.agents/skills/<slug>-memory`) and `.mcp.json` (`florque-memory` stdio MCP) |
-| Codex, Pi, OpenCode | Terminal TUI over SSH | Reads canonical `.agents/skills/<slug>-memory/SKILL.md` and executes `./.agents/skills/<slug>-memory/scripts/mem` |
-| Google Antigravity | CLI / TUI over SSH & Desktop workspace | Reads `.agents/skills/<slug>-memory/SKILL.md` and `.mcp.json` (or `.agents/plugins/florque-memory/`) |
-| Cursor | Desktop Remote-SSH & local workspace | Reads `.agents/skills/<slug>-memory/SKILL.md` and project `.mcp.json` on the remote host |
+| Claude Code & Claude mobile | Terminal TUI over SSH, Remote Control, GitHub cloud | Global `~/.claude/skills/florque`, repo `.claude/skills/<slug>-memory`, `.mcp.json`, and `.agents/memory/OVERVIEW.md` |
+| Google Antigravity (AGY) | Rex mobile / CLI over SSH & Desktop workspace | Global `~/.agents/skills/florque`, repo `.agents/skills/<slug>-memory/SKILL.md`, and `.mcp.json` |
+| Codex, Pi, OpenCode | Mobile / SSH TUI & cloud sandboxes | Global `~/.agents/skills/florque` and repo `.agents/skills/<slug>-memory/SKILL.md` + `./.agents/skills/<slug>-memory/scripts/mem` |
+| Cursor | Desktop Remote-SSH & local workspace | Global `~/.agents/skills/florque`, repo `.agents/skills/<slug>-memory/SKILL.md`, and `.mcp.json` |
 
-#### Cross-OS binary self-healing across macOS and Linux
+Whenever a repository moves between macOS (`arm64`) and Linux (`x86_64` or `arm64`), `./.agents/skills/<slug>-memory/scripts/mem` checks `uname -sm` and auto-downloads and SHA-256-verifies the matching static binary on first call.
 
-`.mcp.json` and `SKILL.md` both invoke the relative POSIX launcher `./.agents/skills/<slug>-memory/scripts/mem` instead of hardcoding `/Users/...` or `/home/...`. Whenever a repository initialized on macOS (`arm64`) is cloned or synced onto a Linux (`x86_64` or `arm64`) SSH machine, `scripts/mem` checks `uname -sm` on first call and automatically downloads and SHA-256-verifies the matching `mem-<os>-<arch>` binary into `~/.local/share/memory-engine/bin/`.
-
-### Step 3: One-command brownfield onboarding (`mem migrate .`)
-
-Inside any existing project folder over SSH, run:
+### Step 3: Full action parity across `mem tui` and `mem ui`
 
 ```sh
-cd /srv/my-project
-mem migrate .
-```
-
-`mem migrate .` handles both documentation-heavy repositories and code-only repositories:
-1. Infers a tailored `domain.yaml` and `bridges.yaml` (`mem infer-domain --apply`) from repository markers such as `Cargo.toml`, `package.json`, `pyproject.toml`, `go.mod`, `package.blood`, `game.project`, or `project.godot`.
-2. Imports existing Markdown architecture docs (`GLOSSARY.md`, `docs/adr/*.md`, `DESIGN.md`, `ARCHITECTURE.md`, `PLAN.md`, `CLAUDE.md`, `AGENTS.md`), turning `[label](./path.md)` and `[[WikiLink]]` references into typed graph edges and recording `doc_sha256` hashes so `mem brief` and `mem doctor` flag `stale_docs` whenever a Markdown file drifts on disk.
-3. Discovers code packages and modules (`src/*/`, `crates/*/`, `cmd/*/`, workspace manifests) and seeds clean `Component` cards even when a repository has zero `.md` documentation files, giving you an actionable map on minute one.
-
-All graph records live as plain text in `.agents/memory/shards/*.jsonl`, while the derived binary search and TUI session caches live outside the repository in `$XDG_CACHE_HOME/florque-memory/` (or `~/Library/Caches/florque-memory/`).
-
-### Step 4: Live Truecolor TUI inside Rex (`mem rex tui` and `mem tui`)
-
-#### Open a live side-by-side HUD split pane in Rex
-
-While working in a Rex terminal pane (`$REX_BLOCK`) next to Claude Code, Codex, Antigravity, Pi, or OpenCode, pop open the live Florque TUI right beside your agent without losing focus:
-
-```sh
+# 1. Live TUI split pane in Rex, full terminal over SSH, or 46-col phone view (0 servers, direct shard writes)
 mem rex tui
-```
+mem tui
+mem tui --mobile
+# Interactive keys & mouse: h/j/k/l move | b impact | a/A approve | x reject | d done(HEAD) | g soft/hard | / filter | q quit
 
-Under the hood, `mem rex tui` runs the verified `rex` split command in your active session:
+# 2. Non-blocking agent TUI actions (works identically across Claude Code, Codex, AGY, Pi, OpenCode, Cursor)
+mem tui --render --width 110
+mem tui --act approve:wi-prop-retry
+mem tui --act reject:wi-obsolete
+mem tui --act rigidity:dec-ui-sheet:hard
+mem tui --act done:wi-webhook-dedup
 
-```sh
-rex split -b "$REX_BLOCK" --split=right --ratio 42 --label "Florque TUI" --focus=false -c "$PWD" -- mem tui
-```
+# 3. Implicit ephemeral live-saving HTML map (auto-shuts down 6s after tab close, or via Done and close / --stop)
+mem ui
+mem remote-ui user@host --dir /srv/my-project
+mem ui --stop
 
-If you prefer a full-width Rex tab (`window`) instead of a side split:
-
-```sh
-rex window new "Florque TUI" -c "$PWD" -- mem tui
-```
-
-From your local Mac, you can also open `mem tui` on a named remote Rex host (`rex hosts`):
-
-```sh
-rex -S devbox window new "Florque TUI" -- sh -c 'cd -- "$HOME/code/my-project" && exec ~/.local/bin/mem tui'
-```
-
-#### What `mem tui` gives you over SSH
-
-1. **24-bit Truecolor obsidian theme with clean fallback**: Renders `#0b0d12` slate cards, active `┏━━━┓` selection borders, status glyphs (`●` active, `◐` pending, `◆` system, `❖` decision, `▲` risk), relationship tags (`─targets─▶`), and a bottom split inspector and impact tree in Rex, Ghostty, Kitty, WezTerm, and iTerm2, with DEC Mode 2026 (`\x1b[?2026h`) zero-flicker synchronized frame updates and automatic monochrome fallback when `NO_COLOR` or `--plain` is set.
-2. **Responsive narrow-split layout**: At `>= 108` terminal columns, `mem tui` renders all four rounded `╭───╮` swimlanes (`1 Goals`, `2 Tasks`, `3 Proof`, `4 System & ADRs`) side by side. Below `108` columns (such as a 40% Rex side split), it switches automatically to Focused Column Tabs + Card List + Detail Pane so box borders never wrap.
-3. **SGR mouse + vim keyboard controls over SSH**: Click any card to inspect it, scroll with your trackpad or mouse wheel, click top filter or impact pills, and click `[Approve]` or `[Done HEAD]` directly in the terminal, or use keys: `h/j/k/l` or arrows to move, `b` to toggle downstream impact, `a` to approve selected, `A` to approve all pending, `d` to mark a task done from Git `HEAD`, `/` to filter, `1-3` to switch views, `r` to reload, and `q` to quit.
-4. **Live 250 ms file-watch sync**: `mem tui` polls shard `(mtime_ns, size)` fingerprints every ~250 ms using non-blocking TTY reads, so the split pane updates automatically the instant your coding agent writes a draft or completes a task.
-5. **Non-blocking agent mode**: When invoked from an AI agent tool call (`!isatty`, `--render`, `--act`, or MCP `rex_open_tui` / `tui_render` / `tui_act`), `mem tui` defaults to token-clean `--plain` output (pass `--ansi` for color), updates session state in `$XDG_CACHE_HOME/florque-memory/*.tui.json`, prints the board, and exits `0` in ~3 ms.
-
-### Step 5: Open the HTML visual map from a remote SSH machine
-
-When you want the full browser canvas (`Memory map`, inline `Pending review` drawer, visual `Templates` schema editor, or `Setup`) for a repository living on a remote SSH box, pick whichever path fits your setup:
-
-#### Path A: Inside a Rex SSH session (`mem rex ui` and `rex open`)
-
-`rex open` opens URLs and remote files directly on your local Rex desktop client, automatically forwarding `localhost` ports across the Rex connection:
-
-```sh
-# Option 1: Live HTTP + SSE map forwarded automatically to your local browser
-mem rex ui
-# (or start `mem serve --port 8420` in a background tab and run: rex open http://127.0.0.1:8420/)
-
-# Option 2: Zero-server static snapshot downloaded to your Mac and opened locally
-mem export-ui --out /tmp/florque-map.html && rex open /tmp/florque-map.html
-```
-
-#### Path B: From your local Mac over plain SSH (`mem remote-ui`)
-
-If you are not running a Rex server on the remote machine, run one command on your local Mac:
-
-```sh
-mem remote-ui user@host --dir /srv/my-project --port 8420
-```
-
-`mem remote-ui` opens an SSH `-L 8420:127.0.0.1:<remote_port>` tunnel running remote `mem serve`, waits for `/api/graph` readiness, and opens `http://127.0.0.1:8420/` in your local browser.
-
-#### Path C: Rex port forwarding from outside (`rex forward open`)
-
-If `mem serve --port 8420` is already running inside a pane on a Rex host labeled `devbox`:
-
-```sh
-rex -S devbox forward open 8420
-```
-
-#### Path D: Zero-port, zero-tunnel static HTML pipe over SSH (`export-ui --stdout`)
-
-On locked-down jump hosts or firewalled containers where TCP port forwarding is disabled, stream a self-contained `142 KB` HTML snapshot straight over `ssh` standard output:
-
-```sh
-ssh user@host "cd /srv/my-project && ~/.local/bin/mem export-ui --stdout" > map.html && open map.html
+# 4. Air-gapped static HTML export & 1-line batch apply (only needed when no host machine is reachable)
+ssh user@host "cd /srv/my-project && ~/.local/bin/mem export-ui --stdout" > map.html
+mem apply "florque apply: approve wi-prop-retry; rigidity dec-ui-sheet=hard; done wi-webhook-dedup=commit:HEAD"
 ```
 
 ## Build, run, and verification guide
@@ -346,9 +284,17 @@ The desktop window opens directly on `Memory map` (`Goals`, `Tasks and work`, `P
 
 The complete zero-CDN web application (`ui/studio.html`) is compiled inside `dist/mem` (`blood/embedded_studio.blood`) and also available as a standalone file on disk. Opening the app lands immediately on the interactive four-column `Memory map` with the inline `Pending review (N)` quick-approval drawer open alongside the selected card inspector (no startup popup modal). `Review inbox`, `Templates`, `Setup`, `TUI preview`, and `? Tour` stay one click away in the top bar.
 
-#### Option A: Live HTTP + Server-Sent Events server (`make serve`)
+#### Option A: Implicit ephemeral live-saving UI (`mem ui`) and persistent OpenAPI server (`mem serve`)
 
-To start the live server on `http://127.0.0.1:8420` (automatically seeding `.demo/` if the current directory does not have `.agents/memory/project.yaml` yet):
+For daily interactive review (locally, on iPhone via Rex, or over SSH), run `mem ui`:
+
+```sh
+./dist/mem ui
+```
+
+`mem ui` starts a self-garbage-collecting loopback worker on a free port (`$XDG_CACHE_HOME/florque-memory/<hash>.ui.json`), opens the browser (`rex open http://127.0.0.1:<port>/` inside Rex, or `open`/`xdg-open` locally), saves every tap directly to `.agents/memory/shards/`, and exits `0` automatically 6 seconds after you close the browser tab (or immediately when you click **Done and close** or run `./dist/mem ui --stop`). Over plain SSH without Rex, `./dist/mem remote-ui user@host --dir /path/to/repo` couples the SSH tunnel to remote `_serve-ephemeral` and exits cleanly on both machines when closed.
+
+When you explicitly want a foreground server on a fixed port (for example `make serve` during UI development or hosting `/openapi.json` for ChatGPT Custom GPT Actions):
 
 ```sh
 make serve
@@ -572,7 +518,17 @@ Pick the AI app you use every day.
 
 ### Step 2: Talk in plain English
 
-You can talk to your assistant normally without memorizing commands or field names. Here are five prompts you can adapt.
+You can talk to your assistant normally without memorizing commands or field names. Here are seven prompts you can adapt.
+
+#### Get genuinely different options instead of reskins
+> "Give me 8 genuinely different options for our settings UI."
+
+Normally, project memory makes AI repeat slight visual variations of whatever you already built. When you ask for options or say "start from scratch", your assistant automatically runs `diverge_options`, which hides old `soft` layout habits while keeping your `hard` safety rules and writing voice so every option explores a distinct interaction model.
+
+#### Pivot to a new direction in one sentence (with undo)
+> "Scrap the old UI, let's build option #7."
+
+Your assistant calls `pivot_direction`, marks the old `soft` UI decisions as `superseded` so they stop pulling future chats backward, and saves your chosen direction as an active `bet`. If you change your mind, say "Undo that pivot" to restore the previous decisions in one step.
 
 #### Import existing notes automatically
 > "Import our existing Markdown notes, glossary, and decision docs from this folder into memory, and warn me if any note drifts later."
@@ -599,18 +555,17 @@ Florque follows the recorded links across your cards and returns every affected 
 
 Florque checks that a document link, archive citation, pull request, or commit is attached before allowing a task to move to `Done`.
 
-### Step 3: Explore visually in the app
+### Step 3: Explore visually on your phone or computer (saves automatically, shuts down when closed)
 
-Open `ui/studio.html` in any browser (or run `mem ui` to open `http://127.0.0.1:8420`) whenever you want to inspect your memory map or approve pending suggestions. The app opens immediately onto your interactive map with zero popup dialogs in the way:
+You can review and edit your memory map from an iPhone, Android phone, tablet, or laptop with zero manual server setup:
 
-1. `Memory map` opens right away with your cards arranged in four stationary columns from left to right: `1. Goals`, `2. Tasks and work`, `3. Proof shipped`, and `4. System and decisions`. Click any card to read how it connects in plain sentences, toggle `Show what breaks` to trace connected items, or use the inline `Pending review` drawer right next to the map to approve AI suggestions and complete tasks in one click.
-2. `Review inbox` gives you a dedicated full-page view of all `Needs review` drafts and active tasks waiting for proof links.
-3. `Templates` lets you switch among five starter templates or add card types, fields, connections, and safety rules through simple form controls.
-4. `Setup` (plus `TUI preview` and `? Tour` in the top bar) provides copyable setup steps, starter prompts, a terminal board preview, and an optional 30-second interactive tour whenever you want it.
+1. **Open from mobile or desktop chat**. Just tell your assistant *"Open the Florque UI so I can review it."* `mem ui` opens your interactive map immediately (forwarding automatically to your phone or laptop browser inside Rex) and shows a green **Saved to disk** badge in the top bar. Every time you tap `Approve`, `Discard`, `Done`, or `Lock as hard`, your change saves directly to your project files in real time.
+2. **Automatic cleanup when you close the tab**. You never have to stop a background process. Closing the browser tab (or tapping **Done and close** in the top bar) shuts the temporary helper server down automatically within 6 seconds. (If you ever open an offline exported `.html` file attached to an email or pull request, a bottom bar lets you copy one `florque apply:` line into chat instead.)
+3. **Thumb-friendly phone layout**. On phone screens (`360px` to `430px`), tap `Goals`, `Tasks`, `Proof`, `System`, or `All` above the map to frame cards at full readable width, pinch with two fingers to zoom, and use 44px touch buttons throughout `Memory map`, `Review inbox`, `Templates`, and `Setup`. On GitHub mobile, `.agents/memory/OVERVIEW.md` also renders an always-updated Mermaid diagram of your project.
 
 ## Blood architecture, single-binary verification, and language comparison
 
-This report documents primary research on `anomalyco/blood` (`v0.0.26`) and `anomalyco/bloodshot` (`v0.1.0`), the architecture of the native `florque-memory` binary (`v0.3.0-blood`), static Linux `musl` cross-compilation for remote SSH and Rex workflows, measured benchmarks against the Python baseline, and an engineering comparison across five languages.
+This report documents primary research on `anomalyco/blood` (`v0.0.26`) and `anomalyco/bloodshot` (`v0.1.0`), the architecture of the native `florque-memory` binary (`v0.4.0-blood`), the zero-command anti-reskin creative divergence and conversational pivot engine, static Linux `musl` cross-compilation for remote SSH and Rex workflows, measured benchmarks against the Python baseline, and an engineering comparison across five languages.
 
 ### Primary research on Blood and Bloodshot
 
@@ -620,58 +575,51 @@ Blood ([github.com/anomalyco/blood](https://github.com/anomalyco/blood)) is a se
 
 Memory management relies on compile-time value ownership (`view T` borrows by default, `mut` exclusive references, `move` transfers, `@derive(Copy)` value structs, and `linear struct` handles that must be consumed once) without garbage collection or hidden reference counting. Side effects are tracked through statically resolved capabilities (`needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Env, std.sys.Process }`), letting tests swap in hermetic in-memory filesystems, deterministic process mocks, and fixed clocks (`provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test, std.sys.Stdio.Null }`) with zero runtime vtable cost. Package manifests enforce capability sandboxing at dependency boundaries: `pkg/yaml` runs with `caps: []` and zero FFI, so the compiler guarantees the YAML parser cannot touch disk, network, or environment variables.
 
-Because Blood `0.x` is pre-1.0 and ships breaking language updates alongside `blood rewrite` codemods, `Makefile` and `mise.toml` pin the exact `v0.0.26` compiler archive by SHA-256 (`d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028` on macOS arm64) inside `.toolchain/blood-0.0.26/`. End users and remote SSH servers download and run the compiled `1.38 MB` to `1.66 MB` `mem` binary directly from GitHub Releases and never install the Blood compiler.
+Because Blood `0.x` is pre-1.0 and ships breaking language updates alongside `blood rewrite` codemods, `Makefile` and `mise.toml` pin the exact `v0.0.26` compiler archive by SHA-256 (`d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028` on macOS arm64) inside `.toolchain/blood-0.0.26/`. End users and remote SSH servers download and run the compiled `1.54 MB` to `1.87 MB` `mem` binary directly from GitHub Releases and never install the Blood compiler.
 
-#### Bloodshot (`anomalyco/bloodshot` v0.1.0), `pkg/ui`, Truecolor `mem tui`, and Rex integration
+#### Bloodshot (`anomalyco/bloodshot` v0.1.0), `pkg/ui`, Truecolor `mem tui`, Ephemeral Auto-GC `mem ui`, and `diverge.blood`
 
 `anomalyco/bloodshot` is a deterministic code-first film studio written in Blood where each `Scene<Rig>` is a pure function from a `u64` nanosecond timestamp to a rendered 16-bit linear frame, backed by Apple Silicon MetalRT / WGSL path tracing and 48kHz BS.1770-4 audio mastering. Its native desktop viewer (`bloodshot.viewer`) is built on Blood's first-party `pkg/ui` GPU windowing toolkit (`ui.app.run`) and uses a `#0b0d12` dark obsidian stage.
 
-We integrated five visual, terminal, and remote SSH surfaces into `florque-memory` (`21,956` lines across 30 `.blood` source files):
+We integrated six subsystems into `florque-memory` (`25,618` lines across 31 `.blood` source files):
 
-1. `ui/studio.html` (compiled directly into `dist/mem` via `blood/embedded_studio.blood`, `148,028 bytes`) provides a zero-CDN browser app served by `mem ui` with both `#0b0d12` dark obsidian and light editorial themes. It opens immediately at millisecond zero onto `1. Memory map` (a stationary four-column card map covering Goals, Tasks and work, Proof shipped, and System and decisions, paired with an inline collapsible `Pending review` approval drawer and one-click impact tracing), alongside `2. Review inbox`, `3. What to track`, `4. Start and install`, and on-demand `? Tour` and `TUI preview` modals.
-2. `blood/tui.blood` (`1,241` lines) provides a zero-C 24-bit Truecolor terminal UI (`mem tui`) matching the `#0b0d12` obsidian palette, with DEC Mode 2026 zero-flicker synchronized frames, SGR mouse click and scrollwheel hitboxes (`\x1b[?1000h\x1b[?1006h`), 200 ms `store_disk_fingerprint` live file-watch auto-sync, wide four-column swimlanes (`>= 108` cols) and narrow Rex split-pane focused column tabs (`< 108` cols), plus automatic non-blocking monochrome snapshots (`!isatty`, `--render`, `--act <op>`, `tui_render`, `tui_act`) so coding agents never block on stdin.
-3. `blood/remote.blood` (`422` lines) integrates directly with the `rex` CLI (`mem rex tui`, `mem rex ui`, and MCP `rex_open_tui` using `rex split`, `rex window new`, and `rex open` localhost forwarding) and adds `mem remote-ui user@host`, `mem push-ssh user@host --migrate`, SSH-aware `mem ui` OSC-8 guidance, and `mem export-ui --stdout`.
-4. `ui/desktop_studio/studio_app.blood` (`1,235` lines) compiles via `pkg/ui` into a `1.67 MB` (`1,756,211-byte`) native macOS Metal desktop app (`dist/florque-desktop-studio` / `dist/Florque Studio.app`) that reads and writes both sharded `.agents/memory/shards/` directories and `graph.jsonl` stores directly.
-5. `mem export-bloodshot` compiles any project's JSONL actor timeline into a standalone `anomalyco/bloodshot` `Scene<MemoryReplayRig>` `.blood` program (`1080p60` or `4K60`, 8x shutter motion blur, and 48kHz proof-lock harmonic ticks).
+1. `blood/diverge.blood` (`1,137` lines) implements the Zero-Command Anti-Reskin Creative Divergence and Conversational Pivot Engine (`mem diverge` / `diverge_options`, `mem pivot` / `pivot_direction`, and `mem apply` / `apply_review_patch`). It auto-infers `aspect` (`voice`, `ui`, `gameplay`, `arch`, `ops`) and `rigidity` (`hard`, `soft`, `bet`) across English and Russian prompts, preserves `voice` copywriting rules and `hard` safety invariants, masks `soft` ADR bodies into short `anti_anchors` to eliminate Pink-Elephant anchoring, allocates `3..12` mandatory non-overlapping 3-tier structural mechanisms (`canon_refinement`, `orthogonal_mechanism_swap`, `out_of_frame_wildcard`) plus a clean-room `blind_subagent_prompt`, and parks retired `soft` ADRs as `superseded` with 1-step `mem pivot --undo`.
+2. `ui/studio.html` (compiled directly into `dist/mem` via `blood/embedded_studio.blood`, `172,651 bytes`) and `blood/ui_server.blood` (`1,083` lines) provide a zero-CDN browser app served by an implicit, single-instance-per-workspace ephemeral loopback server (`$XDG_CACHE_HOME/florque-memory/<xxh64>.ui.json`). Every approval, task completion, discard, and `soft` vs. `hard` rigidity toggle saves directly to `.agents/memory/shards/` and `.agents/memory/OVERVIEW.md` in real time (`Saved to disk`), and four deterministic garbage-collection triggers (`pagehide` `sendBeacon('/api/bye')` + 6s reload grace window, `Done and close` `/api/shutdown`, 90s unconnected timeout, and 600s mobile-lock idle timeout) shut the server down automatically with zero leftover processes. In air-gapped `file://` snapshots (`mem export-ui`), an automatic `florque apply: ...` bar pairs with `mem apply`.
+3. `blood/tui.blood` (`1,364` lines) provides a zero-C 24-bit Truecolor terminal UI (`mem tui`) with full direct-disk action parity (`a`/`A` approve, `x` reject, `g` toggle `soft` and `hard` rigidity, `d` done with Git `HEAD` proof, `b` impact), DEC Mode 2026 zero-flicker synchronized frames, SGR mouse and touch hitboxes, 200 ms `store_disk_fingerprint` live file-watch auto-sync, wide four-column swimlanes (`>= 108` cols), narrow Rex split-pane tabs (`< 108` cols), `<= 46`-column phone mode (`mem tui --mobile`), revoked-PTY / dropped-SSH EOF exit protection, and automatic non-blocking monochrome snapshots for coding agents.
+4. `blood/remote.blood` (`705` lines) and `blood/installer.blood` (`626` lines) integrate directly with the `rex` CLI (`mem rex tui`, `mem rex ui` tunneling the ephemeral auto-GC server to phone or laptop via `rex open`, and MCP `rex_open_tui`), couple `mem remote-ui user@host` SSH tunnels to remote `_serve-ephemeral` so closing the local tab exits both processes cleanly, push static binaries over SSH (`mem push-ssh`), and install the global `~/.agents/skills/florque/SKILL.md` bootstrapper (`mem install-global`).
+5. `ui/desktop_studio/studio_app.blood` (`1,236` lines) compiles via `pkg/ui` into a `1.67 MB` (`1,756,211-byte`) native macOS Metal desktop app (`dist/florque-desktop-studio` / `dist/Florque Studio.app`) reading and writing sharded `.agents/memory/shards/` directories and `graph.jsonl` directly.
+6. `mem export-bloodshot` compiles any project's JSONL actor timeline into a standalone `anomalyco/bloodshot` `Scene<MemoryReplayRig>` `.blood` program (`1080p60` or `4K60`, 8x shutter motion blur, and 48kHz proof-lock harmonic ticks).
 
 ### Architecture comparison: Python baseline vs. native Blood binary
 
-| Area | Python `florque-memory` (`legacy/python-upstream`) | Native Blood `dist/mem` (`develop` / `exp/blood-rewrite`) |
+| Area | Python `florque-memory` (`legacy/python-upstream`) | Native Blood `dist/mem` (`v0.4.0-blood` on `develop` / `exp/blood-rewrite`) |
 |---|---|---|
-| Runtime and remote SSH install | Requires Python 3.11 to 3.13, `uv`, and a `38 MB` `.venv`; `ladybug` C++ wheel fails on Python 3.15 | Single `1.38 MB` macOS arm64 Mach-O or `1.43 MB` / `1.66 MB` static Linux `musl` ELF installed in 1 command via `install.sh` or `mem push-ssh` |
-| Primary storage and cache boundary | Binary `.lbdb` + `.wal` files ignored by Git with single-writer C++ file locks | Sharded Git JSONL (`.agents/memory/shards/_meta.json`, `<ClassName>.jsonl`, `_edges.jsonl`), per-shard `mem merge-driver`, zero in-repo binary caches, and out-of-repo XDG `.fidx` search index |
-| Brownfield onboarding and doc drift | Manual greenfield ontology setup only | `mem migrate`, `mem infer-domain [--apply]`, and `mem import` discovering code manifests and modules (`Cargo.toml`, `package.json`, `src/*`, `crates/*`, `.script`, `.collection`) alongside `GLOSSARY.md`, ADRs, and Markdown links with SHA-256 `stale_docs` drift detection |
-| Universal harness pickup | Manual per-client setup | Writes `.agents/skills/`, `.claude/skills/` symlink, portable relative `.mcp.json` (preserving existing servers), and a cross-OS `scripts/mem` launcher that auto-fetches Linux or macOS binaries across SSH machines |
-| Agent loop and lifecycle | Multi-step manual `Deliverable` creation and full-payload `context` calls | Compact `<350`-token `mem brief "<topic>"`, default `WorkItem.kind = "task"`, `--draft` progressive mode, `mem pending`/`approve`/`reject`, and 1-call pure-Blood `mem done <id> --head` |
+| Runtime and remote SSH install | Requires Python 3.11 to 3.13, `uv`, and a `38 MB` `.venv`; `ladybug` C++ wheel fails on Python 3.15 | Single `1.54 MB` macOS arm64 Mach-O or `1.67 MB` / `1.87 MB` static Linux `musl` ELF installed in 1 command via `install.sh` or `mem push-ssh` |
+| Primary storage and cache boundary | Binary `.lbdb` + `.wal` files ignored by Git with single-writer C++ file locks | Sharded Git JSONL (`.agents/memory/shards/_meta.json`, `<ClassName>.jsonl`, `_edges.jsonl`), auto-generated GitHub-mobile `.agents/memory/OVERVIEW.md`, per-shard `mem merge-driver`, and out-of-repo XDG `.fidx` search index |
+| Ideation and direction pivots | Static ADR text causes LLMs to output 10 reskins of existing designs | `rigidity` (`hard \| soft \| bet`) + `aspect` (`voice \| ui \| gameplay \| arch \| ops`), automatic `diverge_options` soft-ADR masking and 3-tier orthogonal axes, `brief --wild`, and 1-step reversible `pivot_direction` (`--undo`) |
+| Brownfield onboarding and doc drift | Manual greenfield ontology setup only | `mem migrate`, `mem infer-domain [--apply]`, and `mem import` discovering code manifests and modules alongside `GLOSSARY.md`, ADRs, and Markdown links with SHA-256 `stale_docs` drift detection |
+| Universal harness pickup | Manual per-client setup | Global `~/.agents/skills/florque` bootstrapper (`mem install-global`), repo `.agents/skills/` + `.claude/skills/` symlink, portable relative `.mcp.json`, and self-healing cross-OS `scripts/mem` |
 | Search | Substring `CONTAINS` scan | Four-field Porter-stemmed BM25 + 256-dim subword trigram and domain-concept cosine + Reciprocal Rank Fusion ($k=60$) + $1/\sqrt{\deg(v)}$ 1-hop graph boost backed by out-of-repo XDG `.fidx` |
-| Visual, TUI, Rex, and SSH surfaces | Docker-based `scripts/explore.sh` cloning and building Ladybug Explorer | Immediate-open `mem ui` HTTP/SSE web app, Truecolor mouse/watch `mem tui`, `mem rex tui`/`ui`, `mem remote-ui`, `mem export-ui --stdout`, `pkg/ui` Metal desktop app, and `mem export-bloodshot` |
+| Visual, TUI, Rex, and SSH surfaces | Docker-based `scripts/explore.sh` cloning and building Ladybug Explorer | Live-saving 4-trigger auto-GC `mem ui` / `mem rex ui`, coupled `mem remote-ui`, direct-disk Truecolor + `--mobile` `mem tui`, `pkg/ui` Metal desktop app, and `mem export-bloodshot` |
 
 ### Benchmarks and multi-platform binary verification
 
 All timings were measured on Apple Silicon macOS arm64 (Apple Clang 21.0.0, Blood `v0.0.26` with `--opt z --lto full`, compared against the Python `.venv` running `ladybug 0.22.3` over 10 consecutive runs after warmup):
 
-| Metric | Python `florque-memory` (`legacy/python-upstream`) | Native Blood `dist/mem` (`v0.3.0-blood`) | Measured difference |
+| Metric | Python `florque-memory` (`legacy/python-upstream`) | Native Blood `dist/mem` (`v0.4.0-blood`) | Measured difference |
 |---|---|---|---|
-| macOS arm64 binary (`dist/mem-macos-arm64`) | `38 MB` `.venv` + Python runtime + external YAML/UI files | `1.38 MB` (`1,451,056 bytes`), Mach-O linking `/usr/lib/libSystem.B.dylib` only (`148.0 KB` HTML UI + Truecolor TUI + 7 schemas embedded) | ~27x smaller, 0 sidecar files |
-| Static Linux binaries (`dist/mem-linux-arm64`, `dist/mem-linux-x86_64`) | Requires Python + compiler toolchain on remote SSH host | `1.43 MB` (`1,502,352 bytes` `aarch64`) and `1.66 MB` (`1,739,856 bytes` `x86_64`), statically linked stripped `musl` ELF executables | 0 shared library dependencies on bare Linux |
+| macOS arm64 binary (`dist/mem-macos-arm64`) | `38 MB` `.venv` + Python runtime + external YAML/UI files | `1.54 MB` (`1,617,104 bytes`), Mach-O linking `/usr/lib/libSystem.B.dylib` only (`172.7 KB` mobile+desktop HTML UI + Truecolor TUI + divergence engine + global skill + 7 schemas embedded) | ~25x smaller, 0 sidecar files |
+| Static Linux binaries (`dist/mem-linux-arm64`, `dist/mem-linux-x86_64`) | Requires Python + compiler toolchain on remote SSH host | `1.67 MB` (`1,748,816 bytes` `aarch64`) and `1.87 MB` (`1,960,624 bytes` `x86_64`), statically linked stripped `musl` ELF executables | 0 shared library dependencies on bare Linux |
 | Cold `describe --format json` | `55.24 ms/call` | `3.26 ms/call` | 16.9x faster |
 | Cold `validate` | `147.70 ms/call` (`.venv`) / `161.13 ms` (`uv run`) | `3.18 ms/call` | 46.4x to 50.7x faster |
-| Cold hybrid `search --explain` / `brief` | Substring scan only (~150 ms) | `3.16 ms/call` | ~47x faster with XDG `.fidx` index and `stale_docs` check |
-| Verification gate (`make check && make lint && make test`) | `pytest` (~2.8 s in `.venv`) | `0` errors, `0` lints, `0` dead definitions, `16/16` native test suites passed | Compile-time ownership and capability checks |
-
-#### Multi-platform and live GitHub Release (`v0.3.0`) verification
-
-We verified all three platform binaries (`mem-macos-arm64`, `mem-linux-x86_64`, and `mem-linux-arm64`) in clean environments without Python, Node, external database libraries, `ontologies/`, or `ui/` folders present:
-
-1. Executed `dist/mem-linux-x86_64` inside a bare `linux/amd64` `alpine:3.20` container and `dist/mem-linux-arm64` inside a bare `linux/arm64` `alpine:3.20` container, confirming `statically linked, stripped` ELF execution, code-only `mem migrate .`, and narrow `72`-column `mem tui --render`.
-2. Published `mem-macos-arm64`, `mem-linux-x86_64`, `mem-linux-arm64`, and `checksums.txt` to GitHub Release `v0.3.0` on `andrew-vos/florque-memory` and ran `packaging/install.sh -y --migrate --mcp` in an isolated `/tmp` repository, confirming live download, SHA-256 verification, sharded JSONL migration, and portable `.mcp.json` generation.
-3. Verified `./mem doctor` (`"healthy": true`), `./mem brief`, `./mem done <id> --head`, `./mem export-ui --stdout`, `./mem tui --render --ansi` (24-bit Truecolor + SGR mouse hitboxes), `./mem mcp` (`rex_open_tui`, `tui_render`, `tui_act`, `brief_context`, `complete_work_item`), and `./mem serve` (`148,028-byte` immediate-map visual app + OpenAPI `3.1.0`).
+| Cold hybrid `search --explain` / `brief` / `diverge` | Substring scan only (~150 ms) | `3.16 ms/call` | ~47x faster with XDG `.fidx` index and soft-ADR context masking |
+| Verification gate (`make check && make lint && make test`) | `pytest` (~2.8 s in `.venv`) | `0` errors, `0` lints, `0` dead definitions, `18/18` native test suites passed | Compile-time ownership and capability checks |
 
 ### Five-language comparison
 
 | Criterion | Blood (`v0.0.26`, pinned) | Python | Rust (`1.85+`) | Go (`1.24+`) | Zig (`0.14+`) |
 |---|---|---|---|---|---|
-| Single-binary size (including embedded HTML UI, Truecolor TUI, and schemas) | `1.38 MB` macOS / `1.43 to 1.66 MB` static Linux `musl` (`--opt z --lto full`) | `38 MB` `.venv` (or `35 to 60 MB` PyInstaller bundle) | `2.4 to 4.8 MB` stripped LTO | `7 to 12 MB` static binary | `1.0 to 2.0 MB` |
+| Single-binary size (including embedded HTML UI, Truecolor TUI, divergence engine, and schemas) | `1.54 MB` macOS / `1.67 to 1.87 MB` static Linux `musl` (`--opt z --lto full`) | `38 MB` `.venv` (or `35 to 60 MB` PyInstaller bundle) | `2.5 to 5.0 MB` stripped LTO | `7 to 12 MB` static binary | `1.0 to 2.1 MB` |
 | Incremental typecheck and test loop | `~5 ms` warm `blood check` + built-in `MemFs`, `Process.Test`, and `std.Tape` shrinking | Runtime checks only | `1 to 4 s` incremental cargo check/link | `<1 s` incremental `go test` | `0.5 to 2 s` `zig test` |
 | Capability sandboxing | Language-level (`needs`/`provide`, `caps: []` on `pkg/yaml`) | Not enforced by language | Library convention | Library convention | Library convention |
 | Native GPU, terminal, and web UI stack | First-party `pkg/ui`, zero-C Truecolor `mem tui`, `bloodshot` cinema, and embedded HTML5 | External web or Docker stack | `iced`, `ratatui`, or `tauri` | `wails`, `bubbletea`, or embedded web | C FFI |
@@ -823,13 +771,30 @@ mem doctor --fix
 
 During open-ended questions or code exploration, the generated `SKILL.md` instructs agents to run at most one `mem brief "<topic>"` lookup and write zero nodes until a decision is agreed or code ships.
 
-### 6. Universal human and agent TUI (`mem tui` and `mem rex tui`)
+### 6. Zero-command anti-reskin divergence and conversational pivots (`rigidity`, `aspect`, `mem diverge`, `mem pivot`)
+
+Persistent project memory has a classic failure mode during brainstorming: when you ask an agent for 8 options, existing ADRs anchor the model onto your current design and produce 8 shallow CSS or parameter reskins. Florque solves this directly from natural conversation without requiring you to run manual CLI commands:
+
+1. **Decision `rigidity` (`hard | soft | bet`) and `aspect` (`voice | ui | gameplay | arch | ops`)**. During `mem import` and `mem remember`, Florque classifies decisions and guidelines by aspect and rigidity. Writing and tone rules (`aspect: "voice"`) and compatibility or safety invariants (`save_version`, migrations, security) default to `rigidity: "hard"`, while UI layouts, gameplay mechanics, and routine architectural choices default to `rigidity: "soft"` (and newly pivoted experiments start as `rigidity: "bet"`). You can also toggle `soft` and `hard` in one click inside the `Memory map` inspector.
+2. **Automatic context masking and orthogonal axes (`diverge_options` / `mem diverge`)**. Generated `SKILL.md`, `AGENTS.md`, and Custom GPT instructions direct every agent to invoke `diverge_options` whenever you ask in normal English or Russian for multiple options, variants, or a fresh start ("give me 8 genuinely different options for our settings UI", "все хуйня, давай по новой"). `mem diverge` keeps `hard` invariants and `voice` rules intact, strips the full rationale of `soft` and `bet` cards in the target aspect down to brief `anti_anchors`, assigns `N` non-overlapping structural mechanism slots across three tiers (Canon Refinement, Orthogonal Mechanism Swaps, and Out-of-Frame Wildcards), and emits a zero-history `blind_subagent_prompt` so subagents brainstorm without codebase anchoring.
+3. **One-sentence pivots and undo (`pivot_direction` / `mem pivot`)**. When you reply "scrap the old UI, let's build option #7", the agent calls `pivot_direction` (`mem pivot`). Florque flips conflicting `soft` and `bet` decisions in that aspect to `status: "superseded"` (hiding them from default `mem brief`, `mem search`, `mem context`, and `Memory map` views so retired ADRs never haunt later sessions), creates a new `bet` Decision linked via `supersedes`, and returns a one-line change receipt. Saying "undo pivot" (or running `mem pivot --undo`) restores the parked decisions immediately.
+
+```sh
+# Triggered automatically by your agent from plain chat, or callable directly from a terminal:
+mem diverge "Give me 8 genuinely different options for our settings UI" -n 8
+mem diverge "все хуйня, давай по новой: механика боя" -n 6 --fresh
+mem brief "settings layout" --wild --drop ui
+mem pivot "Chorded command palette replacing the settings drawer" --aspect ui
+mem pivot --undo
+```
+
+### 7. Universal human and agent TUI (`mem tui` and `mem rex tui`)
 
 In daily work, ~90% of interactions stay invisible in chat (`mem brief` and `mem done --head`), ~9% use a live `mem tui` split pane inside Rex over SSH to watch progress and approve pending items without leaving the terminal, and ~1% open the HTML map (`mem ui`, `mem remote-ui`, or `mem export-ui --stdout`) for 50+ card architecture zooming or static pull-request snapshots.
 
 `mem tui` renders a zero-C 24-bit Truecolor terminal board (`1 Goals`, `2 Tasks`, `3 Proof`, `4 System & ADRs`) with DEC Mode 2026 synchronized zero-flicker draws, SGR mouse click and scrollwheel support over SSH, 250 ms live shard file-watch auto-sync, and responsive `<108`-column narrow split adaptation:
 
-1. Interactive human TTY mode (engaged automatically when `stdin` and `stdout` are a real terminal and no `--render` or `--act` flag is passed): click cards, filter pills, or `[Approve]` / `[Done HEAD]` buttons with your mouse, or navigate with `h/j/k/l` and arrow keys, `b` to trace downstream blast radius, `a` to approve the selected `proposed` card, `A` to approve all pending cards, `d` to mark the selected task `done` from Git `HEAD`, `/` to filter, `1-3` to switch views, `r` to reload, and `q` to quit.
+1. Interactive human TTY mode (engaged automatically when `stdin` and `stdout` are a real terminal and no `--render` or `--act` flag is passed): click cards, filter pills, or `[Approve]` / `[Done HEAD]` buttons with your mouse, or navigate with `h/j/k/l` and arrow keys, `b` to trace downstream blast radius, `a` to approve the selected `proposed` card, `A` to approve all pending cards, `x` to reject a proposal, `d` to mark the selected task `done` from Git `HEAD`, `g` to toggle `soft` and `hard` decision rigidity, `/` to filter, `1-3` to switch views, `r` to reload, and `q` to quit (with `--mobile` rendering a `<= 48`-column stack for phone terminals and chat bubbles). Every TUI action writes directly to `.agents/memory/shards/*.jsonl` with zero servers.
 2. Agent-safe non-blocking mode (engaged automatically when `!isatty` or when `--render`, `--act`, or `--keys` is passed): defaults to token-clean `--plain` output on pipes (pass `--ansi` for Truecolor), persists session state in `$XDG_CACHE_HOME/florque-memory/<repo-hash>.tui.json`, prints the board (or `--json`), and exits `0` in ~3 ms so Claude Code, Codex, Antigravity, Cursor, Pi, and OpenCode never hang.
 
 ```sh
@@ -848,28 +813,28 @@ mem tui --act approve:all
 mem tui --act done:wi-retry --json
 ```
 
-### 7. Immediate-open `mem ui`, remote SSH HTML access, and OpenAPI endpoints
+### 8. Implicit ephemeral `mem ui` auto-GC lifecycle, remote SSH HTML access, and OpenAPI endpoints
 
-Opening `mem ui` (or `ui/studio.html` offline) renders the interactive four-column `Memory map` alongside an inline collapsible `Pending review (N)` sidebar at millisecond 0 without a startup modal blocking the view. Over SSH, `mem ui` detects `$SSH_CONNECTION` and prints ready-to-run local tunnel and zero-port export commands:
+Running `mem ui` reuses or spawns a single per-workspace ephemeral loopback server (`$XDG_CACHE_HOME/florque-memory/<xxh64>.ui.json` on a dynamic `127.0.0.1:<port>`), opens the immediate four-column `Memory map` (`rex open http://127.0.0.1:<port>/` inside Rex or `open`/`xdg-open` locally), saves every browser edit straight to `.agents/memory/shards/*.jsonl` in real time, and garbage-collects itself automatically (6 seconds after `navigator.sendBeacon('/api/bye')` on tab close, immediately on `POST /api/shutdown` / `Done and close` / `mem ui --stop`, after 90 seconds if no browser connects, or after 10 minutes of missed `/api/heartbeat` mobile idle). Over plain SSH, `mem remote-ui user@host --dir /srv/my-repo` couples the SSH tunnel to remote `_serve-ephemeral` so both local and remote processes exit `0` when you close the tab. Use `mem serve` only when you explicitly want a persistent daemon (such as a hosted ChatGPT Custom GPT container):
 
 ```sh
-# Local live HTTP + SSE server on http://127.0.0.1:8420
-mem ui --port 8420
+# Ephemeral live-saving UI (auto-tunnels via `rex open` inside Rex; auto-exits 6s after tab close)
+mem ui
+mem remote-ui user@host --dir /srv/my-repo
+mem ui --stop
 
-# Inside a Rex SSH session: open live UI or static snapshot on your local Mac client via `rex open`
-mem rex ui
-mem export-ui --out /tmp/florque-map.html && rex open /tmp/florque-map.html
+# Persistent HTTP + OpenAPI server (for hosted ChatGPT Custom GPT containers)
+mem serve --port 8420 --token "$MEMORY_API_TOKEN"
 
-# From your local Mac against a remote SSH repo (auto-tunnels and opens local browser)
-mem remote-ui user@host --dir /srv/my-repo --port 8420
-
-# Zero-tunnel static HTML snapshot streamed over plain SSH stdout
+# Air-gapped static HTML snapshot + 1-line batch apply
 ssh user@host "cd /srv/my-repo && mem export-ui --stdout" > studio-snapshot.html
+mem apply "florque apply: approve wi-prop-retry; rigidity dec-ui-sheet=hard; done wi-webhook-dedup=commit:HEAD"
 ```
 
 | Endpoint | Method | Purpose |
 |---|---|---|
 | `/` | `GET` | Serves embedded `ui/studio.html` opening directly on `Memory map` + inline `Pending review` drawer (`0` external requests) |
+| `/api/ping`, `/api/heartbeat`, `/api/bye`, `/api/shutdown` | `GET` / `POST` | Ephemeral server readiness check, 15s client lease heartbeat, 6s grace tab-close beacon, and immediate clean shutdown |
 | `/api/ontology` | `GET` | Active types, fields, links, conditional rules, enums, and bridges |
 | `/api/graph` | `GET` | Current nodes, edges, revision hash, `stale_docs` drift flags, and per-node rule checks |
 | `/api/context?id=<id>` | `GET` | Containment chain to root, children, inherited `serves` goals, and connected edges |
@@ -877,6 +842,6 @@ ssh user@host "cd /srv/my-repo && mem export-ui --stdout" > studio-snapshot.html
 | `/api/approve` | `POST` | Status transition helper accepting `{ id, status, deliverable? }` |
 | `/api/events` | `GET` | `text/event-stream` emitting `graph_updated` whenever `.agents/memory/shards/*.jsonl` or `graph.jsonl` changes |
 | `/openapi.json` | `GET` | Dynamic OpenAPI 3.1.0 specification for ChatGPT Custom GPT Actions |
-| `/v1/tools/<tool>` | `POST` | Bearer-authenticated (`Authorization: Bearer <token>`) JSON execution for all graph, `brief_context`, `tui_render`, `tui_act`, and `configure_memory_space` tools |
+| `/v1/tools/<tool>` | `POST` | Bearer-authenticated (`Authorization: Bearer <token>`) JSON execution for all graph, `brief_context`, `diverge_options`, `pivot_direction`, `tui_render`, `tui_act`, and `configure_memory_space` tools |
 
 All bundled schemas (`workgraph`, `workgraph_lite`, `architecture`, `family_tree`, `workgraph-architecture`, and the five starter templates) and `ui/studio.html` are compiled directly into `dist/mem`.
