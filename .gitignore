@@ -3,7 +3,9 @@ __pycache__/
 .venv/
 .pytest_cache/
 dist/
+.demo/
 *.mp4
+!video/florque-memory-demo.mp4
 build/
 *.egg-info/
 .env

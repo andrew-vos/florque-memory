@@ -963,7 +963,19 @@ pub fn apply_pure_msg(mut s: StudioState, msg: Msg) {
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost } {
         let args = std.os.args()
-        let path: str = if args.len() > 1 { args[1].clone() } else { "graph.jsonl" }
+        let path: str = if args.len() >= 2 && (args[0] == "--store" || args[0] == "--graph" || args[0] == "--db") {
+            args[1].clone()
+        } else if args.len() >= 1 && !args[0].starts_with("-") {
+            args[0].clone()
+        } else if std.sys.Env.var("FLORQUE_GRAPH_PATH") is .Some(ep) {
+            ep
+        } else if std.sys.Fs.exists(".agents/memory/graph.jsonl") ?? false {
+            ".agents/memory/graph.jsonl"
+        } else if std.sys.Fs.exists(".demo/.agents/memory/graph.jsonl") ?? false {
+            ".demo/.agents/memory/graph.jsonl"
+        } else {
+            "graph.jsonl"
+        }
         let initial = load_from_disk_or_sample(path)
         ui.app.run(
             "Florque Memory: visual map and review inbox",

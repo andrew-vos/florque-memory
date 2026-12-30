@@ -1,5 +1,5 @@
 /// Florque Memory 6-Act 1080p60 Marketing Demo Film (`bloodshot.florque_memory_demo`).
-/// Stage coordinates: 960 x 540 logical points (1920 x 1080 pixels at 2x Retina) with >= 96 px outer margins.
+/// Screen Studio-style macro framing (12.5pt minimum pill floor, 21.5pt captions, 24-48pt titles).
 namespace bloodshot.florque_memory_demo
 
 priv const TOTAL_DURATION_S: f64 = 68.0
@@ -42,9 +42,9 @@ priv fn build_demo_scene(wav_path: Option<str>) -> bloodshot.Scene<DemoRig> need
     seq.seek(bloodshot.sec(5.6))
     let _ = seq.beat("Act1_Save_Store_Break")
     seq.seek(bloodshot.sec(11.0))
-    let _ = seq.beat("Act2_Memory_Map")
-    seq.seek(bloodshot.sec(14.1))
-    let _ = seq.beat("Act2_Select_Save_Store")
+    let _ = seq.beat("Act2_Memory_Map_Overview")
+    seq.seek(bloodshot.sec(13.4))
+    let _ = seq.beat("Act2_Macro_Zoom_Save_Store")
     seq.seek(bloodshot.sec(19.6))
     let _ = seq.beat("Act2_Show_What_Breaks")
     seq.seek(bloodshot.sec(27.0))
@@ -71,7 +71,9 @@ priv fn build_demo_scene(wav_path: Option<str>) -> bloodshot.Scene<DemoRig> need
     }
 
     let cuts: Vec<u64> = [
+        bloodshot.sec(5.6),
         bloodshot.sec(11.0),
+        bloodshot.sec(13.4),
         bloodshot.sec(27.0),
         bloodshot.sec(42.0),
         bloodshot.sec(53.0),

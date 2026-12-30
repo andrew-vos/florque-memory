@@ -1,11 +1,11 @@
-/// Act 1 (0:00 to 0:11): scattered Markdown notes piling up with broken one-way links and an
-/// unread line-312 save-version rule causing a fresh AI session edit to break `Save store`.
+/// Act 1 (0:00 to 0:11): Screen Studio-scale macro opener showing oversized drifting `.md` files
+/// (0:00 to 0:05.6), then punching in 2x to the broken `Inventory` -> `Save store` edit (0:05.6 to 0:11).
 namespace bloodshot.florque_memory_demo
 
 priv struct NoteCardSpec {
     pub filename: str
-    pub line_one: str
-    pub line_two: str
+    pub pill: str
+    pub snippet: str
     pub x: f32
     pub y: f32
     pub w: f32
@@ -14,52 +14,211 @@ priv struct NoteCardSpec {
     pub warn_rule: bool
 }
 
-priv fn draw_note_card(
+priv fn draw_macro_note_card(
     mut v: ui.View<bloodshot.PreviewMsg>,
     mut stage: bloodshot.Stage,
     key: str,
     spec: NoteCardSpec,
     t_ns: u64,
-    break_pulse: f32,
 ) {
-    let a = fade_in_at(t_ns, bloodshot.ms(spec.appear_ms), bloodshot.ms(260))
+    let a = fade_in_at(t_ns, bloodshot.ms(spec.appear_ms), bloodshot.ms(240))
     if a <= 0.005 { return }
-    let lift = (1.0 - snap_progress(t_ns, bloodshot.ms(spec.appear_ms), bloodshot.ms(340))) * 10.0
+    let lift = (1.0 - snap_progress(t_ns, bloodshot.ms(spec.appear_ms), bloodshot.ms(340))) * 12.0
     let rect = ui.Rect.new(spec.x, spec.y + lift, spec.w, spec.h)
 
-    let highlight = if spec.warn_rule { break_pulse } else { 0.0 }
-    let fill = bloodshot.mix_color(color_card(a), color_amber_fill(a), highlight * 0.65)
-    let border = if spec.warn_rule && highlight > 0.05 {
-        bloodshot.mix_color(color_border(a), color_amber(a), highlight)
+    let fill = if spec.warn_rule {
+        bloodshot.mix_color(color_card(a), color_amber_fill(a), 0.55)
     } else {
-        color_border(a)
+        color_card(a)
     }
+    let border = if spec.warn_rule { color_amber(0.90 * a) } else { color_border(a) }
     let mask = bloodshot.draw_panel(mut v, key, rect, bloodshot.PanelSpec {
-        radius: 8.0, fill, border, border_w: 1.0,
+        radius: 12.0, fill, border, border_w: 1.0,
     })
 
-    let hdr_h: f32 = 20.0
-    draw_dot(mut v, "${key}_d", rect.x + 11.0, rect.y + 11.0, 3.0, if spec.warn_rule { color_amber(a) } else { color_muted(a) })
+    let dot_col = if spec.warn_rule { color_amber(a) } else { color_muted(a) }
+    draw_dot(mut v, "${key}_d", rect.x + 20.0, rect.y + 28.0, 4.5, dot_col)
     draw_line_cy(
         mut v, mut stage, "${key}_fn", spec.filename,
-        rect.x + 19.0, rect.y + 1.0, hdr_h, 10.2, ui.FACE_MONO, color_ink(a), mask,
+        rect.x + 34.0, rect.y + 14.0, 28.0, 19.5, ui.FACE_MONO, color_ink(a), mask,
     )
-    if spec.warn_rule {
-        let _ = draw_badge_pill(mut v, mut stage, "${key}_ln", "line 312 (unread)", BadgePillSpec {
-            x: rect.right() - 106.0, y: rect.y + 3.0, height: 15.0, font_pt: 8.6,
-            fill: color_amber_fill(a), border: color_amber(0.55 * a), ink: color_amber_ink(a),
-        })
+
+    let pfill = if spec.warn_rule { color_amber_fill(a) } else { color_panel(a) }
+    let pbd = if spec.warn_rule { color_amber(0.65 * a) } else { color_border(a) }
+    let pink = if spec.warn_rule { color_amber_ink(a) } else { color_secondary(a) }
+    let pw = bloodshot.text_w(spec.pill, 12.8, ui.FACE_SEMIBOLD) + 22.0
+    let _ = draw_badge_pill(mut v, mut stage, "${key}_pl", spec.pill, BadgePillSpec {
+        x: rect.right() - pw - 16.0,
+        y: rect.y + 15.0,
+        height: 25.0,
+        font_pt: 12.8,
+        fill: pfill,
+        border: pbd,
+        ink: pink,
+    })
+
+    let snip_ink = if spec.warn_rule { color_amber_ink(a) } else { color_secondary(a) }
+    draw_line_cy(
+        mut v, mut stage, "${key}_sn", spec.snippet,
+        rect.x + 20.0, rect.y + 62.0, 26.0, 15.5, ui.FACE_MONO, snip_ink, mask,
+    )
+}
+
+priv fn draw_act_amnesia_notes(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    mut stage: bloodshot.Stage,
+    t_ns: u64,
+) {
+    let _ = draw_macro_shell(mut v, "a1a_win", 1.0)
+    draw_macro_header(
+        mut v, mut stage, "a1a_hdr",
+        "Scattered Markdown notes",
+        "New AI chat: 0 rules loaded",
+        color_amber_fill(1.0), color_amber(0.65), color_amber_ink(1.0),
+    )
+
+    let sk = bloodshot.Sketch.new()
+    let wire_a = fade_in_at(t_ns, bloodshot.ms(1100), bloodshot.ms(320))
+    if wire_a > 0.01 {
+        let tang = ui.canvas.StrokeStyle { width: 2.4, ink: color_muted(0.55 * wire_a), caps: ui.CAP_ROUND }
+        let warn_st = ui.canvas.StrokeStyle { width: 2.6, ink: color_amber(0.80 * wire_a), caps: ui.CAP_ROUND }
+        // Wires strictly inside the 28pt horizontal and 22pt vertical gaps between cards
+        sk.bezier(
+            ui.canvas.Pt.new(458.0, 168.0),
+            ui.canvas.Pt.new(472.0, 152.0),
+            ui.canvas.Pt.new(486.0, 168.0),
+            tang,
+        )
+        sk.bezier(
+            ui.canvas.Pt.new(262.0, 224.0),
+            ui.canvas.Pt.new(294.0, 236.0),
+            ui.canvas.Pt.new(330.0, 248.0),
+            warn_st,
+        )
+        sk.bezier(
+            ui.canvas.Pt.new(688.0, 224.0),
+            ui.canvas.Pt.new(650.0, 238.0),
+            ui.canvas.Pt.new(610.0, 248.0),
+            tang,
+        )
     }
 
+    draw_macro_note_card(mut v, mut stage, "a1a_n0", NoteCardSpec {
+        filename: "MEMORY.md"
+        pill: "3 weeks stale"
+        snippet: "save_slots = 16 fixed array"
+        x: 68.0, y: 116.0, w: 390.0, h: 108.0, appear_ms: 120u64, warn_rule: false
+    }, t_ns)
+
+    draw_macro_note_card(mut v, mut stage, "a1a_n1", NoteCardSpec {
+        filename: "ADR-007.md"
+        pill: "Broken link"
+        snippet: "Resize backpack to 32 slots"
+        x: 486.0, y: 116.0, w: 406.0, h: 108.0, appear_ms: 520u64, warn_rule: false
+    }, t_ns)
+
+    draw_macro_note_card(mut v, mut stage, "a1a_n2", NoteCardSpec {
+        filename: "NOTES-FINAL.md"
+        pill: "Line 312 (unread)"
+        snippet: "Rule: bump save_version = 2 on slot edit"
+        x: 112.0, y: 248.0, w: 736.0, h: 112.0, appear_ms: 950u64, warn_rule: true
+    }, t_ns)
+
+    v.canvas("a1a_sk", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+}
+
+priv fn draw_act_amnesia_break(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    mut stage: bloodshot.Stage,
+    t_ns: u64,
+) {
+    let zoom = lerp_val(0.96, 1.0, snap_progress(t_ns, bloodshot.sec(5.6), bloodshot.ms(420)))
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform {
+        anchor_x: 480.0, anchor_y: 230.0, sx: zoom, sy: zoom,
+    })
+
+    let _ = draw_macro_shell(mut v, "a1b_win", 1.0)
+    draw_macro_header(
+        mut v, mut stage, "a1b_hdr",
+        "AI session #14 edits src/inventory.rs",
+        "Line 312 missed",
+        color_crimson_fill(1.0), color_crimson(0.75), color_crimson_ink(1.0),
+    )
+
+    // Large zoomed diff block (`y: 112..192`)
+    let code_r = ui.Rect.new(68.0, 112.0, 824.0, 82.0)
+    let kmask = bloodshot.draw_panel(mut v, "a1b_code", code_r, bloodshot.PanelSpec {
+        radius: 10.0, fill: color_obsidian(1.0), border: color_border(1.0), border_w: 1.0,
+    })
     draw_line_cy(
-        mut v, mut stage, "${key}_l1", spec.line_one,
-        rect.x + 11.0, rect.y + 22.0, 15.0, 9.5, ui.FACE_REGULAR, color_secondary(a), mask,
+        mut v, mut stage, "a1b_c1", "+ pub const MAX_SLOTS: usize = 32;",
+        code_r.x + 18.0, code_r.y + 11.0, 26.0, 16.0, ui.FACE_MONO, color_emerald_ink(1.0), kmask,
     )
     draw_line_cy(
-        mut v, mut stage, "${key}_l2", spec.line_two,
-        rect.x + 11.0, rect.y + 38.0, 15.0, 8.9, ui.FACE_MONO,
-        if spec.warn_rule { color_amber_ink(a) } else { color_muted(a) }, mask,
+        mut v, mut stage, "a1b_c2", "  pub const SAVE_VERSION: u32 = 1;   // forgot v2!",
+        code_r.x + 18.0, code_r.y + 44.0, 26.0, 16.0, ui.FACE_MONO, color_crimson_ink(1.0), kmask,
     )
+
+    // Two large component nodes with severed crimson wire in the 144pt center gap (`y: 206..298`)
+    let inv_r = ui.Rect.new(68.0, 206.0, 340.0, 88.0)
+    let imask = bloodshot.draw_panel(mut v, "a1b_inv", inv_r, bloodshot.PanelSpec {
+        radius: 10.0, fill: color_card_selected(1.0), border: color_sky(0.85), border_w: 1.0,
+    })
+    draw_line_cy(
+        mut v, mut stage, "a1b_it1", "Inventory",
+        inv_r.x + 18.0, inv_r.y + 13.0, 28.0, 21.0, ui.FACE_BOLD, color_ink(1.0), imask,
+    )
+    draw_line_cy(
+        mut v, mut stage, "a1b_it2", "writes 32-slot payload",
+        inv_r.x + 18.0, inv_r.y + 48.0, 24.0, 14.5, ui.FACE_MONO, color_sky_ink(1.0), imask,
+    )
+
+    let sav_r = ui.Rect.new(552.0, 206.0, 340.0, 88.0)
+    let smask = bloodshot.draw_panel(mut v, "a1b_sav", sav_r, bloodshot.PanelSpec {
+        radius: 10.0, fill: color_crimson_fill(1.0), border: color_crimson(0.92), border_w: 1.0,
+    })
+    draw_line_cy(
+        mut v, mut stage, "a1b_st1", "Save store",
+        sav_r.x + 18.0, sav_r.y + 13.0, 28.0, 21.0, ui.FACE_BOLD, color_ink(1.0), smask,
+    )
+    draw_line_cy(
+        mut v, mut stage, "a1b_st2", "v1 parser crash!",
+        sav_r.x + 18.0, sav_r.y + 48.0, 24.0, 14.5, ui.FACE_MONO, color_crimson_ink(1.0), smask,
+    )
+
+    // Giant unmistakable crimson break banner (`y: 306..398`)
+    let err_r = ui.Rect.new(68.0, 306.0, 824.0, 92.0)
+    let emask = bloodshot.draw_panel(mut v, "a1b_err", err_r, bloodshot.PanelSpec {
+        radius: 10.0, fill: color_crimson_fill(1.0), border: color_crimson(0.95), border_w: 1.0,
+    })
+    let pw = draw_badge_pill(mut v, mut stage, "a1b_ep", "Regression", BadgePillSpec {
+        x: err_r.x + 18.0, y: err_r.y + 15.0, height: 26.0, font_pt: 13.5,
+        fill: color_obsidian(0.85), border: color_crimson(0.80), ink: color_crimson_ink(1.0),
+    })
+    draw_line_cy(
+        mut v, mut stage, "a1b_eh", "Save store broken: missing save_version bump",
+        err_r.x + 28.0 + pw, err_r.y + 13.0, 30.0, 19.5, ui.FACE_BOLD, color_ink(1.0), emask,
+    )
+    draw_line_cy(
+        mut v, mut stage, "a1b_es", "Unread rule sat buried on line 312 of NOTES-FINAL.md.",
+        err_r.x + 18.0, err_r.y + 52.0, 24.0, 15.0, ui.FACE_REGULAR, color_crimson_ink(1.0), emask,
+    )
+
+    let sk = bloodshot.Sketch.new()
+    let err_st = ui.canvas.StrokeStyle { width: 3.2, ink: color_crimson(1.0), caps: ui.CAP_ROUND }
+    sk.bezier(
+        ui.canvas.Pt.new(410.0, 250.0),
+        ui.canvas.Pt.new(480.0, 232.0),
+        ui.canvas.Pt.new(550.0, 250.0),
+        err_st,
+    )
+    let cx: f32 = 480.0
+    let cy: f32 = 241.0
+    sk.line(ui.canvas.Pt.new(cx - 8.0, cy - 8.0), ui.canvas.Pt.new(cx + 8.0, cy + 8.0), err_st)
+    sk.line(ui.canvas.Pt.new(cx + 8.0, cy - 8.0), ui.canvas.Pt.new(cx - 8.0, cy + 8.0), err_st)
+    v.canvas("a1b_sk", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+
+    stage.layer_end(v)
 }
 
 priv fn draw_act_amnesia(
@@ -67,222 +226,9 @@ priv fn draw_act_amnesia(
     mut stage: bloodshot.Stage,
     t_ns: u64,
 ) {
-    let win = draw_window_shell(mut v, "a1_win", 1.0)
-    let break_u = fade_in_at(t_ns, bloodshot.ms(5550), bloodshot.ms(280))
-
-    // Left workspace header: Unchecked Markdown folder
-    let left_hdr = ui.Rect.new(win.x + 18.0, win.y + 14.0, 444.0, 24.0)
-    let lh_mask = bloodshot.draw_panel(mut v, "a1_lhdr", left_hdr, bloodshot.PanelSpec {
-        radius: 6.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
-    })
-    draw_line_cy(
-        mut v, mut stage, "a1_ltitle", "Project notes folder (5 disconnected .md files)",
-        left_hdr.x + 10.0, left_hdr.y, left_hdr.h, 10.4, ui.FACE_SEMIBOLD, color_secondary(1.0), lh_mask,
-    )
-
-    // Tangled one-way Bezier wires routed strictly through the gaps between cards
-    let sk = bloodshot.Sketch.new()
-    let wire_a = fade_in_at(t_ns, bloodshot.ms(1600), bloodshot.ms(400))
-    if wire_a > 0.01 {
-        let tang_st = ui.canvas.StrokeStyle { width: 1.5, ink: color_muted(0.50 * wire_a), caps: ui.CAP_ROUND }
-        let stale_st = ui.canvas.StrokeStyle { width: 1.6, ink: color_amber(0.68 * wire_a), caps: ui.CAP_ROUND }
-        sk.bezier(
-            ui.canvas.Pt.new(280.0, 125.0),
-            ui.canvas.Pt.new(286.0, 114.0),
-            ui.canvas.Pt.new(292.0, 128.0),
-            tang_st,
-        )
-        sk.bezier(
-            ui.canvas.Pt.new(173.0, 154.0),
-            ui.canvas.Pt.new(210.0, 162.0),
-            ui.canvas.Pt.new(173.0, 170.0),
-            tang_st,
-        )
-        sk.bezier(
-            ui.canvas.Pt.new(186.0, 228.0),
-            ui.canvas.Pt.new(238.0, 240.0),
-            ui.canvas.Pt.new(274.0, 248.0),
-            stale_st,
-        )
-        sk.bezier(
-            ui.canvas.Pt.new(401.0, 234.0),
-            ui.canvas.Pt.new(386.0, 242.0),
-            ui.canvas.Pt.new(366.0, 248.0),
-            tang_st,
-        )
+    if t_ns < bloodshot.sec(5.6) {
+        draw_act_amnesia_notes(mut v, mut stage, t_ns)
+    } else {
+        draw_act_amnesia_break(mut v, mut stage, t_ns)
     }
-    if break_u > 0.01 {
-        let err_st = ui.canvas.StrokeStyle { width: 2.2, ink: color_crimson(0.95 * break_u), caps: ui.CAP_ROUND }
-        sk.bezier(
-            ui.canvas.Pt.new(681.0, 276.0),
-            ui.canvas.Pt.new(710.0, 264.0),
-            ui.canvas.Pt.new(739.0, 276.0),
-            err_st,
-        )
-        // Crisp geometric X mark centered in the 58pt channel between Inventory and Save store
-        let cx: f32 = 710.0
-        let cy: f32 = 270.0
-        sk.line(ui.canvas.Pt.new(cx - 5.0, cy - 5.0), ui.canvas.Pt.new(cx + 5.0, cy + 5.0), err_st)
-        sk.line(ui.canvas.Pt.new(cx + 5.0, cy - 5.0), ui.canvas.Pt.new(cx - 5.0, cy + 5.0), err_st)
-    }
-
-    // Five piling Markdown cards on the left half (`x: 66..510`)
-    draw_note_card(mut v, mut stage, "a1_n0", NoteCardSpec {
-        filename: "MEMORY.md"
-        line_one: "Edited 3 weeks ago in session #2"
-        line_two: "save_slots: 16 fixed per file"
-        x: 66.0, y: 96.0, w: 214.0, h: 58.0, appear_ms: 150u64, warn_rule: false
-    }, t_ns, break_u)
-    draw_note_card(mut v, mut stage, "a1_n1", NoteCardSpec {
-        filename: "TASKS.md"
-        line_one: "Expand co-op backpack to 32 slots"
-        line_two: "status: done? (no commit SHA)"
-        x: 292.0, y: 102.0, w: 218.0, h: 58.0, appear_ms: 600u64, warn_rule: false
-    }, t_ns, break_u)
-    draw_note_card(mut v, mut stage, "a1_n2", NoteCardSpec {
-        filename: "ADR-004.md"
-        line_one: "Old rule: flat array in save_v1"
-        line_two: "see missing file ADR-006.md"
-        x: 66.0, y: 170.0, w: 214.0, h: 58.0, appear_ms: 1050u64, warn_rule: false
-    }, t_ns, break_u)
-    draw_note_card(mut v, mut stage, "a1_n3", NoteCardSpec {
-        filename: "ADR-007.md"
-        line_one: "Switched slots to dynamic map"
-        line_two: "check NOTES-FINAL.md migration"
-        x: 292.0, y: 176.0, w: 218.0, h: 58.0, appear_ms: 1500u64, warn_rule: false
-    }, t_ns, break_u)
-    draw_note_card(mut v, mut stage, "a1_n4", NoteCardSpec {
-        filename: "NOTES-FINAL.md"
-        line_one: "Hidden compatibility rule buried at bottom:"
-        line_two: "bump save_version = 2 before slot edit"
-        x: 84.0, y: 248.0, w: 408.0, h: 60.0, appear_ms: 1950u64, warn_rule: true
-    }, t_ns, break_u)
-
-    // Bottom-left warning pill summarizing contradiction
-    let contra_a = fade_in_at(t_ns, bloodshot.ms(2700), bloodshot.ms(260))
-    if contra_a > 0.01 {
-        let cr = ui.Rect.new(66.0, 324.0, 444.0, 80.0)
-        let cmask = bloodshot.draw_panel(mut v, "a1_contra", cr, bloodshot.PanelSpec {
-            radius: 8.0, fill: color_panel(contra_a), border: color_border(contra_a), border_w: 1.0,
-        })
-        let _ = draw_badge_pill(mut v, mut stage, "a1_cpill", "Stale context", BadgePillSpec {
-            x: cr.x + 12.0, y: cr.y + 11.0, height: 16.0, font_pt: 9.0,
-            fill: color_amber_fill(contra_a), border: color_amber(0.5 * contra_a), ink: color_amber_ink(contra_a),
-        })
-        draw_line_cy(
-            mut v, mut stage, "a1_ct1", "MEMORY.md still says save_v1 fixed array.",
-            cr.x + 12.0, cr.y + 33.0, 16.0, 10.2, ui.FACE_MEDIUM, color_ink(contra_a), cmask,
-        )
-        draw_line_cy(
-            mut v, mut stage, "a1_ct2", "NOTES-FINAL.md line 312 requires save_version = 2, but nothing links them.",
-            cr.x + 12.0, cr.y + 52.0, 16.0, 9.8, ui.FACE_REGULAR, color_secondary(contra_a), cmask,
-        )
-    }
-
-    // Right pane (`x: 526..894`): Fresh AI chat session editing `Inventory` & breaking `Save store`
-    let chat_r = ui.Rect.new(526.0, win.y + 14.0, 368.0, 346.0)
-    let chat_mask = bloodshot.draw_panel(mut v, "a1_chat", chat_r, bloodshot.PanelSpec {
-        radius: 10.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
-    })
-    draw_dot(mut v, "a1_cdot", chat_r.x + 14.0, chat_r.y + 16.0, 3.5, color_sky(1.0))
-    draw_line_cy(
-        mut v, mut stage, "a1_ctitle", "AI coding chat: new session #14",
-        chat_r.x + 24.0, chat_r.y + 4.0, 24.0, 10.6, ui.FACE_SEMIBOLD, color_ink(1.0), chat_mask,
-    )
-    let _ = draw_badge_pill(mut v, mut stage, "a1_blank", "0 rules loaded", BadgePillSpec {
-        x: chat_r.right() - 96.0, y: chat_r.y + 8.0, height: 16.0, font_pt: 8.8,
-        fill: color_card(1.0), border: color_border(1.0), ink: color_muted(1.0),
-    })
-
-    let prompt_a = fade_in_at(t_ns, bloodshot.ms(2400), bloodshot.ms(260))
-    if prompt_a > 0.01 {
-        let pr = ui.Rect.new(chat_r.x + 12.0, chat_r.y + 36.0, chat_r.w - 24.0, 52.0)
-        let pmask = bloodshot.draw_panel(mut v, "a1_pr", pr, bloodshot.PanelSpec {
-            radius: 8.0, fill: color_card(prompt_a), border: color_border(prompt_a), border_w: 1.0,
-        })
-        draw_line_cy(
-            mut v, mut stage, "a1_pr1", "Prompt: \"Resize Inventory to 32 co-op slots.\"",
-            pr.x + 10.0, pr.y + 7.0, 16.0, 10.0, ui.FACE_MEDIUM, color_ink(prompt_a), pmask,
-        )
-        draw_line_cy(
-            mut v, mut stage, "a1_pr2", "Assistant edits src/inventory.rs (line 312 rule unread)",
-            pr.x + 10.0, pr.y + 27.0, 16.0, 9.5, ui.FACE_MONO, color_muted(prompt_a), pmask,
-        )
-    }
-
-    let edit_a = fade_in_at(t_ns, bloodshot.ms(3800), bloodshot.ms(260))
-    if edit_a > 0.01 {
-        let inv_r = ui.Rect.new(chat_r.x + 12.0, chat_r.y + 188.0, 142.0, 52.0)
-        let imask = bloodshot.draw_panel(mut v, "a1_inv", inv_r, bloodshot.PanelSpec {
-            radius: 8.0, fill: color_card_selected(edit_a), border: color_sky(0.65 * edit_a), border_w: 1.0,
-        })
-        draw_line_cy(
-            mut v, mut stage, "a1_inv1", "Inventory",
-            inv_r.x + 10.0, inv_r.y + 7.0, 16.0, 10.5, ui.FACE_SEMIBOLD, color_ink(edit_a), imask,
-        )
-        draw_line_cy(
-            mut v, mut stage, "a1_inv2", "slots = 32 (edited)",
-            inv_r.x + 10.0, inv_r.y + 27.0, 15.0, 9.2, ui.FACE_MONO, color_sky_ink(edit_a), imask,
-        )
-
-        let sav_fill = bloodshot.mix_color(color_card(edit_a), color_crimson_fill(edit_a), break_u)
-        let sav_bd = bloodshot.mix_color(color_border(edit_a), color_crimson(edit_a), break_u)
-        let sav_r = ui.Rect.new(chat_r.right() - 154.0, chat_r.y + 188.0, 142.0, 52.0)
-        let smask = bloodshot.draw_panel(mut v, "a1_sav", sav_r, bloodshot.PanelSpec {
-            radius: 8.0, fill: sav_fill, border: sav_bd, border_w: 1.0,
-        })
-        draw_line_cy(
-            mut v, mut stage, "a1_sav1", "Save store",
-            sav_r.x + 10.0, sav_r.y + 7.0, 16.0, 10.5, ui.FACE_SEMIBOLD, color_ink(edit_a), smask,
-        )
-        let sav_sub = if break_u > 0.5 { "corrupt: v1 mismatch" } else { "expects save_v1" }
-        let sav_ink = if break_u > 0.5 { color_crimson_ink(edit_a) } else { color_muted(edit_a) }
-        draw_line_cy(
-            mut v, mut stage, "a1_sav2", sav_sub,
-            sav_r.x + 10.0, sav_r.y + 27.0, 15.0, 9.2, ui.FACE_MONO, sav_ink, smask,
-        )
-    }
-
-    // Code diff box in middle of chat pane
-    if edit_a > 0.01 {
-        let code_r = ui.Rect.new(chat_r.x + 12.0, chat_r.y + 98.0, chat_r.w - 24.0, 76.0)
-        let kmask = bloodshot.draw_panel(mut v, "a1_code", code_r, bloodshot.PanelSpec {
-            radius: 8.0, fill: color_obsidian(edit_a), border: color_border(edit_a), border_w: 1.0,
-        })
-        draw_line_cy(
-            mut v, mut stage, "a1_c1", "src/inventory.rs",
-            code_r.x + 10.0, code_r.y + 6.0, 15.0, 9.4, ui.FACE_MONO, color_muted(edit_a), kmask,
-        )
-        draw_line_cy(
-            mut v, mut stage, "a1_c2", "+ pub const MAX_SLOTS: usize = 32;",
-            code_r.x + 10.0, code_r.y + 26.0, 15.0, 9.6, ui.FACE_MONO, color_emerald_ink(edit_a), kmask,
-        )
-        draw_line_cy(
-            mut v, mut stage, "a1_c3", "  pub const SAVE_VERSION: u32 = 1; // forgot v2!",
-            code_r.x + 10.0, code_r.y + 46.0, 15.0, 9.6, ui.FACE_MONO,
-            bloodshot.mix_color(color_muted(edit_a), color_crimson_ink(edit_a), break_u), kmask,
-        )
-    }
-
-    // Failure alert banner at 5.6s
-    if break_u > 0.01 {
-        let err_r = ui.Rect.new(chat_r.x + 12.0, chat_r.y + 252.0, chat_r.w - 24.0, 82.0)
-        let emask = bloodshot.draw_panel(mut v, "a1_err", err_r, bloodshot.PanelSpec {
-            radius: 8.0, fill: color_crimson_fill(break_u), border: color_crimson(0.85 * break_u), border_w: 1.0,
-        })
-        let _ = draw_badge_pill(mut v, mut stage, "a1_ebdg", "Runtime regression", BadgePillSpec {
-            x: err_r.x + 10.0, y: err_r.y + 9.0, height: 16.0, font_pt: 8.8,
-            fill: color_obsidian(0.75 * break_u), border: color_crimson(0.7 * break_u), ink: color_crimson_ink(break_u),
-        })
-        draw_line_cy(
-            mut v, mut stage, "a1_et1", "Save store failed to load existing player profile.",
-            err_r.x + 10.0, err_r.y + 31.0, 16.0, 10.1, ui.FACE_SEMIBOLD, color_ink(break_u), emask,
-        )
-        draw_line_cy(
-            mut v, mut stage, "a1_et2", "Missed rule on NOTES-FINAL.md line 312: bump save_version to 2.",
-            err_r.x + 10.0, err_r.y + 51.0, 16.0, 9.4, ui.FACE_REGULAR, color_crimson_ink(break_u), emask,
-        )
-    }
-
-    v.canvas("a1_wires", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
 }

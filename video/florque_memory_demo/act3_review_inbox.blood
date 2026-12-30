@@ -1,22 +1,22 @@
-/// Act 3 (0:27 to 0:42): Florque Memory Studio `3. Review inbox` demonstrating one-click draft
-/// approval (`Needs review` -> `Approved`) and the `Deliverable required` proof check (`daeb6e0`).
+/// Act 3 (0:27 to 0:42): one giant centered `Review inbox` card (`788pt` wide) showing one-click
+/// `Needs review` -> `Approve` (`18-24pt`) and the `Deliverable required` proof check (`daeb6e0`).
 namespace bloodshot.florque_memory_demo
 
 priv fn act3_cursor_pos(t_ns: u64) -> ui.canvas.Pt {
-    let p0 = ui.canvas.Pt.new(280.0, 190.0)
-    let p_approve = ui.canvas.Pt.new(118.0, 240.0)
-    let p_approve_rest = ui.canvas.Pt.new(252.0, 166.0)
-    let p_mark = ui.canvas.Pt.new(584.0, 271.0)
-    let p_input = ui.canvas.Pt.new(618.0, 232.0)
-    let p_finish = ui.canvas.Pt.new(584.0, 271.0)
-    let p_park = ui.canvas.Pt.new(716.0, 271.0)
+    let p0 = ui.canvas.Pt.new(440.0, 220.0)
+    let p_approve = ui.canvas.Pt.new(204.0, 336.0)
+    let p_approve_rest = ui.canvas.Pt.new(690.0, 162.0)
+    let p_mark = ui.canvas.Pt.new(204.0, 336.0)
+    let p_input = ui.canvas.Pt.new(420.0, 252.0)
+    let p_finish = ui.canvas.Pt.new(204.0, 336.0)
+    let p_park = ui.canvas.Pt.new(334.0, 368.0)
 
-    let c1 = waypoint_step(p0, p_approve, t_ns, bloodshot.ms(28600), bloodshot.ms(1050))
-    let c1b = waypoint_step(c1, p_approve_rest, t_ns, bloodshot.ms(30150), bloodshot.ms(650))
+    let c1 = waypoint_step(p0, p_approve, t_ns, bloodshot.ms(28500), bloodshot.ms(1100))
+    let c1b = waypoint_step(c1, p_approve_rest, t_ns, bloodshot.ms(30100), bloodshot.ms(650))
     let c2 = waypoint_step(c1b, p_mark, t_ns, bloodshot.ms(33400), bloodshot.ms(1050))
-    let c3 = waypoint_step(c2, p_input, t_ns, bloodshot.ms(36100), bloodshot.ms(620))
-    let c4 = waypoint_step(c3, p_finish, t_ns, bloodshot.ms(37250), bloodshot.ms(380))
-    waypoint_step(c4, p_park, t_ns, bloodshot.ms(37820), bloodshot.ms(450))
+    let c3 = waypoint_step(c2, p_input, t_ns, bloodshot.ms(36050), bloodshot.ms(620))
+    let c4 = waypoint_step(c3, p_finish, t_ns, bloodshot.ms(37220), bloodshot.ms(400))
+    waypoint_step(c4, p_park, t_ns, bloodshot.ms(37850), bloodshot.ms(450))
 }
 
 priv fn draw_act_review_inbox(
@@ -24,275 +24,214 @@ priv fn draw_act_review_inbox(
     mut stage: bloodshot.Stage,
     t_ns: u64,
 ) {
-    let win = draw_window_shell(mut v, "a3_win", 1.0)
+    let _ = draw_macro_shell(mut v, "a3_win", 1.0)
+
     let approved_u = fade_in_at(t_ns, bloodshot.ms(29820), bloodshot.ms(240))
+    let proof_phase_u = fade_in_at(t_ns, bloodshot.ms(33640), bloodshot.ms(240))
     let blocked_u = alpha_window(t_ns, bloodshot.ms(34620), bloodshot.ms(37680), bloodshot.ms(220))
-    let typed_u = bloodshot.ramp(t_ns, bloodshot.ms(36800), bloodshot.ms(720))
+    let proof_in_u = fade_in_at(t_ns, bloodshot.ms(36750), bloodshot.ms(260))
     let done_u = fade_in_at(t_ns, bloodshot.ms(37720), bloodshot.ms(240))
 
-    let inbox_badge = if t_ns >= bloodshot.ms(29900) { "1" } else { "2" }
-    let _ = draw_studio_topbar(mut v, mut stage, "a3_top", 3u32, inbox_badge, 1.0)
-
-    // LEFT COLUMN: AI suggestions waiting for approval (`x: 64..470`)
-    let left_r = ui.Rect.new(win.x + 16.0, STAGE_Y + 48.0, 406.0, 314.0)
-    let lmask = bloodshot.draw_panel(mut v, "a3_left", left_r, bloodshot.PanelSpec {
-        radius: 10.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
-    })
-    draw_line_cy(
-        mut v, mut stage, "a3_lh", "AI suggestions waiting for approval",
-        left_r.x + 14.0, left_r.y + 10.0, 18.0, 11.8, ui.FACE_BOLD, color_ink(1.0), lmask,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a3_ls", "Drafts wait in Needs review so guesses do not overwrite facts.",
-        left_r.x + 14.0, left_r.y + 30.0, 15.0, 9.6, ui.FACE_REGULAR, color_secondary(1.0), lmask,
+    let queue_label = if t_ns >= bloodshot.ms(29900) { "1 draft in inbox" } else { "2 drafts in inbox" }
+    draw_macro_header(
+        mut v, mut stage, "a3_hdr",
+        "3. Review inbox",
+        queue_label,
+        color_amber_fill(1.0), color_amber(0.65), color_amber_ink(1.0),
     )
 
-    // Proposal Card 1 (`y: 148..264`)
-    let c1_r = ui.Rect.new(left_r.x + 12.0, left_r.y + 54.0, left_r.w - 24.0, 118.0)
-    let c1_bd = bloodshot.mix_color(color_amber(0.65), color_emerald(0.80), approved_u)
-    let c1_mask = bloodshot.draw_panel(mut v, "a3_p1", c1_r, bloodshot.PanelSpec {
-        radius: 9.0, fill: color_card(1.0), border: c1_bd, border_w: 1.0,
-    })
-
-    let rev_a = 1.0 - approved_u
-    if rev_a > 0.01 {
-        let _ = draw_badge_pill(mut v, mut stage, "a3_p1_rev", "Needs review", BadgePillSpec {
-            x: c1_r.x + 12.0, y: c1_r.y + 10.0, height: 16.0, font_pt: 8.8,
-            fill: color_amber_fill(rev_a), border: color_amber(0.55 * rev_a), ink: color_amber_ink(rev_a),
-        })
-    }
-    if approved_u > 0.01 {
-        let _ = draw_badge_pill(mut v, mut stage, "a3_p1_app", "Approved and active", BadgePillSpec {
-            x: c1_r.x + 12.0, y: c1_r.y + 10.0, height: 16.0, font_pt: 8.8,
-            fill: color_emerald_fill(approved_u), border: color_emerald(0.65 * approved_u), ink: color_emerald_ink(approved_u),
-        })
-    }
-    draw_line_cy(
-        mut v, mut stage, "a3_p1_by", "Suggested by Claude",
-        c1_r.right() - 122.0, c1_r.y + 10.0, 16.0, 9.0, ui.FACE_REGULAR, color_muted(1.0), c1_mask,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a3_p1_t", "Back up v1 player save before 32-slot migration",
-        c1_r.x + 12.0, c1_r.y + 33.0, 17.0, 10.6, ui.FACE_SEMIBOLD, color_ink(1.0), c1_mask,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a3_p1_d", "Supports Goal: Preserve player saves  |  Targets: Save store",
-        c1_r.x + 12.0, c1_r.y + 53.0, 15.0, 9.3, ui.FACE_REGULAR, color_secondary(1.0), c1_mask,
-    )
-
-    let app_press = click_pulse(t_ns, bloodshot.ms(29800))
-    if rev_a > 0.01 {
-        let abtn = ui.Rect.new(c1_r.x + 12.0, c1_r.y + 79.0 + app_press * 0.8, 84.0, 25.0)
-        let amask = bloodshot.draw_panel(mut v, "a3_btn_app", abtn, bloodshot.PanelSpec {
-            radius: 6.0, fill: color_amber_ink(rev_a),
-        })
-        draw_line_centered(
-            mut v, mut stage, "a3_btn_appt", "Approve",
-            abtn, 9.8, ui.FACE_BOLD, color_obsidian(rev_a), amask,
-        )
-
-        let dbtn = ui.Rect.new(c1_r.x + 104.0, c1_r.y + 79.0, 76.0, 25.0)
-        let dmask = bloodshot.draw_panel(mut v, "a3_btn_dis", dbtn, bloodshot.PanelSpec {
-            radius: 6.0, fill: color_panel(rev_a), border: color_border(rev_a), border_w: 1.0,
-        })
-        draw_line_centered(
-            mut v, mut stage, "a3_btn_dist", "Discard",
-            dbtn, 9.6, ui.FACE_MEDIUM, color_secondary(rev_a), dmask,
-        )
-    }
-    if approved_u > 0.01 {
-        draw_line_cy(
-            mut v, mut stage, "a3_p1_ok", "Promoted to active project memory and written to graph.jsonl.",
-            c1_r.x + 12.0, c1_r.y + 82.0, 18.0, 9.5, ui.FACE_MEDIUM, color_emerald_ink(approved_u), c1_mask,
-        )
-    }
-
-    // Proposal Card 2 (`y: 278..396`)
-    let c2_r = ui.Rect.new(left_r.x + 12.0, left_r.y + 182.0, left_r.w - 24.0, 118.0)
-    let c2_mask = bloodshot.draw_panel(mut v, "a3_p2", c2_r, bloodshot.PanelSpec {
-        radius: 9.0, fill: color_card(1.0), border: color_border(1.0), border_w: 1.0,
-    })
-    let _ = draw_badge_pill(mut v, mut stage, "a3_p2_rev", "Needs review", BadgePillSpec {
-        x: c2_r.x + 12.0, y: c2_r.y + 10.0, height: 16.0, font_pt: 8.8,
-        fill: color_amber_fill(1.0), border: color_amber(0.5), ink: color_amber_ink(1.0),
-    })
-    draw_line_cy(
-        mut v, mut stage, "a3_p2_by", "Suggested by OpenCode",
-        c2_r.right() - 134.0, c2_r.y + 10.0, 16.0, 9.0, ui.FACE_REGULAR, color_muted(1.0), c2_mask,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a3_p2_t", "Add corrupt-checksum fixture to CI suite",
-        c2_r.x + 12.0, c2_r.y + 33.0, 17.0, 10.5, ui.FACE_SEMIBOLD, color_ink(1.0), c2_mask,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a3_p2_d", "Fixes Risk: v1 slot mismatch  |  Waiting in queue",
-        c2_r.x + 12.0, c2_r.y + 53.0, 15.0, 9.3, ui.FACE_REGULAR, color_secondary(1.0), c2_mask,
-    )
-    let qbtn = ui.Rect.new(c2_r.x + 12.0, c2_r.y + 79.0, 84.0, 25.0)
-    let qmask = bloodshot.draw_panel(mut v, "a3_qbtn", qbtn, bloodshot.PanelSpec {
-        radius: 6.0, fill: color_panel(1.0), border: color_amber(0.55), border_w: 1.0,
-    })
-    draw_line_centered(
-        mut v, mut stage, "a3_qbtnt", "Approve",
-        qbtn, 9.6, ui.FACE_SEMIBOLD, color_amber_ink(1.0), qmask,
-    )
-
-    // RIGHT COLUMN: Active tasks waiting for proof (`x: 490..896`)
-    let right_r = ui.Rect.new(win.x + 442.0, STAGE_Y + 48.0, 406.0, 314.0)
-    let rmask = bloodshot.draw_panel(mut v, "a3_right", right_r, bloodshot.PanelSpec {
-        radius: 10.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
-    })
-    draw_line_cy(
-        mut v, mut stage, "a3_rh", "Active tasks waiting for proof",
-        right_r.x + 14.0, right_r.y + 10.0, 18.0, 11.8, ui.FACE_BOLD, color_ink(1.0), rmask,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a3_rs", "Tasks move to Done only with a commit, PR, or document link.",
-        right_r.x + 14.0, right_r.y + 30.0, 15.0, 9.6, ui.FACE_REGULAR, color_secondary(1.0), rmask,
-    )
-
-    let tk_r = ui.Rect.new(right_r.x + 12.0, right_r.y + 54.0, right_r.w - 24.0, 246.0)
-    let tk_bd = if done_u > 0.5 {
-        color_emerald(0.85)
-    } else if blocked_u > 0.3 {
-        color_crimson(0.85)
+    // Giant focused Review & Proof Card (`x: 78..882, y: 116..398, w: 804, h: 282`)
+    let card_r = ui.Rect.new(78.0, 116.0, 804.0, 282.0)
+    let card_bd = if done_u > 0.5 {
+        color_emerald(0.95)
+    } else if blocked_u > 0.25 {
+        color_crimson(0.95)
+    } else if approved_u > 0.5 {
+        color_sky(0.85)
     } else {
-        color_border(1.0)
+        color_amber(0.85)
     }
-    let tk_mask = bloodshot.draw_panel(mut v, "a3_tk", tk_r, bloodshot.PanelSpec {
-        radius: 9.0, fill: color_card(1.0), border: tk_bd, border_w: 1.0,
+    let cmask = bloodshot.draw_panel(mut v, "a3_card", card_r, bloodshot.PanelSpec {
+        radius: 14.0, fill: color_card(1.0), border: card_bd, border_w: 1.0,
     })
 
-    let act_a = 1.0 - done_u
-    if act_a > 0.01 {
-        let _ = draw_badge_pill(mut v, mut stage, "a3_tk_act", "Active task", BadgePillSpec {
-            x: tk_r.x + 12.0, y: tk_r.y + 10.0, height: 16.0, font_pt: 8.8,
-            fill: color_sky_fill(act_a), border: color_sky(0.55 * act_a), ink: color_sky_ink(act_a),
+    // Row 1 (`y: 132..164`): Large status badge (`14.5pt`) + AI author (`14pt`)
+    let st_rev_a = 1.0 - approved_u
+    let st_act_a = std.num.min<f32>(approved_u, 1.0 - done_u)
+    if st_rev_a > 0.01 {
+        let _ = draw_badge_pill(mut v, mut stage, "a3_st0", "Needs review", BadgePillSpec {
+            x: card_r.x + 24.0, y: card_r.y + 18.0, height: 30.0, font_pt: 14.5,
+            fill: color_amber_fill(st_rev_a), border: color_amber(0.75 * st_rev_a), ink: color_amber_ink(st_rev_a),
+        })
+    }
+    if st_act_a > 0.01 {
+        let _ = draw_badge_pill(mut v, mut stage, "a3_st1", "Active task", BadgePillSpec {
+            x: card_r.x + 24.0, y: card_r.y + 18.0, height: 30.0, font_pt: 14.5,
+            fill: color_sky_fill(st_act_a), border: color_sky(0.75 * st_act_a), ink: color_sky_ink(st_act_a),
         })
     }
     if done_u > 0.01 {
-        let _ = draw_badge_pill(mut v, mut stage, "a3_tk_dn", "Done (proof verified)", BadgePillSpec {
-            x: tk_r.x + 12.0, y: tk_r.y + 10.0, height: 16.0, font_pt: 8.8,
-            fill: color_emerald_fill(done_u), border: color_emerald(0.65 * done_u), ink: color_emerald_ink(done_u),
+        let _ = draw_badge_pill(mut v, mut stage, "a3_st2", "Done (proof verified)", BadgePillSpec {
+            x: card_r.x + 24.0, y: card_r.y + 18.0, height: 30.0, font_pt: 14.5,
+            fill: color_emerald_fill(done_u), border: color_emerald(0.85 * done_u), ink: color_emerald_ink(done_u),
         })
     }
 
     draw_line_cy(
-        mut v, mut stage, "a3_tk_t", "Resize inventory slots with save_version 2",
-        tk_r.x + 12.0, tk_r.y + 33.0, 17.0, 10.8, ui.FACE_SEMIBOLD, color_ink(1.0), tk_mask,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a3_tk_r", "Follows Decision: bump save_version = 2  |  Owner: Antigravity",
-        tk_r.x + 12.0, tk_r.y + 53.0, 15.0, 9.3, ui.FACE_REGULAR, color_secondary(1.0), tk_mask,
+        mut v, mut stage, "a3_auth", "Suggested by Claude   |   Targets Save store",
+        card_r.right() - 348.0, card_r.y + 18.0, 30.0, 14.0, ui.FACE_MEDIUM, color_secondary(1.0), cmask,
     )
 
-    // Deliverable proof input box (`y: 218..246`)
-    let proof_in_u = fade_in_at(t_ns, bloodshot.ms(36750), bloodshot.ms(260))
-    let inp_r = ui.Rect.new(tk_r.x + 12.0, tk_r.y + 76.0, tk_r.w - 24.0, 28.0)
-    let inp_bd = if proof_in_u > 0.1 { color_sky(0.85) } else if blocked_u > 0.2 { color_crimson(0.85) } else { color_border(1.0) }
-    let inp_mask = bloodshot.draw_panel(mut v, "a3_inp", inp_r, bloodshot.PanelSpec {
-        radius: 6.0, fill: color_obsidian(1.0), border: inp_bd, border_w: 1.0,
+    // Row 2 (`y: 176..212`): Giant 23.5pt (`47px`) Task Title
+    draw_line_cy(
+        mut v, mut stage, "a3_title", "Back up v1 saves and bump save_version to 2",
+        card_r.x + 24.0, card_r.y + 62.0, 34.0, 23.0, ui.FACE_BOLD, color_ink(1.0), cmask,
+    )
+
+    // Row 3 (`y: 224..274`): Deliverable Proof Input Box (`h: 48pt`)
+    let inp_r = ui.Rect.new(card_r.x + 24.0, card_r.y + 110.0, card_r.w - 48.0, 48.0)
+    let inp_bd = if proof_in_u > 0.1 {
+        color_emerald(0.90)
+    } else if blocked_u > 0.2 {
+        color_crimson(0.95)
+    } else {
+        color_border(1.0)
+    }
+    let imask = bloodshot.draw_panel(mut v, "a3_inp", inp_r, bloodshot.PanelSpec {
+        radius: 9.0, fill: color_obsidian(1.0), border: inp_bd, border_w: 1.0,
     })
 
     let ph_a = 1.0 - fade_in_at(t_ns, bloodshot.ms(36480), bloodshot.ms(240))
     if ph_a > 0.01 {
         draw_line_cy(
-            mut v, mut stage, "a3_inp_ph", "Proof link (commit SHA, PR URL, or doc path)...",
-            inp_r.x + 10.0, inp_r.y, inp_r.h, 9.5, ui.FACE_MONO, color_muted(ph_a), inp_mask,
+            mut v, mut stage, "a3_ph", "Deliverable proof: empty (attach commit SHA, PR, or doc)",
+            inp_r.x + 16.0, inp_r.y, inp_r.h, 15.5, ui.FACE_MONO, color_muted(ph_a), imask,
         )
     }
     if proof_in_u > 0.01 {
         draw_line_cy(
-            mut v, mut stage, "a3_inp_val", "commit:daeb6e0 (v2 save store migration)",
-            inp_r.x + 10.0, inp_r.y, inp_r.h, 9.8, ui.FACE_MONO, color_emerald_ink(proof_in_u), inp_mask,
+            mut v, mut stage, "a3_val", "commit:daeb6e0  (verified v2 save store test)",
+            inp_r.x + 16.0, inp_r.y, inp_r.h, 16.5, ui.FACE_MONO, color_emerald_ink(proof_in_u), imask,
         )
     }
 
-    // Complete button (`y: 258..284`)
-    let _ = typed_u
-    let mk_press = std.num.max<f32>(click_pulse(t_ns, bloodshot.ms(34600)), click_pulse(t_ns, bloodshot.ms(37700)))
-    let mbtn = ui.Rect.new(tk_r.x + 12.0, tk_r.y + 114.0 + mk_press * 0.8, 168.0, 26.0)
-    let mfill = bloodshot.mix_color(color_cobalt_cta(1.0), color_emerald_fill(1.0), done_u)
-    let mbd = bloodshot.mix_color(color_sky(0.6), color_emerald(0.8), done_u)
-    let mmask = bloodshot.draw_panel(mut v, "a3_mbtn", mbtn, bloodshot.PanelSpec {
-        radius: 6.0, fill: mfill, border: mbd, border_w: 1.0,
-    })
-    let lbl_mark_a = 1.0 - fade_in_at(t_ns, bloodshot.ms(36600), bloodshot.ms(220))
-    let lbl_att_a = alpha_window(t_ns, bloodshot.ms(36840), bloodshot.ms(37680), bloodshot.ms(220))
-    if lbl_mark_a > 0.01 {
+    // Row 4 (`y: 290..380`): Giant CTA Button on left (`x: 102..314`) + Large Status/Gate Banner on right (`x: 332..858`)
+    let approve_phase_a = 1.0 - proof_phase_u
+    let app_press = click_pulse(t_ns, bloodshot.ms(29800))
+
+    if st_rev_a > 0.01 {
+        let abtn = ui.Rect.new(card_r.x + 24.0, card_r.y + 178.0 + app_press * 1.0, 208.0, 52.0)
+        let amask = bloodshot.draw_panel(mut v, "a3_abtn", abtn, bloodshot.PanelSpec {
+            radius: 10.0, fill: color_amber_ink(st_rev_a),
+        })
         draw_line_centered(
-            mut v, mut stage, "a3_mbtnt0", "Mark done",
-            mbtn, 9.8, ui.FACE_SEMIBOLD, color_ink(lbl_mark_a), mmask,
+            mut v, mut stage, "a3_abtnt", "Approve draft",
+            abtn, 17.5, ui.FACE_BOLD, color_obsidian(st_rev_a), amask,
         )
-    }
-    if lbl_att_a > 0.01 {
+
+        let dbtn = ui.Rect.new(card_r.x + 246.0, card_r.y + 178.0, 136.0, 52.0)
+        let dmask = bloodshot.draw_panel(mut v, "a3_dbtn", dbtn, bloodshot.PanelSpec {
+            radius: 10.0, fill: color_panel(st_rev_a), border: color_border(st_rev_a), border_w: 1.0,
+        })
         draw_line_centered(
-            mut v, mut stage, "a3_mbtnt1", "Attach proof and finish",
-            mbtn, 9.8, ui.FACE_SEMIBOLD, color_ink(lbl_att_a), mmask,
-        )
-    }
-    if done_u > 0.01 {
-        draw_line_centered(
-            mut v, mut stage, "a3_mbtnt2", "Completed with proof",
-            mbtn, 9.8, ui.FACE_SEMIBOLD, color_ink(done_u), mmask,
+            mut v, mut stage, "a3_dbtnt", "Discard",
+            dbtn, 16.5, ui.FACE_MEDIUM, color_secondary(st_rev_a), dmask,
         )
     }
 
-    // Blocked alert (`34.62s .. 37.68s`)
-    if blocked_u > 0.01 {
-        let blk_r = ui.Rect.new(tk_r.x + 12.0, tk_r.y + 150.0, tk_r.w - 24.0, 82.0)
-        let bkm = bloodshot.draw_panel(mut v, "a3_blk", blk_r, bloodshot.PanelSpec {
-            radius: 8.0, fill: color_crimson_fill(blocked_u), border: color_crimson(0.85 * blocked_u), border_w: 1.0,
+    let approved_banner_a = alpha_window(t_ns, bloodshot.ms(29820), bloodshot.ms(33520), bloodshot.ms(220))
+    let _ = approve_phase_a
+    if approved_banner_a > 0.01 {
+        let aban = ui.Rect.new(card_r.x + 24.0, card_r.y + 176.0, card_r.w - 48.0, 82.0)
+        let abm = bloodshot.draw_panel(mut v, "a3_aban", aban, bloodshot.PanelSpec {
+            radius: 10.0, fill: color_emerald_fill(approved_banner_a), border: color_emerald(0.85 * approved_banner_a), border_w: 1.0,
         })
-        let _ = draw_badge_pill(mut v, mut stage, "a3_blk_p", "Deliverable required", BadgePillSpec {
-            x: blk_r.x + 10.0, y: blk_r.y + 9.0, height: 16.0, font_pt: 8.8,
-            fill: color_obsidian(0.8 * blocked_u), border: color_crimson(0.7 * blocked_u), ink: color_crimson_ink(blocked_u),
+        let pw = draw_badge_pill(mut v, mut stage, "a3_apill", "Approved", BadgePillSpec {
+            x: aban.x + 18.0, y: aban.y + 26.0, height: 28.0, font_pt: 14.0,
+            fill: color_obsidian(0.8 * approved_banner_a), border: color_emerald(0.75 * approved_banner_a), ink: color_emerald_ink(approved_banner_a),
         })
         draw_line_cy(
-            mut v, mut stage, "a3_blk_1", "Rule check blocked status change to Done.",
-            blk_r.x + 10.0, blk_r.y + 31.0, 16.0, 10.0, ui.FACE_SEMIBOLD, color_ink(blocked_u), bkm,
-        )
-        draw_line_cy(
-            mut v, mut stage, "a3_blk_2", "Attach a commit SHA, pull request URL, or document link first.",
-            blk_r.x + 10.0, blk_r.y + 51.0, 16.0, 9.3, ui.FACE_REGULAR, color_crimson_ink(blocked_u), bkm,
+            mut v, mut stage, "a3_atxt", "Promoted from inbox to active project memory.",
+            aban.x + 32.0 + pw, aban.y, aban.h, 18.5, ui.FACE_BOLD, color_ink(approved_banner_a), abm,
         )
     }
 
-    // Proof verified banner (`37.72s .. 42.0s`)
-    if done_u > 0.01 {
-        let ok_r = ui.Rect.new(tk_r.x + 12.0, tk_r.y + 150.0, tk_r.w - 24.0, 82.0)
-        let okm = bloodshot.draw_panel(mut v, "a3_ok", ok_r, bloodshot.PanelSpec {
-            radius: 8.0, fill: color_emerald_fill(done_u), border: color_emerald(0.85 * done_u), border_w: 1.0,
+    if proof_phase_u > 0.01 {
+        let mk_press = std.num.max<f32>(click_pulse(t_ns, bloodshot.ms(34600)), click_pulse(t_ns, bloodshot.ms(37700)))
+        let mbtn = ui.Rect.new(card_r.x + 24.0, card_r.y + 182.0 + mk_press * 1.0, 212.0, 56.0)
+        let mfill = bloodshot.mix_color(color_cobalt_cta(proof_phase_u), color_emerald_fill(proof_phase_u), done_u)
+        let mbd = bloodshot.mix_color(color_sky(0.8 * proof_phase_u), color_emerald(0.9 * proof_phase_u), done_u)
+        let mmask = bloodshot.draw_panel(mut v, "a3_mbtn", mbtn, bloodshot.PanelSpec {
+            radius: 10.0, fill: mfill, border: mbd, border_w: 1.0,
         })
-        let _ = draw_badge_pill(mut v, mut stage, "a3_ok_p", "Deliverable linked", BadgePillSpec {
-            x: ok_r.x + 10.0, y: ok_r.y + 9.0, height: 16.0, font_pt: 8.8,
-            fill: color_obsidian(0.75 * done_u), border: color_emerald(0.7 * done_u), ink: color_emerald_ink(done_u),
-        })
-        draw_line_cy(
-            mut v, mut stage, "a3_ok_1", "Linked commit daeb6e0 and marked task Done.",
-            ok_r.x + 10.0, ok_r.y + 31.0, 16.0, 10.0, ui.FACE_SEMIBOLD, color_ink(done_u), okm,
-        )
-        draw_line_cy(
-            mut v, mut stage, "a3_ok_2", "Every future AI session can verify exact shipped proof.",
-            ok_r.x + 10.0, ok_r.y + 51.0, 16.0, 9.3, ui.FACE_REGULAR, color_emerald_ink(done_u), okm,
-        )
+
+        let l0_a = std.num.min<f32>(proof_phase_u, 1.0 - fade_in_at(t_ns, bloodshot.ms(36600), bloodshot.ms(220)))
+        let l1_a = alpha_window(t_ns, bloodshot.ms(36840), bloodshot.ms(37680), bloodshot.ms(200))
+        if l0_a > 0.01 {
+            draw_line_centered(
+                mut v, mut stage, "a3_ml0", "Mark done",
+                mbtn, 17.5, ui.FACE_BOLD, color_ink(l0_a), mmask,
+            )
+        }
+        if l1_a > 0.01 {
+            draw_line_centered(
+                mut v, mut stage, "a3_ml1", "Finish with proof",
+                mbtn, 17.0, ui.FACE_BOLD, color_ink(l1_a), mmask,
+            )
+        }
+        if done_u > 0.01 {
+            draw_line_centered(
+                mut v, mut stage, "a3_ml2", "Verified done",
+                mbtn, 17.5, ui.FACE_BOLD, color_emerald_ink(done_u), mmask,
+            )
+        }
+
+        if blocked_u > 0.01 {
+            let blk = ui.Rect.new(card_r.x + 252.0, card_r.y + 174.0, card_r.w - 276.0, 88.0)
+            let bkm = bloodshot.draw_panel(mut v, "a3_blk", blk, bloodshot.PanelSpec {
+                radius: 10.0, fill: color_crimson_fill(blocked_u), border: color_crimson(0.95 * blocked_u), border_w: 1.0,
+            })
+            let _ = draw_badge_pill(mut v, mut stage, "a3_blkp", "Deliverable required", BadgePillSpec {
+                x: blk.x + 16.0, y: blk.y + 12.0, height: 26.0, font_pt: 13.5,
+                fill: color_obsidian(0.85 * blocked_u), border: color_crimson(0.8 * blocked_u), ink: color_crimson_ink(blocked_u),
+            })
+            draw_line_cy(
+                mut v, mut stage, "a3_blkt", "Attach a commit, PR, or doc link first.",
+                blk.x + 16.0, blk.y + 46.0, 28.0, 18.0, ui.FACE_BOLD, color_ink(blocked_u), bkm,
+            )
+        }
+
+        if done_u > 0.01 {
+            let ok = ui.Rect.new(card_r.x + 252.0, card_r.y + 174.0, card_r.w - 276.0, 88.0)
+            let okm = bloodshot.draw_panel(mut v, "a3_ok", ok, bloodshot.PanelSpec {
+                radius: 10.0, fill: color_emerald_fill(done_u), border: color_emerald(0.95 * done_u), border_w: 1.0,
+            })
+            let _ = draw_badge_pill(mut v, mut stage, "a3_okp", "Proof attached", BadgePillSpec {
+                x: ok.x + 16.0, y: ok.y + 12.0, height: 26.0, font_pt: 13.5,
+                fill: color_obsidian(0.8 * done_u), border: color_emerald(0.8 * done_u), ink: color_emerald_ink(done_u),
+            })
+            draw_line_cy(
+                mut v, mut stage, "a3_okt", "Marked done with commit daeb6e0.",
+                ok.x + 16.0, ok.y + 46.0, 28.0, 18.5, ui.FACE_BOLD, color_ink(done_u), okm,
+            )
+        }
     }
 
-    // Vector macOS cursor
+    // Oversized Screen Studio vector cursor (`scale: 1.50`)
     let sk = bloodshot.Sketch.new()
     let cpos = act3_cursor_pos(t_ns)
     let down = std.num.max<f32>(
-        click_pulse(t_ns, bloodshot.ms(29800)),
+        app_press,
         std.num.max<f32>(click_pulse(t_ns, bloodshot.ms(34600)), click_pulse(t_ns, bloodshot.ms(37700))),
     )
     let r1 = click_ripple(t_ns, bloodshot.ms(29800))
     let r2 = click_ripple(t_ns, bloodshot.ms(34600))
     let r3 = click_ripple(t_ns, bloodshot.ms(37700))
     let rip_p = if r3 > 0.0 { r3 } else if r2 > 0.0 { r2 } else { r1 }
-    let rip_c = if r3 > 0.0 { color_emerald(0.9) } else if r2 > 0.0 { color_crimson(0.9) } else { color_amber(0.9) }
+    let rip_c = if r3 > 0.0 { color_emerald(0.95) } else if r2 > 0.0 { color_crimson(0.95) } else { color_amber(0.95) }
     bloodshot.draw_cursor(mut sk, bloodshot.CursorKind.Arrow, bloodshot.CursorSpec {
-        x: cpos.x, y: cpos.y, scale: 1.05, click_down: down,
+        x: cpos.x, y: cpos.y, scale: 1.50, click_down: down,
         ripple_progress: rip_p, ripple_color: rip_c, alpha: 1.0,
     })
-    v.canvas("a3_cur", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+    v.canvas("a3_sk", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
 }

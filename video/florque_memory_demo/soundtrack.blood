@@ -98,9 +98,10 @@ priv fn populate_ui_foley(mut foley: audio.sfx.Track) {
     foley.tap(bloodshot.ms(5680), 185.0, 0.62, 68.0, 0.35, 0.25, 0.36)
     foley.tap(bloodshot.ms(5810), 146.0, 0.58, 76.0, 0.30, 0.25, 0.34)
 
-    // Act 2 (11.0s): snap into structured 4-column Memory Map, click Save store (14.1s), click Show what breaks (19.6s).
+    // Act 2 (11.0s): snap into 4-column Memory Map, 2x zoom sweep at 13.4s, click Save store (14.1s), click Show what breaks (19.6s).
     foley.sweep(bloodshot.ms(10960), 240.0, 520.0, 1680.0, 2.2, -0.30, 0.25, 0.22)
     foley.sub_lock(bloodshot.sec(11.02), 118.0, 52.0, 96.0, 0.34)
+    foley.sweep(bloodshot.ms(13360), 220.0, 620.0, 1920.0, 2.4, 0.25, -0.15, 0.20)
 
     foley.mouse_click(bloodshot.ms(14100), 0.18, 0.34)
     foley.chime(bloodshot.ms(14140), 587.33, 280.0, 0.22, 0.18, 0.22)

@@ -6,9 +6,11 @@ Florque Memory (`mem`) stores project plans, system architecture, and custom dom
 
 | Guide | Who it is for | What it covers |
 |---|---|---|
+| [Build, run, and verification guide](./BUILD_AND_RUN_GUIDE.md) | Anyone running or testing this repo locally | Building `dist/mem` and `dist/Florque Studio.app`, launching the native Metal desktop app, running `make serve` or zero-server `ui/studio.html`, watching `video/florque-memory-demo.mp4`, and running `make check-all` |
 | [Quickstart for non-technical users](./QUICKSTART_NON_TECHNICAL.md) | Writers, marketers, researchers, product managers | Drag `Florque-Memory.mcpb` into Claude Desktop, enable the Antigravity plugin, or connect a ChatGPT Custom GPT with plain-English prompts and the visual app |
 | [Developer guide](./DEVELOPER_GUIDE.md) | Software engineers and multi-agent teams | `npx` and `curl` installation, pinned Blood `v0.0.26` builds with `mise` and `Makefile`, `graph.jsonl` 3-way Git merges, progressive drafts, hybrid search, and HTTP/SSE endpoints |
 | [Schema cookbook](./SCHEMA_COOKBOOK.md) | Anyone modeling custom subjects | Custom types, fields, links, rules, and task bridges across five complete YAML recipes |
+| [Engineering blueprint (HTML)](./BLUEPRINT.html) and [Markdown](./BLUEPRINT.md) | Architects and reviewers | Self-contained offline architecture walkthrough, benchmark charts, embedded live visual app, and searchable `.blood` source browser |
 
 ## Packaging and bundles (`../packaging/`)
 

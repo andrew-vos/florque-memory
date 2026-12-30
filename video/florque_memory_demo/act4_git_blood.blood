@@ -1,5 +1,5 @@
-/// Act 4 (0:42 to 0:53): split-screen showing deterministic 1-line `graph.jsonl` records in Git
-/// beside the `1.11 MB` zero-Python native Blood binary running `3.2 ms` queries.
+/// Act 4 (0:42 to 0:53): large `38pt` hero metrics (`1.11 MB`, `3.2 ms`, `0 Python`) above clean,
+/// zoomed `14.5-16.5pt` `git diff graph.jsonl` and `$ mem context` split cards.
 namespace bloodshot.florque_memory_demo
 
 priv fn draw_act_git_blood(
@@ -7,205 +7,125 @@ priv fn draw_act_git_blood(
     mut stage: bloodshot.Stage,
     t_ns: u64,
 ) {
-    // LEFT PANE: Git diff on `.agents/memory/graph.jsonl` (`x: 48..472, y: 48..422`)
-    let git_r = ui.Rect.new(STAGE_X, STAGE_Y, 424.0, STAGE_H)
-    bloodshot.draw_elevation_rims(mut v, "a4_grim", git_r, bloodshot.ElevationRimSpec {
-        radius: 10.0, rim_color: ui.Color.srgb(0u8, 0u8, 4u8, 1.0), max_alpha: 0.34,
-    })
-    let gmask = bloodshot.draw_panel(mut v, "a4_git", git_r, bloodshot.PanelSpec {
-        radius: 10.0, fill: color_canvas(1.0), border: color_border(1.0), border_w: 1.0,
-    })
+    // TOP HERO METRICS ROW (`y: 48..154, h: 106pt`, 3 cards of `w = 276pt`, `gap = 18pt`)
+    let stat_heads: [str; 3] = ["1.11 MB", "3.2 ms", "0 Python"]
+    let stat_subs: [str; 3] = ["Single Blood binary", "Hybrid graph search", "No venv or Docker"]
+    let stat_cols: [ui.Color; 3] = [color_sky_ink(1.0), color_emerald_ink(1.0), color_amber_ink(1.0)]
 
-    let ghdr = ui.Rect.new(git_r.x + 1.0, git_r.y + 1.0, git_r.w - 2.0, 28.0)
-    let gh_mask = bloodshot.draw_panel(mut v, "a4_ghdr", ghdr, bloodshot.PanelSpec {
-        radius: 9.0, fill: color_panel(1.0),
-    })
-    let _ = bloodshot.draw_panel(
-        mut v, "a4_ghsq",
-        ui.Rect.new(ghdr.x, ghdr.bottom() - 8.0, ghdr.w, 8.0),
-        bloodshot.PanelSpec { fill: color_panel(1.0) },
-    )
-    let _ = bloodshot.draw_panel(
-        mut v, "a4_ghdiv",
-        ui.Rect.new(ghdr.x, ghdr.bottom(), ghdr.w, 1.0),
-        bloodshot.PanelSpec { fill: color_border(1.0) },
-    )
-    draw_dot(mut v, "a4_gd0", git_r.x + 14.0, ghdr.y + 14.0, 3.2, bloodshot.kit_traffic_red(1.0))
-    draw_dot(mut v, "a4_gd1", git_r.x + 24.0, ghdr.y + 14.0, 3.2, bloodshot.kit_traffic_yellow(1.0))
-    draw_dot(mut v, "a4_gd2", git_r.x + 34.0, ghdr.y + 14.0, 3.2, bloodshot.kit_traffic_green(1.0))
-    draw_line_cy(
-        mut v, mut stage, "a4_gpath", "git diff .agents/memory/graph.jsonl",
-        git_r.x + 50.0, ghdr.y, ghdr.h, 10.2, ui.FACE_MONO, color_ink(1.0), gh_mask,
-    )
-    let _ = draw_badge_pill(mut v, mut stage, "a4_gutf", "sorted JSONL", BadgePillSpec {
-        x: git_r.right() - 88.0, y: ghdr.y + 6.0, height: 16.0, font_pt: 8.5,
-        fill: color_card(1.0), border: color_border(1.0), ink: color_secondary(1.0),
-    })
-
-    // Sorted 1-line JSONL records + green `+` additions
-    let base_lines: [str; 4] = [
-        "  {\"_type\":\"meta\",\"schema\":2,\"ontology\":\"software\"}",
-        "  {\"_type\":\"node\",\"id\":\"comp-save\",\"class\":\"Component\"}",
-        "  {\"_type\":\"node\",\"id\":\"dec-v2\",\"title\":\"Bump save_version\"}",
-        "  {\"_type\":\"edge\",\"src\":\"dec-v2\",\"rel\":\"affects\",\"dst\":\"comp-save\"}",
-    ]
-    for i in 0u64..4u64 {
-        let ry = git_r.y + 38.0 + i.to_f32() * 24.0
-        draw_line_cy(
-            mut v, mut stage, "a4_gl_${i}", base_lines[i],
-            git_r.x + 12.0, ry, 20.0, 9.1, ui.FACE_MONO, color_secondary(1.0), gmask,
+    for s in 0u64..3u64 {
+        let sx = STAGE_X + s.to_f32() * 294.0
+        let sr = ui.Rect.new(sx, STAGE_Y, 276.0, 106.0)
+        bloodshot.draw_elevation_rims(mut v, "a4_sr_${s}", sr, bloodshot.ElevationRimSpec {
+            radius: 12.0, rim_color: ui.Color.srgb(0u8, 0u8, 4u8, 1.0), max_alpha: 0.34,
+        })
+        let smask = bloodshot.draw_panel(mut v, "a4_st_${s}", sr, bloodshot.PanelSpec {
+            radius: 12.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
+        })
+        draw_line_centered(
+            mut v, mut stage, "a4_sth_${s}", stat_heads[s],
+            ui.Rect.new(sr.x + 10.0, sr.y + 14.0, sr.w - 20.0, 44.0),
+            36.0, ui.FACE_BOLD, stat_cols[s], smask,
+        )
+        draw_line_centered(
+            mut v, mut stage, "a4_sts_${s}", stat_subs[s],
+            ui.Rect.new(sr.x + 10.0, sr.y + 64.0, sr.w - 20.0, 26.0),
+            15.0, ui.FACE_MEDIUM, color_secondary(1.0), smask,
         )
     }
 
-    let diff_a = fade_in_at(t_ns, bloodshot.ms(42400), bloodshot.ms(260))
+    // BOTTOM LEFT CARD: Zoomed `git diff graph.jsonl` (`x: 48..471, y: 170..414, w: 423, h: 244`)
+    let git_r = ui.Rect.new(STAGE_X, 170.0, 423.0, 244.0)
+    bloodshot.draw_elevation_rims(mut v, "a4_grim", git_r, bloodshot.ElevationRimSpec {
+        radius: 12.0, rim_color: ui.Color.srgb(0u8, 0u8, 4u8, 1.0), max_alpha: 0.34,
+    })
+    let gmask = bloodshot.draw_panel(mut v, "a4_git", git_r, bloodshot.PanelSpec {
+        radius: 12.0, fill: color_canvas(1.0), border: color_border(1.0), border_w: 1.0,
+    })
+    draw_dot(mut v, "a4_gd0", git_r.x + 18.0, git_r.y + 24.0, 4.0, bloodshot.kit_traffic_red(1.0))
+    draw_dot(mut v, "a4_gd1", git_r.x + 31.0, git_r.y + 24.0, 4.0, bloodshot.kit_traffic_yellow(1.0))
+    draw_dot(mut v, "a4_gd2", git_r.x + 44.0, git_r.y + 24.0, 4.0, bloodshot.kit_traffic_green(1.0))
+    draw_line_cy(
+        mut v, mut stage, "a4_gh", "git diff graph.jsonl",
+        git_r.x + 60.0, git_r.y + 10.0, 28.0, 16.0, ui.FACE_MONO, color_ink(1.0), gmask,
+    )
+    let _ = draw_badge_pill(mut v, mut stage, "a4_gp", "3-way merge", BadgePillSpec {
+        x: git_r.right() - 122.0, y: git_r.y + 12.0, height: 24.0, font_pt: 12.5,
+        fill: color_violet_fill(1.0), border: color_violet(0.60), ink: color_violet_ink(1.0),
+    })
+
+    draw_line_cy(
+        mut v, mut stage, "a4_gl0", "  {\"id\":\"save-store\",\"kind\":\"Component\"}",
+        git_r.x + 14.0, git_r.y + 54.0, 26.0, 13.8, ui.FACE_MONO, color_secondary(1.0), gmask,
+    )
+
+    let diff_a = fade_in_at(t_ns, bloodshot.ms(42350), bloodshot.ms(260))
     if diff_a > 0.01 {
         let add_lines: [str; 3] = [
-            "+ {\"_type\":\"node\",\"id\":\"prf-daeb6e0\",\"uri\":\"commit:daeb6e0\"}",
-            "+ {\"_type\":\"node\",\"id\":\"wi-slots\",\"status\":\"done\"}",
-            "+ {\"_type\":\"edge\",\"src\":\"wi-slots\",\"rel\":\"produces\",\"dst\":\"prf-daeb6e0\"}",
+            "+ {\"id\":\"prf-daeb6e0\",\"uri\":\"daeb6e0\"}",
+            "+ {\"id\":\"wi-slots\",\"status\":\"done\"}",
+            "+ {\"rel\":\"produces\",\"dst\":\"prf-daeb6e0\"}",
         ]
         for j in 0u64..3u64 {
-            let ry = git_r.y + 138.0 + j.to_f32() * 26.0
-            let row_r = ui.Rect.new(git_r.x + 10.0, ry, git_r.w - 20.0, 22.0)
-            let rmask = bloodshot.draw_panel(mut v, "a4_add_bg_${j}", row_r, bloodshot.PanelSpec {
-                radius: 5.0, fill: color_emerald_fill(0.85 * diff_a), border: color_emerald(0.45 * diff_a), border_w: 1.0,
+            let ry = git_r.y + 92.0 + j.to_f32() * 44.0
+            let row_r = ui.Rect.new(git_r.x + 12.0, ry, git_r.w - 24.0, 36.0)
+            let rmask = bloodshot.draw_panel(mut v, "a4_add_${j}", row_r, bloodshot.PanelSpec {
+                radius: 7.0, fill: color_emerald_fill(0.90 * diff_a), border: color_emerald(0.55 * diff_a), border_w: 1.0,
             })
             draw_line_cy(
-                mut v, mut stage, "a4_add_t_${j}", add_lines[j],
-                row_r.x + 6.0, row_r.y, row_r.h, 8.9, ui.FACE_MONO, color_emerald_ink(diff_a), rmask,
+                mut v, mut stage, "a4_addt_${j}", add_lines[j],
+                row_r.x + 10.0, row_r.y, row_r.h, 13.8, ui.FACE_MONO, color_emerald_ink(diff_a), rmask,
             )
         }
     }
 
-    // Semantic 3-way Git merge driver card inside left pane (`y: 274..410`)
-    let mrg_r = ui.Rect.new(git_r.x + 12.0, git_r.y + 230.0, git_r.w - 24.0, 130.0)
-    let mmask = bloodshot.draw_panel(mut v, "a4_mrg", mrg_r, bloodshot.PanelSpec {
-        radius: 8.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
-    })
-    let _ = draw_badge_pill(mut v, mut stage, "a4_mpill", "Built for Git branches", BadgePillSpec {
-        x: mrg_r.x + 12.0, y: mrg_r.y + 10.0, height: 16.0, font_pt: 8.8,
-        fill: color_violet_fill(1.0), border: color_violet(0.55), ink: color_violet_ink(1.0),
-    })
-    draw_line_cy(
-        mut v, mut stage, "a4_m1", "Readable one-line diffs in pull requests",
-        mrg_r.x + 12.0, mrg_r.y + 33.0, 17.0, 10.6, ui.FACE_SEMIBOLD, color_ink(1.0), mmask,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a4_m2", "Configured in .gitattributes with mem merge-driver.",
-        mrg_r.x + 12.0, mrg_r.y + 54.0, 15.0, 9.5, ui.FACE_REGULAR, color_secondary(1.0), mmask,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a4_m3", "Parallel branch edits union cleanly and move rule",
-        mrg_r.x + 12.0, mrg_r.y + 73.0, 15.0, 9.5, ui.FACE_REGULAR, color_secondary(1.0), mmask,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a4_m4", "conflicts back to Needs review without corrupting JSON.",
-        mrg_r.x + 12.0, mrg_r.y + 91.0, 15.0, 9.5, ui.FACE_REGULAR, color_secondary(1.0), mmask,
-    )
-
-    // RIGHT PANE: Blood single-binary terminal (`x: 488..912, y: 48..316`) + Benchmark tiles (`y: 326..422`)
-    let term_r = ui.Rect.new(488.0, STAGE_Y, 424.0, 268.0)
+    // BOTTOM RIGHT CARD: Zoomed Blood CLI Terminal (`x: 489..912, y: 170..414, w: 423, h: 244`)
+    let term_r = ui.Rect.new(489.0, 170.0, 423.0, 244.0)
     bloodshot.draw_elevation_rims(mut v, "a4_trim", term_r, bloodshot.ElevationRimSpec {
-        radius: 10.0, rim_color: ui.Color.srgb(0u8, 0u8, 4u8, 1.0), max_alpha: 0.34,
+        radius: 12.0, rim_color: ui.Color.srgb(0u8, 0u8, 4u8, 1.0), max_alpha: 0.34,
     })
-    let tmask = bloodshot.draw_panel(mut v, "a4_term_bg", term_r, bloodshot.PanelSpec {
-        radius: 10.0, fill: color_obsidian(1.0), border: color_border(1.0), border_w: 1.0,
+    let tmask = bloodshot.draw_panel(mut v, "a4_term", term_r, bloodshot.PanelSpec {
+        radius: 12.0, fill: color_obsidian(1.0), border: color_border(1.0), border_w: 1.0,
     })
-    let thdr = ui.Rect.new(term_r.x + 1.0, term_r.y + 1.0, term_r.w - 2.0, 28.0)
-    let th_mask = bloodshot.draw_panel(mut v, "a4_thdr", thdr, bloodshot.PanelSpec {
-        radius: 9.0, fill: color_panel(1.0),
-    })
-    let _ = bloodshot.draw_panel(
-        mut v, "a4_thsq",
-        ui.Rect.new(thdr.x, thdr.bottom() - 8.0, thdr.w, 8.0),
-        bloodshot.PanelSpec { fill: color_panel(1.0) },
-    )
-    let _ = bloodshot.draw_panel(
-        mut v, "a4_thdiv",
-        ui.Rect.new(thdr.x, thdr.bottom(), thdr.w, 1.0),
-        bloodshot.PanelSpec { fill: color_border(1.0) },
-    )
-    draw_dot(mut v, "a4_td0", term_r.x + 14.0, thdr.y + 14.0, 3.2, bloodshot.kit_traffic_red(1.0))
-    draw_dot(mut v, "a4_td1", term_r.x + 24.0, thdr.y + 14.0, 3.2, bloodshot.kit_traffic_yellow(1.0))
-    draw_dot(mut v, "a4_td2", term_r.x + 34.0, thdr.y + 14.0, 3.2, bloodshot.kit_traffic_green(1.0))
-    draw_line_centered(
-        mut v, mut stage, "a4_tpath", "~/game-repo  (mem 0.1.0, Blood v0.0.26)",
-        thdr, 10.0, ui.FACE_MONO, color_secondary(1.0), th_mask,
-    )
-
-    let tx = term_r.x + 14.0
-    let ty0 = term_r.y + 38.0
-    let pitch: f32 = 25.0
-
+    draw_dot(mut v, "a4_td0", term_r.x + 18.0, term_r.y + 24.0, 4.0, bloodshot.kit_traffic_red(1.0))
+    draw_dot(mut v, "a4_td1", term_r.x + 31.0, term_r.y + 24.0, 4.0, bloodshot.kit_traffic_yellow(1.0))
+    draw_dot(mut v, "a4_td2", term_r.x + 44.0, term_r.y + 24.0, 4.0, bloodshot.kit_traffic_green(1.0))
     draw_line_cy(
-        mut v, mut stage, "a4_tl0", "$ ls -lh dist/mem",
-        tx, ty0, 18.0, 9.8, ui.FACE_MONO, color_ink(1.0), tmask,
+        mut v, mut stage, "a4_th", "~/game-repo",
+        term_r.x + 60.0, term_r.y + 10.0, 28.0, 16.0, ui.FACE_MONO, color_ink(1.0), tmask,
     )
-    draw_line_cy(
-        mut v, mut stage, "a4_tl1", "1.11 MB  dist/mem  (arm64 Mach-O, libSystem only)",
-        tx, ty0 + pitch, 18.0, 9.4, ui.FACE_MONO, color_secondary(1.0), tmask,
-    )
+    let _ = draw_badge_pill(mut v, mut stage, "a4_tp", "Blood v0.0.26", BadgePillSpec {
+        x: term_r.right() - 130.0, y: term_r.y + 12.0, height: 24.0, font_pt: 12.5,
+        fill: color_sky_fill(1.0), border: color_sky(0.60), ink: color_sky_ink(1.0),
+    })
 
-    let c1_a = fade_in_at(t_ns, bloodshot.ms(42950), bloodshot.ms(260))
+    let tx = term_r.x + 18.0
+    let c1_a = fade_in_at(t_ns, bloodshot.ms(42850), bloodshot.ms(260))
     if c1_a > 0.01 {
         draw_line_cy(
-            mut v, mut stage, "a4_tl2", "$ mem context comp-save",
-            tx, ty0 + pitch * 2.1, 18.0, 9.8, ui.FACE_MONO, color_ink(c1_a), tmask,
+            mut v, mut stage, "a4_tl0", "$ mem context save-store",
+            tx, term_r.y + 56.0, 26.0, 15.2, ui.FACE_MONO, color_ink(c1_a), tmask,
         )
     }
     let o1_a = fade_in_at(t_ns, bloodshot.ms(43550), bloodshot.ms(260))
     if o1_a > 0.01 {
         draw_line_cy(
-            mut v, mut stage, "a4_tl3", "ok: 2 goals, 1 rule, 2 tasks, 1 proof  (3.18 ms)",
-            tx, ty0 + pitch * 3.1, 18.0, 9.4, ui.FACE_MONO, color_emerald_ink(o1_a), tmask,
-        )
-        draw_line_cy(
-            mut v, mut stage, "a4_tl4", "rule: Bump save_version = 2 on slot change",
-            tx, ty0 + pitch * 4.0, 18.0, 9.4, ui.FACE_MONO, color_amber_ink(o1_a), tmask,
+            mut v, mut stage, "a4_tl1", "ok: 2 goals, 1 rule, 1 proof (3.18 ms)",
+            tx, term_r.y + 94.0, 26.0, 14.0, ui.FACE_MONO, color_emerald_ink(o1_a), tmask,
         )
     }
 
-    let c2_a = fade_in_at(t_ns, bloodshot.ms(44600), bloodshot.ms(260))
+    let c2_a = fade_in_at(t_ns, bloodshot.ms(44550), bloodshot.ms(260))
     if c2_a > 0.01 {
         draw_line_cy(
-            mut v, mut stage, "a4_tl5", "$ mem search \"save version\" --explain",
-            tx, ty0 + pitch * 5.1, 18.0, 9.8, ui.FACE_MONO, color_ink(c2_a), tmask,
+            mut v, mut stage, "a4_tl2", "$ mem search \"save_version\"",
+            tx, term_r.y + 144.0, 26.0, 15.2, ui.FACE_MONO, color_ink(c2_a), tmask,
         )
     }
     let o2_a = fade_in_at(t_ns, bloodshot.ms(45250), bloodshot.ms(260))
     if o2_a > 0.01 {
         draw_line_cy(
-            mut v, mut stage, "a4_tl6", "hit #1 dec-v2  bm25+graph=0.94  (3.21 ms)",
-            tx, ty0 + pitch * 6.1, 18.0, 9.4, ui.FACE_MONO, color_emerald_ink(o2_a), tmask,
-        )
-    }
-    let prompt_a = fade_in_at(t_ns, bloodshot.ms(45650), bloodshot.ms(260))
-    if prompt_a > 0.01 {
-        draw_line_cy(
-            mut v, mut stage, "a4_tl7", "$ _",
-            tx, ty0 + pitch * 7.2, 18.0, 9.8, ui.FACE_MONO, color_emerald(prompt_a), tmask,
-        )
-    }
-
-    // Three crisp Blood native binary stat tiles (`x: 488..912, y: 326..422`)
-    let stat_heads: [str; 3] = ["1.11 MB", "3.2 ms", "0 Python"]
-    let stat_subs: [str; 3] = ["single Blood binary", "hybrid graph search", "no venv or Docker"]
-    let stat_cols: [ui.Color; 3] = [color_sky_ink(1.0), color_emerald_ink(1.0), color_amber_ink(1.0)]
-    for s in 0u64..3u64 {
-        let sx = 488.0 + s.to_f32() * 144.0
-        let sr = ui.Rect.new(sx, STAGE_Y + 278.0, 136.0, 96.0)
-        let smask = bloodshot.draw_panel(mut v, "a4_st_${s}", sr, bloodshot.PanelSpec {
-            radius: 9.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
-        })
-        draw_line_centered(
-            mut v, mut stage, "a4_sth_${s}", stat_heads[s],
-            ui.Rect.new(sr.x + 6.0, sr.y + 18.0, sr.w - 12.0, 28.0),
-            16.5, ui.FACE_BOLD, stat_cols[s], smask,
-        )
-        draw_line_centered(
-            mut v, mut stage, "a4_sts_${s}", stat_subs[s],
-            ui.Rect.new(sr.x + 6.0, sr.y + 52.0, sr.w - 12.0, 20.0),
-            9.6, ui.FACE_MEDIUM, color_secondary(1.0), smask,
+            mut v, mut stage, "a4_tl3", "hit #1 ADR-07  score 0.94 (3.21 ms)",
+            tx, term_r.y + 182.0, 26.0, 14.0, ui.FACE_MONO, color_amber_ink(o2_a), tmask,
         )
     }
 }

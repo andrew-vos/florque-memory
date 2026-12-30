@@ -1,18 +1,21 @@
-# Zero-Python, pinned Blood v0.0.26 developer workflow for florque-memory.
-# Run `mise run setup` once to fetch the SHA-256-verified Blood 0.0.26 compiler into `.toolchain/`,
-# then `mise run build` to produce the standalone <1.5 MB native `dist/mem` binary.
+# Zero-Python, pinned Blood v0.0.26 task configuration for florque-memory.
+# Run `mise run help` to list every build, native desktop, web server, video, and check target.
 
 [env]
 BLOOD_VERSION = "0.0.26"
 BLOOD_CACHE_DIR = "/tmp/florque-blood-cache-0.0.26"
 PATH = "{{config_root}}/.toolchain/blood-0.0.26:{{config_root}}/dist:{{env.PATH}}"
 
+[tasks.help]
+description = "List all available build, app, server, video, and check commands"
+run = "make help"
+
 [tasks.setup]
 description = "Download and SHA-256-verify the pinned Blood 0.0.26 compiler into .toolchain/"
 run = "make setup"
 
 [tasks.check]
-description = "Run incremental Blood type & ownership checking (<10ms warm)"
+description = "Run Blood type, ownership, and bloodshot frame verification"
 run = "make check"
 
 [tasks.lint]
@@ -20,21 +23,49 @@ description = "Run Blood soundness, style, and dead-code lints"
 run = "make lint"
 
 [tasks.test]
-description = "Run unit, MemFs integration, and shrinking property-based tests natively"
+description = "Run all 11 native Blood unit, MemFs integration, and property test suites"
 run = "make test"
 
+[tasks.check-all]
+description = "Run check, lint, test, desktop bundle build, and empty-/tmp binary smoke test"
+run = "make check-all"
+
 [tasks.build]
-description = "Compile standalone LTO size-optimized native binary to dist/mem"
+description = "Build the standalone 1.11 MB single binary at dist/mem"
 run = "make build"
 
-[tasks.doctor]
-description = "Run self-healing diagnostics against the current workspace"
-run = "make doctor"
+[tasks.build-desktop]
+description = "Build dist/florque-desktop-studio and dist/Florque Studio.app"
+run = "make build-desktop"
+
+[tasks.open-desktop]
+description = "Build and launch the native macOS Metal desktop app (Florque Studio.app)"
+run = "make open-desktop"
+
+[tasks.serve]
+description = "Start the live HTML visual app and OpenAPI server on http://127.0.0.1:8420"
+run = "make serve"
 
 [tasks.ui]
-description = "Launch the zero-Docker 4-Lens Ontology & Blast-Radius Studio on http://127.0.0.1:8420"
-run = "make ui"
+description = "Alias for mise run serve"
+run = "make serve"
+
+[tasks.open-html]
+description = "Open standalone zero-server ui/studio.html in your browser"
+run = "make open-html"
+
+[tasks.open-blueprint]
+description = "Open docs/BLUEPRINT.html in your browser"
+run = "make open-blueprint"
+
+[tasks.video]
+description = "Compile and render video/florque-memory-demo.mp4 with anomalyco/bloodshot"
+run = "make video"
+
+[tasks.doctor]
+description = "Run 6-point workspace diagnostics against the current folder"
+run = "make doctor"
 
 [tasks.install-local]
-description = "Install dist/mem into ~/.local/bin/mem and initialize canonical .agents/.claude skills"
+description = "Install dist/mem into ~/.local/bin/mem and initialize skills"
 run = "make install-local"

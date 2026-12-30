@@ -1,4 +1,4 @@
-# Florque Memory — 100% Blood-Native Build & Lifecycle Makefile (Zero Python)
+# Florque Memory: Blood-native build, app bundle, server, video, and verification Makefile
 BLOOD_VERSION := 0.0.26
 BLOOD_SHA256_MACOS_ARM64  := d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028
 BLOOD_SHA256_LINUX_X86_64 := 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
@@ -10,11 +10,38 @@ BLOOD_CACHE    ?= /tmp/florque-blood-cache-$(BLOOD_VERSION)
 BLOOD          := $(BLOOD_DIR)/blood
 DIST_DIR       := $(CURDIR)/dist
 MEM_BIN        := $(DIST_DIR)/mem
+DESKTOP_BIN    := $(DIST_DIR)/florque-desktop-studio
+DESKTOP_APP    := $(DIST_DIR)/Florque Studio.app
+DEMO_DIR       := $(CURDIR)/.demo
 UI_PORT        ?= 8420
+UI_HOST        ?= 127.0.0.1
 
-.PHONY: all setup check lint test build build-linux-musl doctor ui serve install-local video video-check video-lint clean
+.PHONY: all help setup check lint test check-all build build-desktop build-linux-musl seed-demo open-desktop open-html open-blueprint doctor ui serve install-local video video-check video-lint clean
 
 all: build
+
+help:
+	@printf '%s\n' \
+		"Florque Memory build and run targets:" \
+		"" \
+		"  make setup            Download and verify pinned Blood toolchains into .toolchain/" \
+		"  make build            Build the standalone single-file CLI/server binary (dist/mem)" \
+		"  make build-desktop    Build dist/florque-desktop-studio and dist/Florque Studio.app" \
+		"  make build-linux-musl Cross-compile static Linux x86_64 and arm64 musl binaries" \
+		"" \
+		"  make open-desktop     Build and open the native macOS Metal desktop app (Florque Studio.app)" \
+		"  make serve            Start the live HTML visual app and OpenAPI server on port $(UI_PORT)" \
+		"  make open-html        Open standalone zero-server ui/studio.html in your browser" \
+		"  make open-blueprint   Open docs/BLUEPRINT.html in your browser" \
+		"  make video            Compile and render video/florque-memory-demo.mp4 with bloodshot" \
+		"" \
+		"  make check            Run Blood type, ownership, and bloodshot frame verification" \
+		"  make lint             Run Blood soundness, style, and dead-code lints" \
+		"  make test             Run all 11 native Blood unit, MemFs, and property test suites" \
+		"  make check-all        Run check, lint, test, video frame checks, and empty-/tmp binary test" \
+		"  make doctor           Run 6-point workspace diagnostics with dist/mem" \
+		"  make install-local    Install ~/.local/bin/mem and initialize skills in this folder" \
+		"  make clean            Remove dist/ and .demo/ build/runtime outputs"
 
 setup:
 	@if [ -x "$(BLOOD)" ] && [ -s "$(BLOOD_DIR)/std-store/sysroot.k2" ]; then \
@@ -79,21 +106,93 @@ build: setup
 	@cd "$(CURDIR)/blood" && BLOOD_CACHE_DIR="$(BLOOD_CACHE)" "$(BLOOD)" build --opt z --lto full -o "$(MEM_BIN)"
 	@ls -lh "$(MEM_BIN)"
 
-# Cross-compile static zero-libc/musl Linux single binaries (for FROM scratch containers & Linux releases)
+build-desktop: setup
+	@mkdir -p "$(DIST_DIR)"
+	@cd "$(CURDIR)/ui/desktop_studio" && BLOOD_CACHE_DIR="$(BLOOD_CACHE)" "$(BLOOD)" build -o "$(DESKTOP_BIN)"
+	@if [ "$$(uname -s)" = "Darwin" ]; then \
+		rm -rf "$(DESKTOP_APP)"; \
+		mkdir -p "$(DESKTOP_APP)/Contents/MacOS"; \
+		cp "$(DESKTOP_BIN)" "$(DESKTOP_APP)/Contents/MacOS/florque-desktop-studio"; \
+		chmod 0755 "$(DESKTOP_APP)/Contents/MacOS/florque-desktop-studio"; \
+		printf '%s\n' \
+			'<?xml version="1.0" encoding="UTF-8"?>' \
+			'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+			'<plist version="1.0">' \
+			'<dict>' \
+			'  <key>CFBundleDisplayName</key><string>Florque Studio</string>' \
+			'  <key>CFBundleExecutable</key><string>florque-desktop-studio</string>' \
+			'  <key>CFBundleIdentifier</key><string>dev.florque.memory.studio</string>' \
+			'  <key>CFBundleName</key><string>Florque Studio</string>' \
+			'  <key>CFBundlePackageType</key><string>APPL</string>' \
+			'  <key>CFBundleShortVersionString</key><string>0.2.0</string>' \
+			'  <key>CFBundleVersion</key><string>0.2.0</string>' \
+			'  <key>LSMinimumSystemVersion</key><string>15.0</string>' \
+			'  <key>NSHighResolutionCapable</key><true/>' \
+			'</dict>' \
+			'</plist>' > "$(DESKTOP_APP)/Contents/Info.plist"; \
+		echo "ok: packaged macOS app bundle at $(DESKTOP_APP)"; \
+	fi
+	@ls -lh "$(DESKTOP_BIN)"
+
 build-linux-musl: setup
 	@mkdir -p "$(DIST_DIR)"
 	@cd "$(CURDIR)/blood" && BLOOD_CACHE_DIR="$(BLOOD_CACHE)" "$(BLOOD)" build --target x86_64-unknown-linux-musl --opt z --lto full -o "$(DIST_DIR)/mem-linux-x86_64-musl"
 	@cd "$(CURDIR)/blood" && BLOOD_CACHE_DIR="$(BLOOD_CACHE)" "$(BLOOD)" build --target aarch64-unknown-linux-musl --opt z --lto full -o "$(DIST_DIR)/mem-linux-arm64-musl"
 	@ls -lh "$(DIST_DIR)/mem-linux-"*
 
+seed-demo: build
+	@if [ ! -f "$(DEMO_DIR)/.agents/memory/project.yaml" ]; then \
+		mkdir -p "$(DEMO_DIR)"; \
+		"$(MEM_BIN)" install -y --dir "$(DEMO_DIR)" --preset software_architecture >/dev/null; \
+		"$(MEM_BIN)" --project "$(DEMO_DIR)/.agents/memory/project.yaml" --actor human remember-batch -j '[{"class":"Project","id":"proj-demo","title":"Checkout Reliability Upgrade","summary":"Shared memory graph for AI agents and engineers.","status":"active"},{"class":"Goal","id":"goal-1","title":"Zero Duplicate Charges","summary":"Guarantee idempotent payment retries across workers.","level":"objective","part_of":"proj-demo","status":"active"},{"class":"Component","id":"comp-pay","name":"Payment Gateway","description":"Handles Stripe webhooks and payment retries.","kind":"gateway","criticality":"critical"},{"class":"System","id":"sys-checkout","name":"Checkout Platform","description":"Core order and billing services.","dom_components":["comp-pay"]},{"class":"WorkItem","id":"init-1","title":"Webhook Idempotency Rollout","summary":"Add replay protection and retry backoff.","kind":"initiative","part_of":"proj-demo","serves":["goal-1"],"scope":["sys-checkout"],"status":"active"},{"class":"WorkItem","id":"task-1","title":"Add X-Request-Id Dedup Key","summary":"Prevent duplicate webhook mutations on mobile retry.","kind":"task","part_of":"init-1","targets":["comp-pay"],"status":"active"}]' >/dev/null; \
+		"$(MEM_BIN)" --project "$(DEMO_DIR)/.agents/memory/project.yaml" --actor claude-code remember WorkItem --draft -j '{"id":"prop-1","title":"Add Circuit Breaker on Webhook Queue","summary":"Pause retries when downstream datastore latency exceeds 400 ms.","kind":"task","part_of":"init-1","targets":["comp-pay"]}' >/dev/null; \
+		echo "ok: seeded demo workspace at $(DEMO_DIR)/.agents/memory/graph.jsonl"; \
+	fi
+
+open-desktop: build-desktop seed-demo
+	@if [ "$$(uname -s)" = "Darwin" ] && [ -d "$(DESKTOP_APP)" ]; then \
+		open -a "$(DESKTOP_APP)" --args --store "$(DEMO_DIR)/.agents/memory/graph.jsonl"; \
+		echo "ok: opened $(DESKTOP_APP) with $(DEMO_DIR)/.agents/memory/graph.jsonl"; \
+	else \
+		"$(DESKTOP_BIN)" --store "$(DEMO_DIR)/.agents/memory/graph.jsonl"; \
+	fi
+
+open-html:
+	@if command -v open >/dev/null 2>&1; then open "$(CURDIR)/ui/studio.html"; \
+	elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$(CURDIR)/ui/studio.html"; \
+	else echo "Open $(CURDIR)/ui/studio.html in your browser"; fi
+
+open-blueprint:
+	@if [ ! -f "$(CURDIR)/docs/BLUEPRINT.html" ]; then \
+		echo "error: docs/BLUEPRINT.html not found" >&2; exit 1; \
+	fi
+	@if command -v open >/dev/null 2>&1; then open "$(CURDIR)/docs/BLUEPRINT.html"; \
+	elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$(CURDIR)/docs/BLUEPRINT.html"; \
+	else echo "Open $(CURDIR)/docs/BLUEPRINT.html in your browser"; fi
+
 doctor: build
 	@"$(MEM_BIN)" doctor
 
-ui: build
-	@"$(MEM_BIN)" ui --port "$(UI_PORT)"
+ui: serve
 
 serve: build
-	@"$(MEM_BIN)" serve --port "$(UI_PORT)"
+	@set -eu; \
+	if [ -n "$${MEMORY_PROJECT:-}" ] || [ -f "$(CURDIR)/.agents/memory/project.yaml" ] || [ -f "$(CURDIR)/.agents/memory/schema.yaml" ]; then \
+		printf '\nLive Visual App:     http://%s:%s/\nOpenAPI 3.1 Schema:  http://%s:%s/openapi.json\nPress Ctrl+C to stop.\n\n' "$(UI_HOST)" "$(UI_PORT)" "$(UI_HOST)" "$(UI_PORT)"; \
+		exec "$(MEM_BIN)" serve --host "$(UI_HOST)" --port "$(UI_PORT)"; \
+	else \
+		$(MAKE) --no-print-directory seed-demo; \
+		printf '\nLive Visual App:     http://%s:%s/\nOpenAPI 3.1 Schema:  http://%s:%s/openapi.json\nDemo Graph Store:    %s/.agents/memory/graph.jsonl\nPress Ctrl+C to stop.\n\n' "$(UI_HOST)" "$(UI_PORT)" "$(UI_HOST)" "$(UI_PORT)" "$(DEMO_DIR)"; \
+		exec "$(MEM_BIN)" --project "$(DEMO_DIR)/.agents/memory/project.yaml" serve --host "$(UI_HOST)" --port "$(UI_PORT)"; \
+	fi
+
+check-all: check lint test build build-desktop
+	@set -eu; \
+	tmp="$$(mktemp -d "$${TMPDIR:-/tmp}/florque-check-all.XXXXXX")"; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	cp "$(MEM_BIN)" "$$tmp/mem"; \
+	(cd "$$tmp" && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem install -y >/dev/null && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem doctor | grep -q '"healthy": true'); \
+	echo "ok: check-all passed (compiler, 0 lints, 11/11 native tests, video verify, desktop bundle, and empty-/tmp binary doctor)"
 
 install-local: build
 	@set -eu; \
@@ -108,7 +207,7 @@ install-local: build
 	"$(MEM_BIN)" install -y --dir "$(CURDIR)"
 
 clean:
-	@rm -rf "$(DIST_DIR)"
+	@rm -rf "$(DIST_DIR)" "$(DEMO_DIR)"
 
 video-check:
 	@"$(CURDIR)/video/build_video.sh" check
@@ -117,4 +216,6 @@ video-lint:
 	@"$(CURDIR)/video/build_video.sh" lint
 
 video:
-	@"$(CURDIR)/video/build_video.sh" render "$(DIST_DIR)/florque-memory-demo.mp4"
+	@mkdir -p "$(DIST_DIR)"
+	@"$(CURDIR)/video/build_video.sh" render "$(CURDIR)/video/florque-memory-demo.mp4"
+	@cp -f "$(CURDIR)/video/florque-memory-demo.mp4" "$(DIST_DIR)/florque-memory-demo.mp4"

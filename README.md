@@ -49,7 +49,7 @@ Running `mem ui` starts a local server at `http://127.0.0.1:8420` with a 30-seco
 | `3. Review inbox` | Approve or discard AI-suggested drafts in one click, and attach proof to complete active tasks. |
 | `4. What to track` | Switch between five starter templates or customize card types, fields, links, and rules visually. |
 
-For step-by-step setup screenshots and non-coding examples, read the [non-technical quickstart](docs/QUICKSTART_NON_TECHNICAL.md) and the [template cookbook](docs/SCHEMA_COOKBOOK.md).
+For step-by-step setup screenshots and non-coding examples, read the [non-technical quickstart](docs/QUICKSTART_NON_TECHNICAL.md) and the [template cookbook](docs/SCHEMA_COOKBOOK.md). To compile from source, open the native macOS Metal desktop app (`Florque Studio.app`), run the HTML server, or render the `bloodshot` demo video (`video/florque-memory-demo.mp4`), follow the [build, run, and verification guide](docs/BUILD_AND_RUN_GUIDE.md) or open the offline [engineering blueprint](docs/BLUEPRINT.html).
 
 ## Why use a checked graph instead of Markdown notes
 
@@ -94,12 +94,14 @@ Running `mem install` also configures `.gitattributes` to use `mem merge-driver 
 
 ### Build from source
 
-`Makefile` and `mise.toml` download and verify the pinned Blood `0.0.26` compiler archive by SHA-256 into `.toolchain/blood-0.0.26/`. You do not need Python or `uv` to build or test the repository.
+`Makefile` and `mise.toml` download and verify the pinned Blood `0.0.26` compiler archive by SHA-256 into `.toolchain/blood-0.0.26/`. You do not need Python or `uv` to build or test the repository. See [`docs/BUILD_AND_RUN_GUIDE.md`](docs/BUILD_AND_RUN_GUIDE.md) for every target (`make help`).
 
 ```sh
 make setup          # Download and SHA-256-verify Blood 0.0.26 into .toolchain/
-make check          # Run type and ownership checks across blood/ and ui/desktop_studio/
-make lint           # Run soundness, style, and dead-code lints (0 warnings allowed)
-make test           # Run all 11 native Blood unit, MemFs integration, and property test suites
 make build          # Build the 1.11 MB LTO single binary at dist/mem
+make build-desktop  # Build dist/florque-desktop-studio and dist/Florque Studio.app
+make open-desktop   # Launch the native macOS Metal desktop app with a sample graph
+make serve          # Start the live HTML visual app and OpenAPI server on port 8420
+make open-html      # Open zero-server ui/studio.html directly in your browser
+make check-all      # Run check, lint, 11/11 native tests, video verify, and empty-/tmp binary test
 ```

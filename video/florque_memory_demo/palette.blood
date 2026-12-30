@@ -1,58 +1,57 @@
-/// Shared Florque Memory Studio dark palette, WCAG-verified surface tokens, vector badges,
-/// top navigation bar, and smooth envelope helpers for `bloodshot.florque_memory_demo`.
+/// Shared Florque Memory dark palette, WCAG-verified surface tokens, large Screen Studio-scale
+/// vector badges, macro motion helpers, and high-contrast 21.5pt caption bar.
 namespace bloodshot.florque_memory_demo
 
 priv const STAGE_X: f32 = 48.0
 priv const STAGE_Y: f32 = 48.0
 priv const STAGE_W: f32 = 864.0
-priv const STAGE_H: f32 = 374.0
+priv const STAGE_H: f32 = 366.0
 
 priv const CAPTION_X: f32 = 48.0
-priv const CAPTION_Y: f32 = 434.0
+priv const CAPTION_Y: f32 = 426.0
 priv const CAPTION_W: f32 = 864.0
-priv const CAPTION_H: f32 = 52.0
+priv const CAPTION_H: f32 = 64.0
 
 priv fn color_obsidian(alpha: f32) -> ui.Color { ui.Color.srgb(11u8, 13u8, 18u8, alpha) }
 priv fn color_canvas(alpha: f32) -> ui.Color { ui.Color.srgb(15u8, 19u8, 28u8, alpha) }
 priv fn color_panel(alpha: f32) -> ui.Color { ui.Color.srgb(19u8, 24u8, 36u8, alpha) }
-priv fn color_elevated(alpha: f32) -> ui.Color { ui.Color.srgb(24u8, 30u8, 45u8, alpha) }
 priv fn color_card(alpha: f32) -> ui.Color { ui.Color.srgb(26u8, 33u8, 49u8, alpha) }
 priv fn color_card_selected(alpha: f32) -> ui.Color { ui.Color.srgb(36u8, 50u8, 78u8, alpha) }
 priv fn color_column(alpha: f32) -> ui.Color { ui.Color.srgb(20u8, 26u8, 39u8, alpha) }
 
-priv fn color_border(alpha: f32) -> ui.Color { ui.Color.srgb(62u8, 74u8, 98u8, alpha) }
-priv fn color_border_strong(alpha: f32) -> ui.Color { ui.Color.srgb(104u8, 122u8, 156u8, alpha) }
+priv fn color_border(alpha: f32) -> ui.Color { ui.Color.srgb(68u8, 82u8, 108u8, alpha) }
+priv fn color_border_strong(alpha: f32) -> ui.Color { ui.Color.srgb(112u8, 132u8, 168u8, alpha) }
 
-priv fn color_ink(alpha: f32) -> ui.Color { ui.Color.srgb(244u8, 246u8, 251u8, alpha) }
-priv fn color_secondary(alpha: f32) -> ui.Color { ui.Color.srgb(198u8, 208u8, 226u8, alpha) }
-priv fn color_muted(alpha: f32) -> ui.Color { ui.Color.srgb(164u8, 177u8, 202u8, alpha) }
+priv fn color_ink(alpha: f32) -> ui.Color { ui.Color.srgb(246u8, 248u8, 252u8, alpha) }
+priv fn color_secondary(alpha: f32) -> ui.Color { ui.Color.srgb(204u8, 214u8, 232u8, alpha) }
+priv fn color_muted(alpha: f32) -> ui.Color { ui.Color.srgb(168u8, 181u8, 206u8, alpha) }
 
 priv fn color_crimson(alpha: f32) -> ui.Color { ui.Color.srgb(239u8, 68u8, 68u8, alpha) }
-priv fn color_crimson_fill(alpha: f32) -> ui.Color { ui.Color.srgb(64u8, 20u8, 28u8, alpha) }
+priv fn color_crimson_fill(alpha: f32) -> ui.Color { ui.Color.srgb(68u8, 20u8, 30u8, alpha) }
 priv fn color_crimson_ink(alpha: f32) -> ui.Color { ui.Color.srgb(254u8, 205u8, 211u8, alpha) }
 
 priv fn color_amber(alpha: f32) -> ui.Color { ui.Color.srgb(245u8, 158u8, 11u8, alpha) }
-priv fn color_amber_fill(alpha: f32) -> ui.Color { ui.Color.srgb(58u8, 40u8, 14u8, alpha) }
+priv fn color_amber_fill(alpha: f32) -> ui.Color { ui.Color.srgb(62u8, 42u8, 14u8, alpha) }
 priv fn color_amber_ink(alpha: f32) -> ui.Color { ui.Color.srgb(253u8, 230u8, 138u8, alpha) }
 
 priv fn color_sky(alpha: f32) -> ui.Color { ui.Color.srgb(96u8, 165u8, 250u8, alpha) }
-priv fn color_sky_fill(alpha: f32) -> ui.Color { ui.Color.srgb(20u8, 43u8, 80u8, alpha) }
+priv fn color_sky_fill(alpha: f32) -> ui.Color { ui.Color.srgb(20u8, 45u8, 84u8, alpha) }
 priv fn color_sky_ink(alpha: f32) -> ui.Color { ui.Color.srgb(191u8, 219u8, 254u8, alpha) }
 priv fn color_cobalt_cta(alpha: f32) -> ui.Color { ui.Color.srgb(29u8, 78u8, 216u8, alpha) }
 
 priv fn color_emerald(alpha: f32) -> ui.Color { ui.Color.srgb(52u8, 211u8, 153u8, alpha) }
-priv fn color_emerald_fill(alpha: f32) -> ui.Color { ui.Color.srgb(14u8, 52u8, 42u8, alpha) }
+priv fn color_emerald_fill(alpha: f32) -> ui.Color { ui.Color.srgb(14u8, 54u8, 44u8, alpha) }
 priv fn color_emerald_ink(alpha: f32) -> ui.Color { ui.Color.srgb(167u8, 243u8, 208u8, alpha) }
 
 priv fn color_violet(alpha: f32) -> ui.Color { ui.Color.srgb(167u8, 139u8, 250u8, alpha) }
-priv fn color_violet_fill(alpha: f32) -> ui.Color { ui.Color.srgb(42u8, 30u8, 78u8, alpha) }
+priv fn color_violet_fill(alpha: f32) -> ui.Color { ui.Color.srgb(44u8, 30u8, 82u8, alpha) }
 priv fn color_violet_ink(alpha: f32) -> ui.Color { ui.Color.srgb(221u8, 214u8, 254u8, alpha) }
 
 priv fn lerp_val(a: f32, b: f32, u: f32) -> f32 {
     a + (b - a) * u
 }
 
-/// Exponential snap-out progress in `[0, 1]` for spatial glides (never Smoothstep).
+/// Exponential snap-out progress in `[0, 1]` for spatial glides.
 priv fn snap_progress(t_ns: u64, start_ns: u64, dur_ns: u64) -> f32 {
     if t_ns <= start_ns { return 0.0 }
     if dur_ns == 0u64 || t_ns >= start_ns + dur_ns { return 1.0 }
@@ -91,7 +90,7 @@ priv fn click_pulse(t_ns: u64, click_ns: u64) -> f32 {
 
 /// Expanding ripple progress (`0..1`) after `click_ns`.
 priv fn click_ripple(t_ns: u64, click_ns: u64) -> f32 {
-    let dur = bloodshot.ms(380)
+    let dur = bloodshot.ms(420)
     if t_ns <= click_ns || t_ns >= click_ns + dur { return 0.0 }
     bloodshot.ramp(t_ns, click_ns, dur)
 }
@@ -151,8 +150,8 @@ priv fn draw_line_centered(
 priv struct BadgePillSpec {
     pub x: f32 = 0.0
     pub y: f32 = 0.0
-    pub height: f32 = 17.0
-    pub font_pt: f32 = 9.5
+    pub height: f32 = 24.0
+    pub font_pt: f32 = 13.0
     pub fill: ui.Color = ui.Color.clear()
     pub border: ui.Color = ui.Color.clear()
     pub ink: ui.Color = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
@@ -167,7 +166,7 @@ priv fn draw_badge_pill(
 ) -> f32 {
     if label.len == 0 || spec.ink.a <= 0.004 { return 0.0 }
     let tw = bloodshot.text_w(label, spec.font_pt, ui.FACE_SEMIBOLD)
-    let pw = tw + 14.0
+    let pw = tw + 22.0
     let rect = ui.Rect.new(spec.x, spec.y, pw, spec.height)
     let bw = if spec.border.a > 0.004 { 1.0 } else { 0.0 }
     let mask = bloodshot.draw_pill(mut v, key, rect, bloodshot.PillSpec {
@@ -177,131 +176,64 @@ priv fn draw_badge_pill(
     pw
 }
 
-/// Draws the outer rounded Studio window frame inside the 96px (48pt) safe margin.
-priv fn draw_window_shell(mut v: ui.View<bloodshot.PreviewMsg>, key: str, alpha: f32) -> ui.Rect {
+/// Draws the outer rounded macro stage card inside the 96px (48pt) safe margin.
+priv fn draw_macro_shell(mut v: ui.View<bloodshot.PreviewMsg>, key: str, alpha: f32) -> ui.Rect {
     let rect = ui.Rect.new(STAGE_X, STAGE_Y, STAGE_W, STAGE_H)
     bloodshot.draw_elevation_rims(mut v, "${key}_rim", rect, bloodshot.ElevationRimSpec {
-        radius: 12.0, rim_color: ui.Color.srgb(0u8, 0u8, 4u8, 1.0), max_alpha: 0.34 * alpha,
+        radius: 14.0, rim_color: ui.Color.srgb(0u8, 0u8, 4u8, 1.0), max_alpha: 0.38 * alpha,
     })
     let _ = bloodshot.draw_panel(mut v, key, rect, bloodshot.PanelSpec {
-        radius: 12.0, fill: color_canvas(alpha), border: color_border(alpha), border_w: 1.0,
+        radius: 14.0, fill: color_canvas(alpha), border: color_border(alpha), border_w: 1.0,
     })
     rect
 }
 
-/// Draws the authentic Florque Memory Studio top navigation bar across `STAGE_X..STAGE_X+STAGE_W`.
-/// Returns the center point of tab `4. What to track` for cursor targeting in Act 5.
-priv fn draw_studio_topbar(
+/// Draws a bold macro header strip at the top of a zoomed Studio card (zero tiny browser chrome).
+priv fn draw_macro_header(
     mut v: ui.View<bloodshot.PreviewMsg>,
     mut stage: bloodshot.Stage,
     key: str,
-    active_tab: u32,
-    inbox_count: str,
-    alpha: f32,
-) -> ui.canvas.Pt {
-    let bar_h: f32 = 38.0
-    let bar_r = ui.Rect.new(STAGE_X + 1.0, STAGE_Y + 1.0, STAGE_W - 2.0, bar_h)
-    let bar_mask = bloodshot.draw_panel(mut v, "${key}_bg", bar_r, bloodshot.PanelSpec {
-        radius: 11.0, fill: color_panel(alpha),
+    title: str,
+    pill_label: str,
+    pill_fill: ui.Color,
+    pill_border: ui.Color,
+    pill_ink: ui.Color,
+) {
+    let hdr_r = ui.Rect.new(STAGE_X + 1.0, STAGE_Y + 1.0, STAGE_W - 2.0, 52.0)
+    let mask = bloodshot.draw_panel(mut v, "${key}_bg", hdr_r, bloodshot.PanelSpec {
+        radius: 13.0, fill: color_panel(1.0),
     })
     let _ = bloodshot.draw_panel(
         mut v, "${key}_sq",
-        ui.Rect.new(bar_r.x, bar_r.bottom() - 10.0, bar_r.w, 10.0),
-        bloodshot.PanelSpec { fill: color_panel(alpha) },
+        ui.Rect.new(hdr_r.x, hdr_r.bottom() - 12.0, hdr_r.w, 12.0),
+        bloodshot.PanelSpec { fill: color_panel(1.0) },
     )
     let _ = bloodshot.draw_panel(
         mut v, "${key}_div",
-        ui.Rect.new(bar_r.x, bar_r.bottom(), bar_r.w, 1.0),
-        bloodshot.PanelSpec { fill: color_border(alpha) },
+        ui.Rect.new(hdr_r.x, hdr_r.bottom(), hdr_r.w, 1.0),
+        bloodshot.PanelSpec { fill: color_border(1.0) },
     )
 
-    let cy = bar_r.y + bar_h * 0.5
-    draw_dot(mut v, "${key}_bdot", STAGE_X + 17.0, cy, 4.2, color_crimson(alpha))
+    let cy = hdr_r.y + hdr_r.h * 0.5
+    draw_dot(mut v, "${key}_dot", STAGE_X + 24.0, cy, 5.5, color_crimson(1.0))
     draw_line_cy(
-        mut v, mut stage, "${key}_brand", "Florque Memory",
-        STAGE_X + 27.0, bar_r.y, bar_h, 12.0, ui.FACE_BOLD, color_ink(alpha), bar_mask,
+        mut v, mut stage, "${key}_ti", title,
+        STAGE_X + 38.0, hdr_r.y, hdr_r.h, 19.5, ui.FACE_BOLD, color_ink(1.0), mask,
     )
 
-    let status_r = ui.Rect.new(STAGE_X + 140.0, cy - 9.5, 80.0, 19.0)
-    let smask = bloodshot.draw_pill(mut v, "${key}_st", status_r, bloodshot.PillSpec {
-        fill: color_card(alpha), border: color_border(alpha), border_w: 1.0,
+    let tw = bloodshot.text_w(pill_label, 13.5, ui.FACE_SEMIBOLD) + 24.0
+    let _ = draw_badge_pill(mut v, mut stage, "${key}_pl", pill_label, BadgePillSpec {
+        x: hdr_r.right() - tw - 18.0,
+        y: cy - 13.5,
+        height: 27.0,
+        font_pt: 13.5,
+        fill: pill_fill,
+        border: pill_border,
+        ink: pill_ink,
     })
-    draw_dot(mut v, "${key}_sdot", status_r.x + 10.0, cy, 3.0, color_emerald(alpha))
-    draw_line_cy(
-        mut v, mut stage, "${key}_stx", "Live project",
-        status_r.x + 17.0, status_r.y, status_r.h, 9.4, ui.FACE_MEDIUM, color_secondary(alpha), smask,
-    )
-
-    let nav_r = ui.Rect.new(STAGE_X + 232.0, cy - 13.0, 454.0, 26.0)
-    let _ = bloodshot.draw_panel(mut v, "${key}_nav", nav_r, bloodshot.PanelSpec {
-        radius: 8.0, fill: color_card(alpha), border: color_border(alpha), border_w: 1.0,
-    })
-
-    let labels: [str; 4] = [
-        "1. Start and install",
-        "2. Memory map",
-        "3. Review inbox",
-        "4. What to track",
-    ]
-    let widths: [f32; 4] = [118.0, 98.0, 120.0, 106.0]
-    let tx = nav_r.x + 4.0
-    let tab4_center = ui.canvas.Pt.new(nav_r.right() - 56.0, cy)
-    for i in 0u32..4u32 {
-        let tw = widths[i.to_u64()]
-        let tr = ui.Rect.new(tx, nav_r.y + 2.5, tw, nav_r.h - 5.0)
-        if i == 3u32 {
-            tab4_center = ui.canvas.Pt.new(tr.x + tr.w * 0.5, cy)
-        }
-        let is_sel = (i + 1u32) == active_tab
-        let tfill = if is_sel { color_card_selected(alpha) } else { ui.Color.clear() }
-        let tborder = if is_sel { color_sky(0.55 * alpha) } else { ui.Color.clear() }
-        let tmask = bloodshot.draw_panel(mut v, "${key}_tb${i}", tr, bloodshot.PanelSpec {
-            radius: 6.0, fill: tfill, border: tborder, border_w: if is_sel { 1.0 } else { 0.0 },
-        })
-        let tink = if is_sel { color_ink(alpha) } else { color_secondary(alpha) }
-        if i == 2u32 {
-            draw_line_cy(
-                mut v, mut stage, "${key}_tl${i}", labels[i.to_u64()],
-                tr.x + 6.0, tr.y, tr.h, 10.0, if is_sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, tink, tmask,
-            )
-            let cnt_r = ui.Rect.new(tr.right() - 20.0, tr.y + 3.0, 15.0, tr.h - 6.0)
-            let cmask = bloodshot.draw_pill(mut v, "${key}_cnt", cnt_r, bloodshot.PillSpec {
-                fill: color_amber_fill(alpha), border: color_amber(0.45 * alpha), border_w: 1.0,
-            })
-            draw_line_centered(
-                mut v, mut stage, "${key}_cntt", inbox_count,
-                cnt_r, 9.2, ui.FACE_BOLD, color_amber_ink(alpha), cmask,
-            )
-        } else {
-            draw_line_centered(
-                mut v, mut stage, "${key}_tl${i}", labels[i.to_u64()],
-                tr, 10.2, if is_sel { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, tink, tmask,
-            )
-        }
-        tx = tx + tw + 2.0
-    }
-
-    let search_r = ui.Rect.new(STAGE_X + 696.0, cy - 11.5, 102.0, 23.0)
-    let sr_mask = bloodshot.draw_panel(mut v, "${key}_srch", search_r, bloodshot.PanelSpec {
-        radius: 6.0, fill: color_card(alpha), border: color_border(alpha), border_w: 1.0,
-    })
-    draw_line_cy(
-        mut v, mut stage, "${key}_srcht", "Search cards...",
-        search_r.x + 9.0, search_r.y, search_r.h, 9.8, ui.FACE_REGULAR, color_muted(alpha), sr_mask,
-    )
-
-    let help_r = ui.Rect.new(STAGE_X + 804.0, cy - 11.5, 48.0, 23.0)
-    let hmask = bloodshot.draw_panel(mut v, "${key}_hlp", help_r, bloodshot.PanelSpec {
-        radius: 6.0, fill: color_card(alpha), border: color_border(alpha), border_w: 1.0,
-    })
-    draw_line_centered(
-        mut v, mut stage, "${key}_hlpt", "Tour",
-        help_r, 9.8, ui.FACE_MEDIUM, color_secondary(alpha), hmask,
-    )
-    tab4_center
 }
 
-/// Draws the dedicated lower caption bar inside `y = 434..486` (`>= 96px` outer margin, zero UI overlap).
+/// Draws the high-contrast 21.5pt (`43px`) lower caption bar (`7 to 10 words` max for instant thumbnail reading).
 priv fn draw_caption_overlay(
     mut v: ui.View<bloodshot.PreviewMsg>,
     mut stage: bloodshot.Stage,
@@ -311,7 +243,7 @@ priv fn draw_caption_overlay(
     if t_ns >= bloodshot.sec(63.0) { return }
     let bar_r = ui.Rect.new(CAPTION_X, CAPTION_Y, CAPTION_W, CAPTION_H)
     let mask = bloodshot.draw_panel(mut v, "cap_shell", bar_r, bloodshot.PanelSpec {
-        radius: 10.0, fill: color_panel(1.0), border: color_border_strong(0.55), border_w: 1.0,
+        radius: 12.0, fill: color_panel(1.0), border: color_border_strong(0.65), border_w: 1.0,
     })
 
     let prog_u = if total_ns > 0u64 {
@@ -319,31 +251,31 @@ priv fn draw_caption_overlay(
     } else {
         0.0
     }
-    let prog_w = std.num.max<f32>(6.0, (bar_r.w - 20.0) * prog_u)
+    let prog_w = std.num.max<f32>(8.0, (bar_r.w - 24.0) * prog_u)
     let _ = bloodshot.draw_panel(
         mut v, "cap_prog",
-        ui.Rect.new(bar_r.x + 10.0, bar_r.bottom() - 2.5, prog_w, 1.5),
-        bloodshot.PanelSpec { radius: 0.75, fill: color_sky(0.70) },
+        ui.Rect.new(bar_r.x + 12.0, bar_r.bottom() - 3.5, prog_w, 2.0),
+        bloodshot.PanelSpec { radius: 1.0, fill: color_sky(0.80) },
     )
 
     let captions: [str; 10] = [
-        "Every new AI session starts from scratch, while old Markdown notes pile up.",
-        "Unread rules buried on line 312 stay hidden until an AI edit breaks another file.",
-        "Florque maps how goals, tasks, proof, and components connect inside one visual view.",
-        "Click any card and select Show what breaks to trace impact before editing code.",
-        "New AI suggestions wait in your review inbox until you approve them with one click.",
-        "Tasks cannot mark themselves done until a commit, pull request, or document is attached.",
-        "Every card and link saves as plain sorted lines in graph.jsonl inside your Git repository.",
-        "Compiled in Blood into one 1.11 MB native binary, with 3.2 ms queries and no Python setup.",
-        "Connect Claude, Codex, Cursor, Antigravity, or ChatGPT in about 30 seconds.",
-        "Switch templates to track software, story lore, marketing claims, or family history.",
+        "Every new AI chat forgets your old Markdown notes.",
+        "Hidden rules stay unread until an edit breaks code.",
+        "Florque connects goals, tasks, proof, and system rules.",
+        "Click Show what breaks before your AI edits files.",
+        "New AI ideas wait safely in your review inbox.",
+        "Tasks require a commit or document before marking done.",
+        "Memory saves as plain sorted lines in Git.",
+        "One 1.1 MB Blood binary runs queries in 3 ms.",
+        "Connect Claude, Codex, Cursor, or ChatGPT in 30 seconds.",
+        "Track code, story lore, research, or marketing claims.",
     ]
     let starts_ms: [u64; 10] = [
-        220u64, 5600u64,
-        11200u64, 19000u64,
-        27200u64, 34500u64,
-        42200u64, 47600u64,
-        53200u64, 58150u64,
+        180u64, 5650u64,
+        11150u64, 19000u64,
+        27150u64, 34500u64,
+        42150u64, 47600u64,
+        53150u64, 58150u64,
     ]
     let ends_ms: [u64; 10] = [
         5450u64, 10850u64,
@@ -354,12 +286,12 @@ priv fn draw_caption_overlay(
     ]
 
     for i in 0..10 {
-        let a = alpha_window(t_ns, bloodshot.ms(starts_ms[i]), bloodshot.ms(ends_ms[i]), bloodshot.ms(220))
+        let a = alpha_window(t_ns, bloodshot.ms(starts_ms[i]), bloodshot.ms(ends_ms[i]), bloodshot.ms(200))
         if a > 0.005 {
             draw_line_centered(
                 mut v, mut stage, "cap_line_${i}", captions[i],
-                ui.Rect.new(bar_r.x + 18.0, bar_r.y, bar_r.w - 36.0, bar_r.h - 3.0),
-                13.5, ui.FACE_MEDIUM, color_ink(a), mask,
+                ui.Rect.new(bar_r.x + 18.0, bar_r.y, bar_r.w - 36.0, bar_r.h - 4.0),
+                21.5, ui.FACE_SEMIBOLD, color_ink(a), mask,
             )
         }
     }

@@ -1,5 +1,5 @@
-/// Act 6 (1:03 to 1:08): calm `#0b0d12` obsidian end card with `florque-memory` title,
-/// one plain sentence, and `mem install -y`.
+/// Act 6 (1:03 to 1:08): calm `#0b0d12` obsidian end card with `48pt` (`96px`) `florque-memory`
+/// wordmark, `22pt` plain-English line, and `24pt` `$ mem install -y` command box.
 namespace bloodshot.florque_memory_demo
 
 priv fn draw_act_end_card(
@@ -8,65 +8,65 @@ priv fn draw_act_end_card(
     t_ns: u64,
 ) {
     let now_s = bloodshot.secs(t_ns)
-    let wave = bloodshot.gpu.InkPulse.fired(480.0, 250.0, 63.02, now_s, 0.55)
+    let wave = bloodshot.gpu.InkPulse.fired(480.0, 270.0, 63.02, now_s, 0.55)
     let water = bloodshot.gpu.InkWater.new()
         .with_ground(color_obsidian(1.0))
-        .with_drop(480.0, 250.0)
+        .with_drop(480.0, 270.0)
         .with_pulse(0, wave)
     stage.ink_water(stage.canvas, water, now_s)
 
-    let card_r = ui.Rect.new(168.0, 122.0, 624.0, 296.0)
+    let card_r = ui.Rect.new(84.0, 74.0, 792.0, 392.0)
     bloodshot.draw_elevation_rims(mut v, "a6_rim", card_r, bloodshot.ElevationRimSpec {
-        radius: 16.0, rim_color: ui.Color.srgb(0u8, 0u8, 4u8, 1.0), max_alpha: 0.42,
+        radius: 18.0, rim_color: ui.Color.srgb(0u8, 0u8, 4u8, 1.0), max_alpha: 0.44,
     })
     let mask = bloodshot.draw_panel(mut v, "a6_card", card_r, bloodshot.PanelSpec {
-        radius: 16.0, fill: color_panel(0.96), border: color_border_strong(0.55), border_w: 1.0,
+        radius: 18.0, fill: color_panel(0.96), border: color_border_strong(0.60), border_w: 1.0,
     })
 
-    // Centered brand dot + `florque-memory` wordmark
+    // Centered crimson dot + 48pt (`96px`) `florque-memory` wordmark
     let title = "florque-memory"
-    let title_pt: f32 = 30.0
+    let title_pt: f32 = 48.0
     let title_w = bloodshot.text_w(title, title_pt, ui.FACE_BOLD)
-    let cluster_w = 18.0 + title_w
+    let cluster_w = 28.0 + title_w
     let start_x = 480.0 - cluster_w * 0.5
 
-    draw_dot(mut v, "a6_dot", start_x + 5.5, card_r.y + 62.0, 5.5, color_crimson(1.0))
+    draw_dot(mut v, "a6_dot", start_x + 9.0, card_r.y + 84.0, 8.5, color_crimson(1.0))
     draw_line_cy(
         mut v, mut stage, "a6_title", title,
-        start_x + 20.0, card_r.y + 42.0, 40.0, title_pt, ui.FACE_BOLD, color_ink(1.0), mask,
+        start_x + 30.0, card_r.y + 52.0, 64.0, title_pt, ui.FACE_BOLD, color_ink(1.0), mask,
     )
 
-    // One plain sentence (humanizer v4.0.0 compliant)
+    // 22pt (`44px`) plain-English line
     draw_line_centered(
         mut v, mut stage, "a6_sub",
-        "Shared project memory that checks rules and proof before your AI edits.",
-        ui.Rect.new(card_r.x + 28.0, card_r.y + 98.0, card_r.w - 56.0, 26.0),
-        14.0, ui.FACE_REGULAR, color_secondary(1.0), mask,
+        "Project memory that checks rules and proof first.",
+        ui.Rect.new(card_r.x + 28.0, card_r.y + 140.0, card_r.w - 56.0, 36.0),
+        22.0, ui.FACE_MEDIUM, color_secondary(1.0), mask,
     )
 
-    // Centered `mem install -y` command box
-    let cmd_r = ui.Rect.new(330.0, card_r.y + 148.0, 300.0, 48.0)
+    // 24pt (`48px`) `$ mem install -y` command box
+    let cmd_r = ui.Rect.new(230.0, card_r.y + 206.0, 500.0, 82.0)
     let cmd_mask = bloodshot.draw_panel(mut v, "a6_cmd", cmd_r, bloodshot.PanelSpec {
-        radius: 10.0, fill: color_obsidian(1.0), border: color_sky(0.65), border_w: 1.0,
+        radius: 14.0, fill: color_obsidian(1.0), border: color_sky(0.80), border_w: 1.0,
     })
     draw_line_cy(
         mut v, mut stage, "a6_pr", "$",
-        cmd_r.x + 20.0, cmd_r.y, cmd_r.h, 15.0, ui.FACE_MONO, color_emerald(1.0), cmd_mask,
+        cmd_r.x + 30.0, cmd_r.y, cmd_r.h, 24.0, ui.FACE_MONO, color_emerald(1.0), cmd_mask,
     )
     draw_line_cy(
         mut v, mut stage, "a6_cmdt", "mem install -y",
-        cmd_r.x + 40.0, cmd_r.y, cmd_r.h, 15.5, ui.FACE_MONO, color_ink(1.0), cmd_mask,
+        cmd_r.x + 62.0, cmd_r.y, cmd_r.h, 24.5, ui.FACE_MONO, color_ink(1.0), cmd_mask,
     )
     let _ = draw_badge_pill(mut v, mut stage, "a6_rdy", "30s setup", BadgePillSpec {
-        x: cmd_r.right() - 80.0, y: cmd_r.y + 15.0, height: 18.0, font_pt: 9.2,
-        fill: color_sky_fill(1.0), border: color_sky(0.55), ink: color_sky_ink(1.0),
+        x: cmd_r.right() - 134.0, y: cmd_r.y + 25.0, height: 32.0, font_pt: 14.0,
+        fill: color_sky_fill(1.0), border: color_sky(0.65), ink: color_sky_ink(1.0),
     })
 
-    // Crisp factual footer pills
+    // 14.5pt (`29px`) factual footer strip
     draw_line_centered(
         mut v, mut stage, "a6_foot",
-        "1.11 MB native Blood binary   |   .agents/memory/graph.jsonl   |   mem ui",
-        ui.Rect.new(card_r.x + 24.0, card_r.y + 226.0, card_r.w - 48.0, 24.0),
-        11.2, ui.FACE_MONO, color_muted(1.0), mask,
+        "1.11 MB Blood binary   |   graph.jsonl   |   mem ui",
+        ui.Rect.new(card_r.x + 24.0, card_r.y + 318.0, card_r.w - 48.0, 28.0),
+        14.5, ui.FACE_MONO, color_muted(1.0), mask,
     )
 }

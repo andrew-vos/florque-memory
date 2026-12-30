@@ -1,5 +1,5 @@
-/// Act 5 (0:53 to 1:03): 30-second setup in `1. Start and install` (53s..58s) across Claude,
-/// Codex, Cursor, Antigravity, and ChatGPT, cutting at 58s to `4. What to track` templates.
+/// Act 5 (0:53 to 1:03): giant `28pt` `$ mem install -y` 30-second setup card with platform pills
+/// (53s..58s), cutting at 58s to 5 large `19pt` domain template cards (58s..63s).
 namespace bloodshot.florque_memory_demo
 
 priv struct TemplateTileSpec {
@@ -24,23 +24,23 @@ priv fn draw_template_tile(
 ) {
     let rect = ui.Rect.new(spec.x, spec.y, spec.w, spec.h)
     let fill = if spec.active { color_card_selected(1.0) } else { color_card(1.0) }
-    let bd = if spec.active { color_sky(0.90) } else { color_border(1.0) }
+    let bd = if spec.active { color_sky(0.95) } else { color_border(1.0) }
     let mask = bloodshot.draw_panel(mut v, key, rect, bloodshot.PanelSpec {
-        radius: 9.0, fill, border: bd, border_w: 1.0,
+        radius: 11.0, fill, border: bd, border_w: 1.0,
     })
 
-    draw_dot(mut v, "${key}_dt", rect.x + 12.0, rect.y + 15.0, 3.2, spec.accent)
+    draw_dot(mut v, "${key}_dt", rect.x + 18.0, rect.y + 24.0, 4.5, spec.accent)
     draw_line_cy(
         mut v, mut stage, "${key}_ti", spec.title,
-        rect.x + 21.0, rect.y + 6.0, 18.0, 10.8, ui.FACE_BOLD, color_ink(1.0), mask,
+        rect.x + 31.0, rect.y + 10.0, 28.0, 18.5, ui.FACE_BOLD, color_ink(1.0), mask,
     )
     let _ = draw_badge_pill(mut v, mut stage, "${key}_tp", spec.types_line, BadgePillSpec {
-        x: rect.x + 11.0, y: rect.y + 29.0, height: 15.5, font_pt: 8.5,
+        x: rect.x + 16.0, y: rect.y + 46.0, height: 25.0, font_pt: 12.8,
         fill: spec.pill_fill, border: ui.Color.clear(), ink: spec.pill_ink,
     })
     draw_line_cy(
         mut v, mut stage, "${key}_rl", spec.rule_line,
-        rect.x + 11.0, rect.y + 50.0, 16.0, 9.2, ui.FACE_REGULAR, color_secondary(1.0), mask,
+        rect.x + 16.0, rect.y + 82.0, 24.0, 14.0, ui.FACE_REGULAR, color_secondary(1.0), mask,
     )
 }
 
@@ -49,208 +49,162 @@ priv fn draw_act_setup_install(
     mut stage: bloodshot.Stage,
     t_ns: u64,
 ) {
-    let win = draw_window_shell(mut v, "a5a_win", 1.0)
-    let tab4_pt = draw_studio_topbar(mut v, mut stage, "a5a_top", 1u32, "1", 1.0)
+    let _ = draw_macro_shell(mut v, "a5a_win", 1.0)
+    draw_macro_header(
+        mut v, mut stage, "a5a_hdr",
+        "1. Start and install",
+        "30-second setup",
+        color_sky_fill(1.0), color_sky(0.65), color_sky_ink(1.0),
+    )
+
     let copied_u = fade_in_at(t_ns, bloodshot.ms(55220), bloodshot.ms(220))
 
-    // Primary CLI & IDE Agents Setup Card (`x: 64..896, y: 98..236`)
-    let cli_r = ui.Rect.new(win.x + 16.0, STAGE_Y + 50.0, STAGE_W - 32.0, 136.0)
-    let cmask = bloodshot.draw_panel(mut v, "a5a_cli", cli_r, bloodshot.PanelSpec {
-        radius: 10.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
-    })
-    let _ = draw_badge_pill(mut v, mut stage, "a5a_b1", "Terminal and IDE agents", BadgePillSpec {
-        x: cli_r.x + 14.0, y: cli_r.y + 11.0, height: 16.0, font_pt: 8.8,
-        fill: color_sky_fill(1.0), border: color_sky(0.55), ink: color_sky_ink(1.0),
-    })
-    draw_line_cy(
-        mut v, mut stage, "a5a_h1", "Claude Code, Codex, Cursor, Antigravity, and OpenCode",
-        cli_r.x + 14.0, cli_r.y + 33.0, 19.0, 12.2, ui.FACE_BOLD, color_ink(1.0), cmask,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a5a_s1",
-        "Run one command in any folder to create .agents/memory/graph.jsonl and link agent skills:",
-        cli_r.x + 14.0, cli_r.y + 54.0, 16.0, 9.8, ui.FACE_REGULAR, color_secondary(1.0), cmask,
-    )
-
-    let bar_r = ui.Rect.new(cli_r.x + 14.0, cli_r.y + 78.0, cli_r.w - 28.0, 42.0)
+    // Giant `$ mem install -y` command bar (`x: 78..882, y: 120..206, h: 86pt`)
+    let bar_r = ui.Rect.new(78.0, 120.0, 804.0, 86.0)
     let bmask = bloodshot.draw_panel(mut v, "a5a_cmd", bar_r, bloodshot.PanelSpec {
-        radius: 8.0, fill: color_obsidian(1.0), border: color_border_strong(0.65), border_w: 1.0,
+        radius: 12.0, fill: color_obsidian(1.0), border: color_sky(0.75), border_w: 1.0,
     })
     draw_line_cy(
         mut v, mut stage, "a5a_pr", "$",
-        bar_r.x + 14.0, bar_r.y, bar_r.h, 12.5, ui.FACE_MONO, color_emerald(1.0), bmask,
+        bar_r.x + 26.0, bar_r.y, bar_r.h, 27.0, ui.FACE_MONO, color_emerald(1.0), bmask,
     )
     draw_line_cy(
-        mut v, mut stage, "a5a_ct",
-        "mem install -y     # or: npx @florque/memory install -y",
-        bar_r.x + 30.0, bar_r.y, bar_r.h, 11.4, ui.FACE_MONO, color_ink(1.0), bmask,
+        mut v, mut stage, "a5a_ct", "mem install -y",
+        bar_r.x + 58.0, bar_r.y, bar_r.h, 28.0, ui.FACE_MONO, color_ink(1.0), bmask,
     )
 
     let cp_press = click_pulse(t_ns, bloodshot.ms(55200))
-    let cp_btn = ui.Rect.new(bar_r.right() - 124.0, bar_r.y + 8.0 + cp_press * 0.8, 112.0, 26.0)
+    let cp_btn = ui.Rect.new(bar_r.right() - 178.0, bar_r.y + 17.0 + cp_press * 1.0, 158.0, 52.0)
     let cp_fill = bloodshot.mix_color(color_cobalt_cta(1.0), color_emerald_fill(1.0), copied_u)
-    let cp_bd = bloodshot.mix_color(color_sky(0.6), color_emerald(0.8), copied_u)
+    let cp_bd = bloodshot.mix_color(color_sky(0.80), color_emerald(0.92), copied_u)
     let cp_mask = bloodshot.draw_panel(mut v, "a5a_cpb", cp_btn, bloodshot.PanelSpec {
-        radius: 6.0, fill: cp_fill, border: cp_bd, border_w: 1.0,
+        radius: 10.0, fill: cp_fill, border: cp_bd, border_w: 1.0,
     })
-    let cp_txt = if copied_u > 0.5 { "Copied" } else { "Copy command" }
-    draw_line_centered(
-        mut v, mut stage, "a5a_cpt", cp_txt,
-        cp_btn, 9.8, ui.FACE_SEMIBOLD, color_ink(1.0), cp_mask,
-    )
+    let copy_a = 1.0 - copied_u
+    if copy_a > 0.01 {
+        draw_line_centered(
+            mut v, mut stage, "a5a_cpt0", "Copy",
+            cp_btn, 18.0, ui.FACE_BOLD, color_ink(copy_a), cp_mask,
+        )
+    }
+    if copied_u > 0.01 {
+        draw_line_centered(
+            mut v, mut stage, "a5a_cpt1", "Copied",
+            cp_btn, 18.0, ui.FACE_BOLD, color_emerald_ink(copied_u), cp_mask,
+        )
+    }
 
-    // Bottom two cards: Claude Desktop `.mcpb` (`x: 64..472`) & ChatGPT `/openapi.json` (`x: 488..896`)
-    let desk_r = ui.Rect.new(win.x + 16.0, STAGE_Y + 198.0, 408.0, 162.0)
+    // Large AI platform pills row (`y: 224..262`)
+    let platforms: [str; 5] = ["Claude Code", "Codex", "Cursor", "Antigravity", "OpenCode"]
+    let px: f32 = 78.0
+    for i in 0u64..5u64 {
+        let w = draw_badge_pill(mut v, mut stage, "a5a_pl_${i}", platforms[i], BadgePillSpec {
+            x: px, y: 224.0, height: 34.0, font_pt: 15.0,
+            fill: color_card(1.0), border: color_border_strong(0.75), ink: color_ink(1.0),
+        })
+        px = px + w + 14.0
+    }
+
+    // Two large no-terminal / web cards (`y: 280..394, h: 114pt`)
+    let desk_r = ui.Rect.new(78.0, 280.0, 392.0, 114.0)
     let dmask = bloodshot.draw_panel(mut v, "a5a_desk", desk_r, bloodshot.PanelSpec {
-        radius: 10.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
+        radius: 11.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
     })
-    let _ = draw_badge_pill(mut v, mut stage, "a5a_b2", "No terminal required", BadgePillSpec {
-        x: desk_r.x + 14.0, y: desk_r.y + 12.0, height: 16.0, font_pt: 8.8,
-        fill: color_violet_fill(1.0), border: color_violet(0.55), ink: color_violet_ink(1.0),
+    let _ = draw_badge_pill(mut v, mut stage, "a5a_dp", "No terminal", BadgePillSpec {
+        x: desk_r.x + 16.0, y: desk_r.y + 14.0, height: 24.0, font_pt: 12.8,
+        fill: color_violet_fill(1.0), border: color_violet(0.60), ink: color_violet_ink(1.0),
     })
     draw_line_cy(
-        mut v, mut stage, "a5a_h2", "Claude Desktop (.mcpb bundle)",
-        desk_r.x + 14.0, desk_r.y + 35.0, 18.0, 11.4, ui.FACE_BOLD, color_ink(1.0), dmask,
+        mut v, mut stage, "a5a_dh", "Claude Desktop (.mcpb)",
+        desk_r.x + 16.0, desk_r.y + 46.0, 26.0, 18.0, ui.FACE_BOLD, color_ink(1.0), dmask,
     )
     draw_line_cy(
-        mut v, mut stage, "a5a_d1", "1. Download Florque-Memory.mcpb from Releases.",
-        desk_r.x + 14.0, desk_r.y + 62.0, 16.0, 9.8, ui.FACE_REGULAR, color_secondary(1.0), dmask,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a5a_d2", "2. Drag into Claude Desktop > Settings > Extensions.",
-        desk_r.x + 14.0, desk_r.y + 84.0, 16.0, 9.8, ui.FACE_REGULAR, color_secondary(1.0), dmask,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a5a_d3", "3. Name your space, pick a template, and click Enable.",
-        desk_r.x + 14.0, desk_r.y + 106.0, 16.0, 9.8, ui.FACE_REGULAR, color_secondary(1.0), dmask,
+        mut v, mut stage, "a5a_ds", "Drag bundle into Extensions.",
+        desk_r.x + 16.0, desk_r.y + 78.0, 22.0, 14.5, ui.FACE_REGULAR, color_secondary(1.0), dmask,
     )
 
-    let gpt_r = ui.Rect.new(win.x + 440.0, STAGE_Y + 198.0, 408.0, 162.0)
+    let gpt_r = ui.Rect.new(490.0, 280.0, 392.0, 114.0)
     let gmask = bloodshot.draw_panel(mut v, "a5a_gpt", gpt_r, bloodshot.PanelSpec {
-        radius: 10.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
+        radius: 11.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
     })
-    let _ = draw_badge_pill(mut v, mut stage, "a5a_b3", "OpenAPI 3.1 server", BadgePillSpec {
-        x: gpt_r.x + 14.0, y: gpt_r.y + 12.0, height: 16.0, font_pt: 8.8,
-        fill: color_emerald_fill(1.0), border: color_emerald(0.55), ink: color_emerald_ink(1.0),
+    let _ = draw_badge_pill(mut v, mut stage, "a5a_gp", "OpenAPI 3.1", BadgePillSpec {
+        x: gpt_r.x + 16.0, y: gpt_r.y + 14.0, height: 24.0, font_pt: 12.8,
+        fill: color_emerald_fill(1.0), border: color_emerald(0.60), ink: color_emerald_ink(1.0),
     })
     draw_line_cy(
-        mut v, mut stage, "a5a_h3", "ChatGPT Custom GPT Actions",
-        gpt_r.x + 14.0, gpt_r.y + 35.0, 18.0, 11.4, ui.FACE_BOLD, color_ink(1.0), gmask,
+        mut v, mut stage, "a5a_gh", "ChatGPT Custom Actions",
+        gpt_r.x + 16.0, gpt_r.y + 46.0, 26.0, 18.0, ui.FACE_BOLD, color_ink(1.0), gmask,
     )
     draw_line_cy(
-        mut v, mut stage, "a5a_g1", "Start mem serve --port 8420 and import schema URL:",
-        gpt_r.x + 14.0, gpt_r.y + 62.0, 16.0, 9.8, ui.FACE_REGULAR, color_secondary(1.0), gmask,
-    )
-    let url_r = ui.Rect.new(gpt_r.x + 14.0, gpt_r.y + 88.0, gpt_r.w - 28.0, 34.0)
-    let umask = bloodshot.draw_panel(mut v, "a5a_url", url_r, bloodshot.PanelSpec {
-        radius: 7.0, fill: color_obsidian(1.0), border: color_border(1.0), border_w: 1.0,
-    })
-    draw_line_cy(
-        mut v, mut stage, "a5a_urlt", "http://127.0.0.1:8420/openapi.json",
-        url_r.x + 12.0, url_r.y, url_r.h, 10.4, ui.FACE_MONO, color_sky_ink(1.0), umask,
+        mut v, mut stage, "a5a_gs", "Import 127.0.0.1:8420/openapi.json",
+        gpt_r.x + 16.0, gpt_r.y + 78.0, 22.0, 14.0, ui.FACE_MONO, color_sky_ink(1.0), gmask,
     )
 
-    // Cursor clicks `Copy command` at 55.2s, rests beside button, then clicks tab `4. What to track` at 57.86s
+    // Oversized cursor clicks `Copy` at 55.2s
     let sk = bloodshot.Sketch.new()
-    let p_start = ui.canvas.Pt.new(540.0, 210.0)
+    let p_start = ui.canvas.Pt.new(540.0, 230.0)
     let p_copy = ui.canvas.Pt.new(cp_btn.x + cp_btn.w * 0.5, cp_btn.y + cp_btn.h * 0.5)
-    let p_copy_rest = ui.canvas.Pt.new(cp_btn.right() - 12.0, cp_btn.bottom() + 4.0)
-    let c1 = waypoint_step(p_start, p_copy, t_ns, bloodshot.ms(54100), bloodshot.ms(980))
-    let c1b = waypoint_step(c1, p_copy_rest, t_ns, bloodshot.ms(55450), bloodshot.ms(450))
-    let cpos = waypoint_step(c1b, tab4_pt, t_ns, bloodshot.ms(56850), bloodshot.ms(920))
-    let down = std.num.max<f32>(cp_press, click_pulse(t_ns, bloodshot.ms(57860)))
-    let r1 = click_ripple(t_ns, bloodshot.ms(55200))
-    let r2 = click_ripple(t_ns, bloodshot.ms(57860))
-    let rip = if r2 > 0.0 { r2 } else { r1 }
+    let p_rest = ui.canvas.Pt.new(cp_btn.right() - 14.0, cp_btn.bottom() + 8.0)
+    let c1 = waypoint_step(p_start, p_copy, t_ns, bloodshot.ms(54050), bloodshot.ms(1000))
+    let cpos = waypoint_step(c1, p_rest, t_ns, bloodshot.ms(55500), bloodshot.ms(500))
     bloodshot.draw_cursor(mut sk, bloodshot.CursorKind.Arrow, bloodshot.CursorSpec {
-        x: cpos.x, y: cpos.y, scale: 1.05, click_down: down,
-        ripple_progress: rip, ripple_color: color_sky(0.85), alpha: 1.0,
+        x: cpos.x, y: cpos.y, scale: 1.50, click_down: cp_press,
+        ripple_progress: click_ripple(t_ns, bloodshot.ms(55200)),
+        ripple_color: color_emerald(0.92), alpha: 1.0,
     })
-    v.canvas("a5a_cur", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+    v.canvas("a5a_sk", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
 }
 
 priv fn draw_act_what_to_track(
     mut v: ui.View<bloodshot.PreviewMsg>,
     mut stage: bloodshot.Stage,
 ) {
-    let win = draw_window_shell(mut v, "a5b_win", 1.0)
-    let _ = draw_studio_topbar(mut v, mut stage, "a5b_top", 4u32, "1", 1.0)
-
-    draw_line_cy(
-        mut v, mut stage, "a5b_h", "Choose what your AI tracks across five ready-made domain templates",
-        win.x + 18.0, STAGE_Y + 48.0, 20.0, 12.2, ui.FACE_BOLD, color_ink(1.0), 0u64,
-    )
-    draw_line_cy(
-        mut v, mut stage, "a5b_s", "Every template includes tailored card types, named links, and proof rules you can edit visually.",
-        win.x + 18.0, STAGE_Y + 68.0, 16.0, 9.8, ui.FACE_REGULAR, color_secondary(1.0), 0u64,
+    let _ = draw_macro_shell(mut v, "a5b_win", 1.0)
+    draw_macro_header(
+        mut v, mut stage, "a5b_hdr",
+        "4. What to track",
+        "5 editable templates",
+        color_violet_fill(1.0), color_violet(0.65), color_violet_ink(1.0),
     )
 
-    // Row 1: 3 starter template cards (`w = 268`, `gap = 14`, `64 + 268*3 + 14*2 = 896`)
+    // Row 1: 3 large domain template cards (`w = 266, gap = 17, x: 64..896, y: 118..244`)
     draw_template_tile(mut v, mut stage, "a5b_t0", TemplateTileSpec {
-        title: "Software project"
-        types_line: "Component, Decision, Risk"
-        rule_line: "Proof rule: PR or commit required for Done."
+        title: "Software projects"
+        types_line: "Component, Rule, Risk"
+        rule_line: "Commit or PR required"
         accent: color_sky(1.0), pill_fill: color_sky_fill(1.0), pill_ink: color_sky_ink(1.0)
-        x: 64.0, y: 142.0, w: 268.0, h: 76.0, active: true
+        x: 64.0, y: 118.0, w: 266.0, h: 126.0, active: true
     })
     draw_template_tile(mut v, mut stage, "a5b_t1", TemplateTileSpec {
-        title: "Story and worldbuilding"
-        types_line: "Character, Location, PlotEvent"
-        rule_line: "Proof rule: debut chapter required for canon."
+        title: "Story and lore"
+        types_line: "Character, Place, Event"
+        rule_line: "Chapter link for canon"
         accent: color_violet(1.0), pill_fill: color_violet_fill(1.0), pill_ink: color_violet_ink(1.0)
-        x: 346.0, y: 142.0, w: 268.0, h: 76.0, active: false
+        x: 347.0, y: 118.0, w: 266.0, h: 126.0, active: false
     })
     draw_template_tile(mut v, mut stage, "a5b_t2", TemplateTileSpec {
-        title: "Marketing and claims"
-        types_line: "Claim, EvidenceSource, Page"
-        rule_line: "Proof rule: benchmark link required for claims."
+        title: "Marketing claims"
+        types_line: "Claim, Benchmark, Page"
+        rule_line: "Proof before publishing"
         accent: color_amber(1.0), pill_fill: color_amber_fill(1.0), pill_ink: color_amber_ink(1.0)
-        x: 628.0, y: 142.0, w: 268.0, h: 76.0, active: false
+        x: 630.0, y: 118.0, w: 266.0, h: 126.0, active: false
     })
 
-    // Row 2: 2 starter template cards (`w = 409`, `gap = 14`, `64 + 409*2 + 14 = 896`)
+    // Row 2: 2 wide domain template cards (`w = 408, gap = 16, x: 64..896, y: 260..394`)
     draw_template_tile(mut v, mut stage, "a5b_t3", TemplateTileSpec {
-        title: "Family tree and history"
+        title: "Family history"
         types_line: "Person, ArchiveSource"
-        rule_line: "Proof rule: parish or census citation required before confirmed."
+        rule_line: "Parish or census citation required"
         accent: color_emerald(1.0), pill_fill: color_emerald_fill(1.0), pill_ink: color_emerald_ink(1.0)
-        x: 64.0, y: 230.0, w: 409.0, h: 76.0, active: false
+        x: 64.0, y: 260.0, w: 408.0, h: 130.0, active: false
     })
     draw_template_tile(mut v, mut stage, "a5b_t4", TemplateTileSpec {
-        title: "Research and compliance"
+        title: "Research and audits"
         types_line: "Control, AuditEvidence"
-        rule_line: "Proof rule: signed report or primary paper required to pass."
+        rule_line: "Primary source paper required"
         accent: color_crimson(1.0), pill_fill: color_crimson_fill(1.0), pill_ink: color_crimson_ink(1.0)
-        x: 487.0, y: 230.0, w: 409.0, h: 76.0, active: false
+        x: 488.0, y: 260.0, w: 408.0, h: 130.0, active: false
     })
-
-    // Visual schema customizer strip at bottom (`x: 64..896, y: 318..408`)
-    let sch_r = ui.Rect.new(64.0, 318.0, 832.0, 90.0)
-    let smask = bloodshot.draw_panel(mut v, "a5b_sch", sch_r, bloodshot.PanelSpec {
-        radius: 9.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
-    })
-    draw_line_cy(
-        mut v, mut stage, "a5b_sh", "Visual card and rule builder (zero YAML hand-editing required)",
-        sch_r.x + 14.0, sch_r.y + 10.0, 18.0, 10.6, ui.FACE_SEMIBOLD, color_ink(1.0), smask,
-    )
-
-    let chips: [str; 7] = ["Goal", "Task", "Proof", "Component", "Decision", "Risk", "+ Add card type"]
-    let cx = sch_r.x + 14.0
-    for k in 0u64..7u64 {
-        let is_add = k == 6u64
-        let fill = if is_add { color_cobalt_cta(1.0) } else { color_card(1.0) }
-        let bd = if is_add { color_sky(0.7) } else { color_border(1.0) }
-        let ink = if is_add { color_ink(1.0) } else { color_secondary(1.0) }
-        let w = draw_badge_pill(mut v, mut stage, "a5b_ch_${k}", chips[k], BadgePillSpec {
-            x: cx, y: sch_r.y + 38.0, height: 22.0, font_pt: 9.5,
-            fill, border: bd, ink,
-        })
-        cx = cx + w + 8.0
-    }
-    draw_line_cy(
-        mut v, mut stage, "a5b_sf", "Schema upgrades preserve narrowed fields under _unmigrated so data never drops.",
-        sch_r.x + 14.0, sch_r.y + 66.0, 16.0, 9.2, ui.FACE_REGULAR, color_muted(1.0), smask,
-    )
 }
 
 priv fn draw_act_setup_lenses(
