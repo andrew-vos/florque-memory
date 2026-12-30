@@ -20,9 +20,9 @@ Florque Memory (`mem`) gives AI agents and non-technical users a deterministic, 
 
 ## Interactive UI Stack (`../ui/`)
 
-- **`ui/studio.html`** — Zero-dependency 4-Lens Web Studio (embedded directly into `dist/mem` for `mem ui` / `mem export-ui` and usable standalone offline):
-  1. **Constellation & Bridged Architecture DAG** (Layered Sugiyama + Force toggle, glowing `Work ↔ Domain` bridge arcs, 1-click **Blast-Radius Shockwave**, spatial pins, Dark Obsidian `#0b0d12` / Light Editorial toggle)
-  2. **Epistemic Quarantine & Proof-of-Work Desk** (`proposed → active` review inbox + `active → done` `Deliverable` proof-of-work gate)
-  3. **Visual Zero-YAML Schema Designer** (5 starter templates + live static grounding prover + friendly YAML / MCP JSON / OpenAPI cURL generator)
-  4. **Agent Activity Scrubber & `bloodshot` Film Exporter** (chronological actor replay + deterministic `anomalyco/bloodshot` `.blood` scene generator)
-- **`ui/desktop_studio/`** — Native macOS/Desktop GPU Studio written in Blood `pkg/ui` (`ui.app.run`), verified with `blood check --all-errors`, `blood lint`, and `blood test --engine native`.
+- **`ui/studio.html`** — Zero-dependency 4-Step Visual App (embedded directly into `dist/mem` for `mem ui` / `mem serve` / `mem export-ui` and usable standalone offline):
+  1. **`1. Start & Install`** (Newcomer welcome intro, 30-second 4-step interactive spotlight tour via `? How It Works`, clickable sample AI prompts, and 1-platform-at-a-time install cards for Claude Desktop `.mcpb`, Claude Code / Cursor / Antigravity / Codex, and ChatGPT)
+  2. **`2. Memory Map`** (100% stationary, zero-jitter 4-column visual card map: `Goals -> Tasks & Work -> Proof Shipped -> System & Decisions`, plain-English card story banner, color legend, and 1-click **Show What Breaks If This Changes** impact tracer)
+  3. **`3. Review Inbox`** (Friendly human approval queue for `Needs Review` AI suggestions + proof-backed task completion gate)
+  4. **`4. What to Track`** (5 plain-English templates + visual Card Types / Fields / Connections / Safety Rules customizer, with Raw Schema YAML, MCP JSON, History Scrubber, and deterministic `anomalyco/bloodshot` `.blood` scene exporter tucked cleanly in a collapsible Developer & Export Tools drawer)
+- **`ui/desktop_studio/`** — Native macOS/Desktop GPU Memory Map & Review Inbox written in Blood `pkg/ui` (`ui.app.run`), verified with `blood check --all-errors`, `blood lint`, and `blood test --engine native`.

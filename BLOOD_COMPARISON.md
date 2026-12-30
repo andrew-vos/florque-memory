@@ -14,8 +14,8 @@ This document records the primary research, architectural transformation, empiri
 ### 1.2 `anomalyco/bloodshot` (`v0.1.0`) & `pkg/ui`
 - **What `bloodshot` Is:** A deterministic code-first film studio written in Blood (`Scene<Rig>: u64_ns -> Frame`) with Apple Silicon MetalRT / WGSL path tracing, 48kHz BS.1770-4 audio mastering, and a `#0b0d12` obsidian desktop viewer built on Blood's `pkg/ui` GPU toolkit.
 - **How We Leveraged Both:**
-  1. **Embedded 4-Lens Web Studio (`ui/studio.html` -> `blood/embedded_studio.blood`):** Adopts `bloodshot.viewer`'s `#0b0d12` obsidian stage (with 1-click Light Editorial mode) across 4 purpose-built ontology lenses—Constellation & Blast-Radius Shockwave, Epistemic Quarantine & Proof-of-Work Desk, Visual Zero-YAML Schema Designer, and Chronological Agent Scrubber—compiled directly inside `dist/mem` and served over `mem ui` (`GET /`, `/api/*`, SSE `/api/events`).
-  2. **Native Blood `pkg/ui` GPU Desktop Studio (`ui/desktop_studio/studio_app.blood`):** Native Metal/WGPU desktop viewer reading/writing canonical `graph.jsonl` with `Drift.Slide` bridge pulses, `Drift.Breathe` blast-radius shockwaves, and headless frame verification (`blood test --engine native`).
+  1. **Embedded 4-Step Visual Memory Map & Setup Guide (`ui/studio.html` -> `blood/embedded_studio.blood`):** Adopts a calm `#0b0d12` obsidian / Light Editorial aesthetic across a jargon-free 4-step newcomer flow—`1. Start & Install` (30-second Guided Tour + 1-click platform setup), `2. Memory Map` (100% stationary 4-column rounded-card map: *Goals -> Tasks & Work -> Proof Shipped -> System & Decisions* with *"Show What Breaks If This Changes"* impact tracing and zero idle physics/hover jitter), `3. Review Inbox` (1-click approval & proof-backed completion gate), and `4. What to Track` (5 plain-English templates + collapsible Developer/Bloodshot tools)—compiled directly inside `dist/mem` (`128,514 bytes`) and served over `mem ui`.
+  2. **Native Blood `pkg/ui` GPU Desktop Studio (`ui/desktop_studio/studio_app.blood`):** Native Metal/WGPU desktop viewer reading/writing canonical `graph.jsonl` with a stationary 4-column card stage, impact highlighting, and headless frame verification (`blood test --engine native`).
   3. **Deterministic Bloodshot Film Exporter (`mem export-bloodshot` & Lens 4):** Compiles any live `graph.jsonl` actor mutation timeline into a standalone `anomalyco/bloodshot` `Scene<MemoryReplayRig>` `.blood` program (`1080p60` / `4K60`, 8x shutter motion blur, 48kHz proof-lock harmonic ticks).
 
 ---
@@ -24,7 +24,7 @@ This document records the primary research, architectural transformation, empiri
 
 | Legacy Python `florque-memory` Pain Point | 100% Blood Single-Binary Solution (`dist/mem`) |
 |---|---|
-| **Python 3.15 / CMake / `ladybug` C++ wheel build crash & OpenSSL dylib leaks** | Compiled Ahead-of-Time to a **`1,184,032-byte` (`1.13 MB`)** Mach-O/ELF binary linking **only** `/usr/lib/libSystem.B.dylib` (`otool -L` verified). Zero Python, zero `uv`, zero C++ wheel builds. |
+| **Python 3.15 / CMake / `ladybug` C++ wheel build crash & OpenSSL dylib leaks** | Compiled Ahead-of-Time to a **`1,151,008-byte` (`1.10 MB`)** Mach-O/ELF binary linking **only** `/usr/lib/libSystem.B.dylib` (`otool -L` verified). Zero Python, zero `uv`, zero C++ wheel builds. |
 | **Opaque binary `.lbdb` + `.wal` (gitignored, single-writer lock crashes)** | Primary storage is canonical deterministic sorted **`graph.jsonl`** (`meta` header + sorted `node` & `edge` records) with advisory `.lock`, `.bak` self-healing recovery, atomic rename (`write_atomic`), and a built-in **3-way semantic Git merge driver** (`mem merge-driver %O %A %B`). |
 | **Rigid LinkML YAML wall & destructive schema changes** | Supports **both** LinkML (`*_linkml.yaml`) and **Zero-LinkML Friendly YAML** (`types`/`fields`/`links`/`rules` with `when`/`require`), plus zero-YAML `configure_memory_space` MCP/HTTP tool, `mem schema-diff`, auto-upgrade from work-only to work+domain, in-place `domain_prefix` rename, and non-bricking `_unmigrated` field quarantine. |
 | **Strict all-or-nothing writes blocking early brainstorming + multi-call roundtrips** | **Progressive Validation (`--draft` / `MEMORY_VALIDATION=progressive`)** accepts incomplete `proposed` drafts with structured `"warnings"` while strictly enforcing rules & `Deliverable` proof-of-work on `active`/`done`. **`remember-batch`** commits mutually-linked nodes out-of-order in 1 atomic transaction. |
@@ -40,7 +40,7 @@ Measured on Apple Silicon macOS arm64 (Apple Clang 21.0.0, Blood `v0.0.26`, `--o
 
 | Metric | Python `florque-memory` (`develop`) | All-In Blood Single Binary (`dist/mem`) | Improvement |
 |---|---|---|---|
-| **Total Distributable Footprint** | `38 MB` `.venv` + Python runtime + YAML/UI files | **`1.13 MB` (`1,184,032 bytes`) single file** (embeds all 7 ontologies, bridges & 163 KB 4-Lens Studio!) | **~34x smaller**, zero external files |
+| **Total Distributable Footprint** | `38 MB` `.venv` + Python runtime + YAML/UI files | **`1.10 MB` (`1,151,008 bytes`) single file** (embeds all 7 ontologies, bridges & 128.5 KB 4-Step Visual Studio!) | **~35x smaller**, zero external files |
 | **Shared Library Dependencies (`otool -L`)** | `libpython`, `_ladybug.so`, `libc++`, OpenSSL | **`/usr/lib/libSystem.B.dylib` only** | **0 third-party dylibs** |
 | **Cold `describe --format json` (merged work+arch)** | `55.24 ms/call` | **`3.26 ms/call`** | **16.9x faster** |
 | **Cold `validate` (full graph & rules check)** | `147.70 ms/call` (`.venv`) / `161.13 ms` (`uv run`) | **`3.18 ms/call`** | **46.4x – 50.7x faster** |
@@ -54,7 +54,7 @@ Copied `dist/mem` **alone** into an empty `/tmp/mem-single-bin-verify` directory
 3. `./mem remember-batch -j '[...]'` -> atomically persisted 7 bridged Work + Architecture nodes & 10 edges with `Deliverable` proof-of-work.
 4. `./mem search "database retries" --explain` -> ranked bridged `WorkItem:task` #1 (`score: 0.0385`, `bm25: 1.035`, `cosine: 0.174`, `graph_boost: 0.0091`).
 5. `./mem mcp` -> completed JSON-RPC 2.0 `initialize` + `tools/call` (`validate_memory`) over `stdio`.
-6. `./mem serve --port 18429 --token supersecret` -> served `163,394-byte` 4-Lens Studio on `GET /`, dynamic OpenAPI `3.1.0` on `GET /openapi.json`, enforced `401 Unauthorized` on unauthenticated tool calls, and returned `200 OK` (`"valid": true`) with `Authorization: Bearer supersecret`.
+6. `./mem serve --port 18429 --token supersecret` -> served `128,514-byte` 4-Step Visual Memory Map & Guided Tour Studio on `GET /`, dynamic OpenAPI `3.1.0` on `GET /openapi.json`, enforced `401 Unauthorized` on unauthenticated tool calls, and returned `200 OK` (`"valid": true`) with `Authorization: Bearer supersecret`.
 
 ---
 
@@ -62,7 +62,7 @@ Copied `dist/mem` **alone** into an empty `/tmp/mem-single-bin-verify` directory
 
 | Criterion | Blood (`v0.0.26`, Pinned) | Python (Legacy) | Rust (`1.85+`) | Go (`1.24+`) | Zig (`0.14+`) |
 |---|---|---|---|---|---|
-| **Single-Binary Footprint (incl. Embedded Studio & Schemas)** | **`1.13 MB`** (`--opt z --lto full`) | 38 MB `.venv` (or 35–60 MB PyInstaller bundle) | 2.0–4.0 MB stripped LTO | 7–12 MB static binary | 0.8–1.8 MB |
+| **Single-Binary Footprint (incl. Embedded Studio & Schemas)** | **`1.10 MB`** (`--opt z --lto full`) | 38 MB `.venv` (or 35–60 MB PyInstaller bundle) | 2.0–4.0 MB stripped LTO | 7–12 MB static binary | 0.8–1.8 MB |
 | **Agent Edit-Verify Feedback Loop** | **`~5 ms` incremental `blood check` + built-in `MemFs` & `std.Tape` property shrinking** | Dynamic only (runtime errors) | 1–4 s incremental cargo check/link | <1 s incremental go test | 0.5–2 s zig test |
 | **Capability Sandboxing** | **Language-native (`needs`/`provide`, `caps: []` on `pkg/yaml`)** | None | Convention only | Convention only | Convention only |
 | **Native GPU + Web UI Stack** | **First-party `pkg/ui` + `bloodshot` cinema + embedded HTML5** | External Docker / web stack | `iced` / `egui` / `tauri` | `wails` / web | C FFI |

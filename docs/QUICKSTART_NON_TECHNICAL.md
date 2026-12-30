@@ -63,21 +63,18 @@ Florque's built-in **Proof-of-Work Gate** refuses to mark tasks "Done" unless re
 
 ---
 
-## Step 3: Browse & Edit Visually in Florque Studio
+## Step 3: Explore Visually in Florque Memory
 
-Want to *see* everything your AI knows on a map, approve proposals with one click, or tweak your categories visually?
+Want to *see* everything your AI knows on a clean visual map, approve AI suggestions with one click, or pick what categories to track?
 
-Open **`ui/studio.html`** in any browser (or ask your assistant to open the live Studio at `http://127.0.0.1:8420`):
+Open **`ui/studio.html`** in any browser (or run `mem ui` to open `http://127.0.0.1:8420`):
 
-1. **Lens 1 — Constellation & Impact Map**:
-   - Click any item to see how it connects to your goals and domain records.
-   - Click **Blast-Radius Shockwave** on any character, claim, or system component to highlight everything across your project that depends on it.
-   - Toggle between the calm dark **Obsidian Stage** and warm **Light Editorial** reading mode in the top-right bar.
-2. **Lens 2 — Epistemic Quarantine & Proof Desk**:
-   - Review every AI suggestion sitting in your **Proposed** inbox and click **Approve** (`proposed → active`) when you agree.
-   - Complete active tasks by attaching their proof link right in the card.
-3. **Lens 3 — Visual Zero-YAML Schema Designer**:
-   - Start from any of the **5 1-Click Starter Templates**.
-   - Click **+ Add Type**, **+ Add Field**, **+ Add Link**, or **+ Add Rule** (`When status = verified → Require evidence_url`) using simple dropdowns — zero code required.
-4. **Lens 4 — Timeline Scrubber & Cinema Replay**:
-   - Drag the bottom timeline slider to rewind how your knowledge graph grew over time, filter by who made each change (`human` vs AI assistant), or export an animated motion-picture replay scene.
+1. **`1. Start & Install` (Built-In Setup & Guided Tour)**:
+   - Explains the 3-step daily workflow (`Connect once -> Chat normally -> Review here`) with copy-paste setup cards for Claude Desktop, Claude Code / Cursor / Antigravity, and ChatGPT, plus a **`? How It Works`** 30-second interactive spotlight tour.
+2. **`2. Memory Map` (Calm, Stationary 4-Column Card Map)**:
+   - Organizes everything into 4 easy-to-read columns left-to-right: **`1. Goals`** → **`2. Tasks & Work`** → **`3. Proof Shipped`** → **`4. System & Decisions`**.
+   - Click any card to read a plain-English sentence explaining how it connects, or click **`Show What Breaks If This Changes`** to highlight everything across your project that depends on it.
+3. **`3. Review Inbox` (You Stay in Control)**:
+   - Review every AI suggestion marked **Needs Review** and click **Approve** when you agree, or attach a proof link (commit, PR, or document) to mark active tasks **Done**.
+4. **`4. What to Track` (5 Plain-English Templates)**:
+   - Switch between **Software Project**, **Story & Worldbuilding**, **Marketing & Claims**, **Family Tree**, and **Research & Compliance**, or add Card Types, Fields, Connections, and Safety Rules visually — zero YAML required.

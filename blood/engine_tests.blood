@@ -670,7 +670,9 @@ test "installer, doctor --fix, MCP configure_memory_space, and HTTP OpenAPI / St
         // 3. HTTP Studio + ChatGPT Custom GPT OpenAPI 3.1 + Bearer auth
         let studio_resp = route_http_request(mut eng, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", "http://127.0.0.1:8420", .Some("secret-tok"))
         assert studio_resp.starts_with("HTTP/1.1 200 OK")
-        assert studio_resp.contains("Epistemic Quarantine Inbox")
+        assert studio_resp.contains("2. Memory Map")
+        assert studio_resp.contains("3. Review Inbox")
+        assert studio_resp.contains("How It Works")
 
         let oa_resp = route_http_request(mut eng, "GET /openapi.json HTTP/1.1\r\nHost: localhost\r\n\r\n", "http://127.0.0.1:8420", .Some("secret-tok"))
         assert oa_resp.starts_with("HTTP/1.1 200 OK")

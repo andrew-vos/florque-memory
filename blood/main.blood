@@ -17,40 +17,48 @@ pub struct CliConfig {
 }
 
 pub fn usage_text() -> str {
-    r#"mem (florque-memory v0.2.0-blood) — Zero-dependency single-binary graph memory for AI agents & humans.
+    r#"mem (florque-memory v0.2.0-blood) — Shared memory map for AI assistants & humans (single native binary).
 
-Usage:
-  mem [--ontology NAME|FILE | --project MANIFEST] [--db FILE] [--actor ID] [--progressive] <command> [args]
+New Here? 3-Step User Journey (30 seconds):
+  1. Set up your folder:    mem install -y
+  2. Open Visual App:       mem ui              (opens http://127.0.0.1:8420 with 30-sec guided tour)
+  3. Chat with your AI:     Talk to Claude, Codex, Antigravity, Cursor, or ChatGPT normally.
+                            Your AI reads & suggests updates automatically; approve them in `mem ui`.
 
-Core Memory Commands:
-  init                                    Initialize canonical Git-friendly graph.jsonl & identity stamp
-  describe [--class CLS] [--format md|json] Explain types, fields, links, allowed values & rules
-  remember TYPE [-j JSON] [-p k=v ...] [--draft]  Create/update a validated item & its links
-  remember-batch -j JSON_ARRAY [--draft]  Atomically create/update multiple linked items in 1 call
-  link FROM_ID LINK TO_ID [-p k=v ...]    Add a validated link between two items
-  unlink FROM_ID LINK TO_ID               Remove a link unless required by active rules
-  recall TYPE [-w k=v ...] [--limit N] [--include-archived]
-  search TEXT [--class TYPE] [--mode hybrid|lexical|semantic] [--limit N] [--explain]
-  get ID [--depth 0..3]                   Item + multi-hop neighbourhood
-  context ID [--include-archived]         Ancestors, children, goals, and cross-domain bridges
-  validate                                Audit every stored node, link, rule, and quarantined field
-  schema-diff OLD_ONT NEW_ONT             Compare two schemas and preview auto-migrations
+Setup, Visual App & AI Connections:
+  install [-y] [--dir DIR] [--preset P]   Set up memory in a folder (presets: software_architecture,
+                                          projects_tasks, story_worldbuilding, marketing_claims,
+                                          genealogy_research, compliance_audit)
+  ui [--port 8420] [--host IP]            Open the visual Memory Map, Guided Tour & Review Inbox
+  doctor [--fix] [--dir DIR]              Check & auto-repair folder setup and AI skill links
+  mcp                                     Connect Claude Desktop / Antigravity / Cursor (stdio MCP)
+  serve [--port 8420] [--token T]         Serve Web App + ChatGPT Custom GPT Actions (/openapi.json)
 
-Lifecycle, Git, MCP, UI & ChatGPT Commands:
-  install [-y] [--dir DIR] [--preset P]   1-command workspace setup + canonical .agents/.claude symlinks
-  doctor [--fix] [--dir DIR]              6-point self-healing workspace & symlink health check
-  update [--check]                        Show binary version & atomic self-update status
-  git-init [--dir DIR]                    Configure .gitattributes for semantic 3-way graph merges
-  merge-driver BASE OURS THEIRS           Semantic 3-way Git merge driver for graph.jsonl
-  mcp                                     Run native JSON-RPC 2.0 stdio MCP server (Claude / Antigravity)
-  ui [--port 8420] [--host IP]            Launch zero-Docker 4-Lens Studio + live SSE + Actions server
-  serve [--port 8420] [--host IP] [--token T] Serve HTTP Studio + ChatGPT Custom GPT /openapi.json & REST
-  openapi [--server-url URL]              Print dynamic OpenAPI 3.1.0 schema for ChatGPT Custom GPTs
-  export-ui [--out FILE]                  Export self-contained offline HTML5 Graph Studio
-  export-bloodshot [--out film.blood]     Export deterministic anomalyco/bloodshot film scene (.blood)
-  call TOOL [JSON]                        Invoke any agent tool by name
-  tools                                   List available agent tools as JSON
-  db-path                                 Show resolved store path, schema hash, and identity stamp
+Everyday Memory Commands:
+  search TEXT [--mode hybrid|lexical|semantic] [--limit N] [--explain]
+  context ID [--include-archived]         Show everything connected to an item before working on it
+  get ID [--depth 0..3]                   Inspect one item and its nearby connections
+  describe [--class TYPE] [--format md|json]  Show what card types, fields, links & rules exist
+  remember TYPE [-j JSON] [-p k=v ...] [--draft]  Save or update an item (--draft = needs review)
+  remember-batch -j JSON_ARRAY [--draft]  Save multiple connected items together in one step
+  link FROM_ID LINK TO_ID [-p k=v ...]    Connect two existing items
+  unlink FROM_ID LINK TO_ID               Remove a connection (unless required by a safety rule)
+  recall TYPE [-w k=v ...] [--limit N]    List items of a type matching exact filters
+  validate                                Check every saved item and rule in the memory file
+
+Advanced / Git & Export Commands:
+  init                                    Create an empty graph.jsonl memory file
+  git-init [--dir DIR]                    Enable automatic 3-way Git merging for graph.jsonl
+  merge-driver BASE OURS THEIRS           Git 3-way merge driver for concurrent branch edits
+  schema-diff OLD_SCHEMA NEW_SCHEMA       Preview differences between two memory templates
+  openapi [--server-url URL]              Print OpenAPI 3.1.0 spec for ChatGPT Custom GPT Actions
+  export-ui [--out FILE]                  Save a standalone offline HTML snapshot of the visual app
+  export-bloodshot [--out film.blood]     Export a deterministic Bloodshot replay scene (.blood)
+  update [--check]                        Show binary version & update status
+  call TOOL [JSON] / tools / db-path      Direct agent tool invocation & storage path info
+
+Global Options (place before <command>):
+  [--ontology NAME|FILE | --project MANIFEST] [--db FILE] [--actor NAME] [--progressive]
 "#
 }
 
