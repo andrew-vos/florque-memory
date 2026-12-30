@@ -1,29 +1,23 @@
-# Florque Memory — Domain Schema Cookbook
+# Domain schema cookbook
 
-You can model any domain in Florque Memory using four plain concepts — **Types**, **Fields**, **Links**, and **Rules** — without learning academic ontology frameworks.
+You can define any custom subject in Florque Memory with four plain building blocks: **types**, **fields**, **links**, and **rules**. If you prefer clicking controls over editing files, open `ui/studio.html` and switch to `4. What to track` to edit card types and rules visually.
 
-> **Prefer a visual builder?** Open **`ui/studio.html` → Lens 3 (Schema Designer)** to click together Types, Fields, Links, and Rules from 5 starter templates and copy or apply the generated YAML / MCP payload automatically.
+## The four building blocks (`domain.yaml`)
 
----
+Florque compiles friendly `types` / `fields` / `links` / `rules` YAML directly into its validator while keeping full compatibility with raw `*_linkml.yaml` schemas:
 
-## The 4 Building Blocks (`domain.yaml`)
-
-Florque's friendly schema normalizer compiles clean `types` / `fields` / `links` / `rules` files directly into the engine's static grounding & rule validator (while remaining 100% compatible with existing `*_linkml.yaml` files):
-
-| Concept | What It Means | Example |
+| Block | Purpose | Example |
 |---|---|---|
-| **`types`** | Categories of things in your domain | `Component`, `Claim`, `Character`, `Control` |
-| **`fields`** | Data stored directly on an item (`string` by default, or `integer`, `float`, `boolean`, `date`, `datetime`, or an `enums` list; add `list: true` for multiple values) | `severity: {type: Severity, required: true}` |
-| **`links`** | Directed graph connections to other types (`many: true` for multiple targets, `required: true` when mandatory) | `affects: {to: Component, many: true, required: true}` |
-| **`rules`** | Plain `when` → `require` completeness and proof gates | `when: {status: verified}` → `require: [evidence_url]` |
+| `types` | Categories of items in your domain | `Component`, `Claim`, `Character`, `Control` |
+| `fields` | Values stored on an item (`string` default, or `integer`, `float`, `boolean`, `date`, `datetime`, or an `enums` name; add `list: true` for multiple values) | `severity: {type: Criticality, required: true}` |
+| `links` | Directed connections to other types (`many: true` for multiple targets, `required: true` when mandatory) | `affects: {to: Component, many: true, required: true}` |
+| `rules` | Conditional `when` and `require` completeness or proof checks | `when: {status: verified}` with `require: [evidence_url]` |
 
-> **Static Deadlock Protection**: At load time, Florque runs a mathematical fixpoint grounding check. If Type A requires a link to Type B and Type B requires a link back to Type A (making it impossible to ever create the first item), `mem` catches the cycle immediately and tells you which link to make optional.
+At load time, Florque checks that required links never form an uncreatable loop. If Type A requires a link to Type B and Type B requires a link back to Type A, `mem` reports the cycle immediately and tells you which link to make optional.
 
----
+## Connecting tasks to your domain (`bridges.yaml`)
 
-## Connecting Tasks to Your Domain (`bridges.yaml`)
-
-A **Bridge** lets standard project `WorkItem`s, `Signal`s, and `Deliverable`s point directly at your custom domain types so `mem context <domain-item-id>` reveals the full blast radius across both plans and reality:
+A bridge file lets standard project `WorkItem`, `Signal`, and `Deliverable` nodes point at your custom domain types so `mem context <id>` shows both planned tasks and affected domain records:
 
 ```yaml
 name: workgraph-custom
@@ -38,16 +32,14 @@ bridges:
     description: This deliverable provides concrete proof for that claim or control.
 ```
 
----
+## Recipe 1: Software architecture and incident impact (`architecture.yaml`)
 
-## Recipe 1: Software Architecture & Incident Blast-Radius (`architecture.yaml`)
-
-Track services, data stores, coupling interactions, ADRs, and reliability findings so agents see downstream blast radius before editing a service:
+Track services, data stores, runtime calls, decisions, and risks so coding agents inspect downstream dependencies before editing a service:
 
 ```yaml
 name: software_architecture
 version: "1.0"
-description: Services, data ownership, coupling interactions, ADRs, and reliability findings.
+description: Services, data ownership, coupling interactions, decisions, and reliability findings.
 
 enums:
   ComponentKind: [service, frontend, datastore, queue, gateway, external_api]
@@ -96,7 +88,7 @@ types:
       target: {to: Component, required: true}
 
   Finding:
-    description: Discovered bottleneck, SPOF, or security risk.
+    description: Discovered bottleneck, single point of failure, or security risk.
     fields:
       id: {identifier: true}
       title: {required: true}
@@ -112,11 +104,9 @@ types:
         require: [resolution_uri]
 ```
 
----
+## Recipe 2: Marketing claims and proof (`marketing.yaml`)
 
-## Recipe 2: Marketing Claims & Substantiation Proof (`marketing.yaml`)
-
-Prevent AI copywriters from publishing unverified benchmarks, pricing promises, or compliance assertions:
+Stop copywriting assistants from publishing unverified benchmarks, pricing promises, or legal assertions:
 
 ```yaml
 name: marketing_claims
@@ -129,14 +119,14 @@ enums:
 
 types:
   Audience:
-    description: A distinct customer segment and its core pain points.
+    description: A customer segment and its buying objections.
     fields:
       id: {identifier: true}
       title: {required: true}
       pain_points: {list: true}
 
   EvidenceSource:
-    description: Reproducible benchmark script, customer quote release, or legal sign-off.
+    description: Reproducible benchmark script, signed customer release, or legal approval.
     fields:
       id: {identifier: true}
       title: {required: true}
@@ -170,16 +160,14 @@ types:
       asserts_claim: {to: Claim, many: true, required: true}
 ```
 
----
+## Recipe 3: Story and worldbuilding continuity (`worldbuilding.yaml`)
 
-## Recipe 3: Story & Worldbuilding Continuity (`worldbuilding.yaml`)
-
-Keep multi-book characters, factions, locations, and timeline secrets consistent while quarantining brainstormed twists as `proposed`:
+Keep multi-book characters, factions, locations, and timeline events consistent while holding brainstormed plot twists in `proposed`:
 
 ```yaml
 name: story_worldbuilding
 version: "1.0"
-description: Canon characters, factions, locations, dated plot events, and continuity locks.
+description: Canon characters, factions, locations, dated plot events, and continuity rules.
 
 enums:
   CanonStatus: [proposed, canon, retconned]
@@ -245,11 +233,9 @@ types:
       caused_by: {to: PlotEvent, many: true}
 ```
 
----
+## Recipe 4: Genealogy and primary archive citations (`genealogy.yaml`)
 
-## Recipe 4: Genealogy & Primary Archive Citations (`genealogy.yaml`)
-
-Separate unconfirmed namesake leads (`proposed`) from archive-proven family relationships (`confirmed`):
+Keep unconfirmed namesake leads (`proposed`) separate from archive-proven family records (`confirmed`):
 
 ```yaml
 name: genealogy_sources
@@ -311,11 +297,9 @@ types:
         require: [cites]
 ```
 
----
+## Recipe 5: Compliance and audit evidence (`compliance.yaml`)
 
-## Recipe 5: Compliance & Audit Evidence (`compliance.yaml`)
-
-Ensure no security or privacy control is marked `passing` without current, linked audit evidence:
+Require collected audit evidence before any security or privacy control moves to `passing`:
 
 ```yaml
 name: compliance_audit

@@ -41,21 +41,21 @@
   "user_config": {
     "memory_name": {
       "type": "string",
-      "title": "Memory Space Name",
+      "title": "Memory space name",
       "description": "A short name for this memory space (for example: My Novel, Payment Platform, Sidorov Family Tree).",
       "default": "My Memory",
       "required": true
     },
     "starter_template": {
       "type": "string",
-      "title": "Starter Template",
+      "title": "Starter template",
       "description": "Pick a starting structure (`software_architecture`, `story_worldbuilding`, `marketing_claims`, `genealogy_sources`, or `compliance_audit`). You can customize it anytime in plain English.",
       "default": "software_architecture",
       "required": true
     },
     "validation_mode": {
       "type": "string",
-      "title": "Validation Mode",
+      "title": "Validation mode",
       "description": "Use `progressive` so quick drafts save immediately as Proposed with helpful hints, while Active/Done items enforce full proof rules.",
       "default": "progressive",
       "required": false

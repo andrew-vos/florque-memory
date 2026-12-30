@@ -76,7 +76,7 @@ pub fn generate_openapi_31_json(eng: OntologyEngine, server_url: str, has_bearer
     w.begin_object()
     w.field_str("title", "Florque Memory Actions API (${eng.ontology.title})")
     w.field_str("version", VERSION)
-    w.field_str("description", "Deterministic schema-validated graph memory for ChatGPT Custom GPT Actions, Claude, and coding agents. Zero Python, single native Blood binary.")
+    w.field_str("description", "Rule-checked project graph memory for ChatGPT Custom GPT Actions, Claude, and coding agents. Runs from a single native Blood binary without Python or external files.")
     w.end_object()
 
     w.key("servers")

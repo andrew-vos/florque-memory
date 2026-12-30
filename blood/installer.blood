@@ -70,10 +70,10 @@ priv fn render_skill_md(ont: Ontology, skill_name: str) -> str {
         ""
     } else {
         let bnames: Vec<str> = []
-        for b in ont.bridges { bnames.push("`${b.name}` (${b.source} -> ${std.text.join(b.targets, "|")})") }
-        "\n- **Cross-domain bridges:** ${std.text.join(bnames, ", ")}"
+        for b in ont.bridges { bnames.push("`${b.name}` (${b.source} to ${std.text.join(b.targets, "|")})") }
+        " Cross-domain links: ${std.text.join(bnames, ", ")}."
     }
-    "---\nname: ${skill_name}\ndescription: Structured, schema-validated graph memory for ${ont.title} (${ont.name}). Recall context before starting work and record decisions, tasks, findings, and proof-of-work deliverables.\n---\n\n# ${ont.title} Memory (`${skill_name}`)\n\nBacked by the native Blood `mem` single binary and Git-tracked canonical `graph.jsonl` (schema hash `${ont.schema_hash}`).\n\n- **Types:** ${std.text.join(classes, ", ")}${bridges_line}\n\n## Fast Workflow\n\n1. **Before working:** run `scripts/mem search \"<topic>\"` or `scripts/mem context <id>`.\n2. **Sketching plans quickly:** run `scripts/mem remember-batch --draft -j '[...]'` (creates multiple linked `proposed` items in 1 atomic call without blocking on unfinished edges).\n3. **Completing work:** run `scripts/mem remember WorkItem -p id=<id> -p status=done -p produces=<deliverable-id>` (strict proof-of-work rules apply on `active` and `done`).\n4. **Full schema reference:** read `references/ontology.md` or run `scripts/mem describe`.\n"
+    "---\nname: ${skill_name}\ndescription: Structured, rule-checked project memory for ${ont.title} (${ont.name}). Look up existing context before starting work and record decisions, tasks, findings, and proof deliverables.\n---\n\n# ${ont.title} memory (`${skill_name}`)\n\nThis folder stores project memory in Git-tracked `graph.jsonl` (schema hash `${ont.schema_hash}`) through the native `mem` binary. Available types: ${std.text.join(classes, ", ")}.${bridges_line}\n\n## Daily workflow\n\n1. Run `scripts/mem search \"<topic>\"` or `scripts/mem context <id>` before making changes.\n2. Run `scripts/mem remember-batch --draft -j '[...]'` when sketching multi-step plans so proposed drafts can be reviewed.\n3. Run `scripts/mem remember WorkItem -p id=<id> -p status=done -p produces=<deliverable-id>` when finishing a task (active and done items enforce full schema rules).\n4. Read `references/ontology.md` or run `scripts/mem describe` for exact field names and rules.\n"
 }
 
 priv fn render_self_healing_launcher(manifest_flag: str, manifest_rel: str) -> str {
@@ -258,8 +258,8 @@ pub fn run_install_workspace(
     w.field_str("claude_symlink", claude_symlink)
     w.key("next_steps")
     w.begin_array()
-    w.str("1. Open a new chat in Claude Code, Codex, Antigravity, or Cursor in this folder — your AI is already connected.")
-    w.str("2. Run `mem ui` anytime to open the visual Memory Map, Guided Tour, and Review Inbox at http://127.0.0.1:8420.")
+    w.str("1. Open a new chat in Claude Code, Codex, Antigravity, or Cursor in this folder. Your AI assistant will load the linked memory skill automatically.")
+    w.str("2. Run `mem ui` anytime to open the visual memory map, guided tour, and review inbox at http://127.0.0.1:8420.")
     w.end_array()
     w.end_object()
     let raw = std.json.Writer.finish(move w)

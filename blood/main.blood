@@ -17,47 +17,47 @@ pub struct CliConfig {
 }
 
 pub fn usage_text() -> str {
-    r#"mem (florque-memory v0.2.0-blood) — Shared memory map for AI assistants & humans (single native binary).
+    r#"mem (florque-memory v0.2.0-blood): shared project memory for AI assistants and humans.
 
-New Here? 3-Step User Journey (30 seconds):
+Quickstart (30 seconds):
   1. Set up your folder:    mem install -y
-  2. Open Visual App:       mem ui              (opens http://127.0.0.1:8420 with 30-sec guided tour)
+  2. Open the visual app:   mem ui              (opens http://127.0.0.1:8420 with a 30-second tour)
   3. Chat with your AI:     Talk to Claude, Codex, Antigravity, Cursor, or ChatGPT normally.
-                            Your AI reads & suggests updates automatically; approve them in `mem ui`.
+                            Your AI reads and suggests updates automatically; review them in `mem ui`.
 
-Setup, Visual App & AI Connections:
+Setup, visual app, and AI connections:
   install [-y] [--dir DIR] [--preset P]   Set up memory in a folder (presets: software_architecture,
                                           projects_tasks, story_worldbuilding, marketing_claims,
                                           genealogy_research, compliance_audit)
-  ui [--port 8420] [--host IP]            Open the visual Memory Map, Guided Tour & Review Inbox
-  doctor [--fix] [--dir DIR]              Check & auto-repair folder setup and AI skill links
-  mcp                                     Connect Claude Desktop / Antigravity / Cursor (stdio MCP)
-  serve [--port 8420] [--token T]         Serve Web App + ChatGPT Custom GPT Actions (/openapi.json)
+  ui [--port 8420] [--host IP]            Open the visual memory map, guided tour, and review inbox
+  doctor [--fix] [--dir DIR]              Check and repair folder setup, locks, and AI skill links
+  mcp                                     Connect Claude Desktop, Antigravity, or Cursor (stdio MCP)
+  serve [--port 8420] [--token T]         Serve the web app and ChatGPT Custom GPT Actions (/openapi.json)
 
-Everyday Memory Commands:
+Everyday memory commands:
   search TEXT [--mode hybrid|lexical|semantic] [--limit N] [--explain]
-  context ID [--include-archived]         Show everything connected to an item before working on it
+  context ID [--include-archived]         Show ancestors, goals, proof, and links for an item
   get ID [--depth 0..3]                   Inspect one item and its nearby connections
-  describe [--class TYPE] [--format md|json]  Show what card types, fields, links & rules exist
-  remember TYPE [-j JSON] [-p k=v ...] [--draft]  Save or update an item (--draft = needs review)
-  remember-batch -j JSON_ARRAY [--draft]  Save multiple connected items together in one step
+  describe [--class TYPE] [--format md|json]  List card types, fields, links, and rules
+  remember TYPE [-j JSON] [-p k=v ...] [--draft]  Save or update an item (--draft saves for review)
+  remember-batch -j JSON_ARRAY [--draft]  Save multiple connected items together in one write
   link FROM_ID LINK TO_ID [-p k=v ...]    Connect two existing items
-  unlink FROM_ID LINK TO_ID               Remove a connection (unless required by a safety rule)
+  unlink FROM_ID LINK TO_ID               Remove a connection unless a rule requires it
   recall TYPE [-w k=v ...] [--limit N]    List items of a type matching exact filters
   validate                                Check every saved item and rule in the memory file
 
-Advanced / Git & Export Commands:
+Git and export commands:
   init                                    Create an empty graph.jsonl memory file
   git-init [--dir DIR]                    Enable automatic 3-way Git merging for graph.jsonl
   merge-driver BASE OURS THEIRS           Git 3-way merge driver for concurrent branch edits
   schema-diff OLD_SCHEMA NEW_SCHEMA       Preview differences between two memory templates
-  openapi [--server-url URL]              Print OpenAPI 3.1.0 spec for ChatGPT Custom GPT Actions
+  openapi [--server-url URL]              Print OpenAPI 3.1.0 JSON for ChatGPT Custom GPT Actions
   export-ui [--out FILE]                  Save a standalone offline HTML snapshot of the visual app
   export-bloodshot [--out film.blood]     Export a deterministic Bloodshot replay scene (.blood)
-  update [--check]                        Show binary version & update status
-  call TOOL [JSON] / tools / db-path      Direct agent tool invocation & storage path info
+  update [--check]                        Show binary version and update status
+  call TOOL [JSON] / tools / db-path      Invoke an agent tool directly or show storage path info
 
-Global Options (place before <command>):
+Global options (place before <command>):
   [--ontology NAME|FILE | --project MANIFEST] [--db FILE] [--actor NAME] [--progressive]
 "#
 }

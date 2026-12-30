@@ -1,9 +1,8 @@
-/// Native macOS/Desktop GPU Memory Map & Review App for Florque Memory (`ui/desktop_studio/`).
-/// Built on Blood `v0.0.26` `pkg/ui` (`ui.app.run`) with a calm `#0b0d12` dark stage, zero jitter
-/// (100% stationary deterministic 4-column card map: Goals -> Tasks -> Proof -> System & Decisions),
-/// built-in Newcomer Intro & 3-step setup walkthrough (`1. How It Works`), plain-English card story
-/// banner, 1-click "Show What Breaks" impact highlight, and friendly `Needs Review -> Approved -> Done`
-/// proof gate reading and writing `graph.jsonl`.
+/// Native desktop GPU memory map and review inbox for Florque Memory (`ui/desktop_studio/`).
+/// Built on Blood `v0.0.26` `pkg/ui` (`ui.app.run`) with a `#0b0d12` dark stage, stationary
+/// four-column card layout (Goals, Tasks and work, Proof shipped, System and decisions),
+/// built-in newcomer guide (`1. How it works`), plain-English card story bar, impact filter,
+/// and `Needs review` to `Active` to `Done` proof checks reading and writing `graph.jsonl`.
 namespace florque_desktop_studio
 
 @derive(Eq, Show, Copy)
@@ -52,7 +51,7 @@ pub struct GraphEdge {
 
 pub struct StudioState {
     pub graph_path: str = "graph.jsonl"
-    pub project_name: str = "Sample Software Project"
+    pub project_name: str = "Sample software project"
     pub schema_version: u64 = 2
     pub is_sample: bool = true
     pub tab: ActiveTab = .MemoryMap
@@ -63,8 +62,6 @@ pub struct StudioState {
     pub dirty: bool = false
     pub banner: str = "Click any card to read how it connects in plain English."
 }
-
-// ---- Calm Slate & Obsidian Palette (100% stationary, high contrast) ----
 
 priv fn col_stage() -> ui.Color { ui.Color.srgb(11u8, 13u8, 18u8, 1.0) }
 priv fn col_panel() -> ui.Color { ui.Color.srgb(18u8, 22u8, 32u8, 1.0) }
@@ -87,8 +84,6 @@ priv fn is_cross_system_rel(rel: str) -> bool {
         || rel == "measures" || rel == "realizes" || rel == "scope"
 }
 
-/// Maps every node class into one of 4 clear left-to-right columns:
-/// `0` = Goals ("Why"), `1` = Tasks & Work ("What"), `2` = Proof ("Commits/Docs"), `3` = System & Decisions.
 pub fn column_for_class(cls: str) -> u64 {
     if cls == "Project" || cls == "Goal" { 0u64 }
     else if cls == "WorkItem" { 1u64 }
@@ -105,17 +100,17 @@ pub fn friendly_type_name(cls: str) -> str {
     else if cls == "Signal" { "Metric" }
     else if cls.ends_with("System") { "System" }
     else if cls.ends_with("Component") { "Component" }
-    else if cls.ends_with("DataEntity") { "Data Store" }
+    else if cls.ends_with("DataEntity") { "Data store" }
     else if cls.ends_with("Decision") { "Decision" }
-    else if cls.ends_with("Finding") { "Risk / Issue" }
+    else if cls.ends_with("Finding") { "Risk" }
     else { "Item" }
 }
 
 pub fn friendly_status_name(status: str) -> str {
-    if status == "proposed" { "Needs Review" }
+    if status == "proposed" { "Needs review" }
     else if status == "done" { "Done" }
     else if status == "accepted" || status == "resolved" { "Verified" }
-    else if status == "open" { "Open Risk" }
+    else if status == "open" { "Open risk" }
     else { "Active" }
 }
 
@@ -146,8 +141,6 @@ priv fn card_accent_color(n: GraphNode) -> ui.Color {
     else if n.cls.ends_with("Finding") { col_rose() }
     else { col_emerald() }
 }
-
-// ---- JSON / JSONL Parsing & Serialization (`graph.jsonl`) ----
 
 priv fn json_str_or(obj: std.json.Value, key: str, fallback: str) -> str {
     if obj.get_view(key) is .Some(v) {
@@ -197,7 +190,7 @@ pub fn parse_graph_jsonl(raw: str, path_label: str, is_sample: bool) -> StudioSt
     let trimmed = raw.trim()
     let nodes: Vec<GraphNode> = []
     let edges: Vec<GraphEdge> = []
-    let proj_name: str = "Project Memory"
+    let proj_name: str = "Project memory"
     let schema_v: u64 = 2
 
     if trimmed.starts_with("{") && !trimmed.contains("\n{") {
@@ -310,18 +303,18 @@ pub fn serialize_graph_jsonl(s: StudioState) -> str {
 }
 
 pub fn sample_studio_state(path_label: str) -> StudioState {
-    let sample: str = r#"{"_type":"meta","schema":2,"identity":{"schema":2,"kind":"project","name":"Sample Checkout Project","work":"workgraph","domain":"architecture","domain_prefix":"dom"}}
-{"_type":"node","id":"proj-florque","class":"Project","props":{"title":"Reliable Checkout Upgrade","summary":"Shared memory of our goals, tasks, proof, and system components.","status":"active","updated_by":"human","updated_at":"2026-12-29T21:00:00Z"}}
-{"_type":"node","id":"goal-zero-python","class":"Goal","props":{"kind":"objective","title":"Zero Lost Orders During Traffic Spikes","summary":"Keep checkout fast and resilient even when payment providers hiccup.","status":"active","updated_by":"human","updated_at":"2026-12-29T21:05:00Z"}}
-{"_type":"node","id":"wi-init-blood","class":"WorkItem","props":{"kind":"initiative","title":"Harden Payment & Webhook Flow","summary":"Add safe retries, idempotency protection, and visual monitoring.","status":"active","updated_by":"claude-code","updated_at":"2026-12-29T21:15:00Z"}}
-{"_type":"node","id":"wi-task-merge","class":"WorkItem","props":{"kind":"task","title":"Add Safe Payment Retry Queue","summary":"AI suggestion: queue failed charges instead of dropping checkout requests.","status":"proposed","updated_by":"opencode","updated_at":"2026-12-29T22:10:00Z"}}
-{"_type":"node","id":"wi-task-studio","class":"WorkItem","props":{"kind":"task","title":"Deduplicate Duplicate Mobile Webhooks","summary":"Prevent charging a customer twice when mobile networks retry.","status":"active","updated_by":"antigravity","updated_at":"2026-12-29T22:20:00Z"}}
-{"_type":"node","id":"deliv-engine-pr","class":"Deliverable","props":{"kind":"commit","title":"PR #42: Checkout Queue & Load Test","summary":"Shipped and verified under 5x peak load.","status":"done","uri":"commit://66913f3708c3","updated_by":"claude-code","updated_at":"2026-12-29T22:18:00Z"}}
-{"_type":"node","id":"sys-memory","class":"dom_System","props":{"title":"Online Store Platform","summary":"Core checkout, webhook worker, and order database.","status":"active","updated_by":"human","updated_at":"2026-12-29T21:02:00Z"}}
-{"_type":"node","id":"comp-store","class":"dom_Component","props":{"kind":"datastore","title":"Order & Payment Database","summary":"Stores customer orders, payment receipts, and retry state.","status":"active","updated_by":"opencode","updated_at":"2026-12-29T21:40:00Z"}}
-{"_type":"node","id":"comp-mcp","class":"dom_Component","props":{"kind":"service","title":"Payment Webhook Service","summary":"Receives payment confirmations from Stripe and updates orders.","status":"active","updated_by":"antigravity","updated_at":"2026-12-29T21:50:00Z"}}
-{"_type":"node","id":"find-lbdb-lock","class":"dom_Finding","props":{"kind":"critical","title":"Risk: Timeouts Drop Orders at Peak Load","summary":"Synchronous payment calls fail if the gateway takes over 3 seconds.","status":"open","updated_by":"claude-code","updated_at":"2026-12-29T21:12:00Z"}}
-{"_type":"node","id":"dec-jsonl-truth","class":"dom_Decision","props":{"kind":"accepted","title":"Decision: Require Proof Link Before Closing Tasks","summary":"Every finished task must attach a commit or PR link.","status":"accepted","updated_by":"human","updated_at":"2026-12-29T21:30:00Z"}}
+    let sample: str = r#"{"_type":"meta","schema":2,"identity":{"schema":2,"kind":"project","name":"Sample checkout project","work":"workgraph","domain":"architecture","domain_prefix":"dom"}}
+{"_type":"node","id":"proj-florque","class":"Project","props":{"title":"Reliable checkout upgrade","summary":"Shared memory of our goals, tasks, proof, and system components.","status":"active","updated_by":"human","updated_at":"2026-12-29T21:00:00Z"}}
+{"_type":"node","id":"goal-zero-python","class":"Goal","props":{"kind":"objective","title":"Zero lost orders during traffic spikes","summary":"Keep checkout fast and resilient even when payment providers slow down.","status":"active","updated_by":"human","updated_at":"2026-12-29T21:05:00Z"}}
+{"_type":"node","id":"wi-init-blood","class":"WorkItem","props":{"kind":"initiative","title":"Harden payment and webhook flow","summary":"Add safe retries, duplicate protection, and queue alerts.","status":"active","updated_by":"claude-code","updated_at":"2026-12-29T21:15:00Z"}}
+{"_type":"node","id":"wi-task-merge","class":"WorkItem","props":{"kind":"task","title":"Add safe payment retry queue","summary":"AI suggestion: queue failed charges instead of dropping checkout requests.","status":"proposed","updated_by":"opencode","updated_at":"2026-12-29T22:10:00Z"}}
+{"_type":"node","id":"wi-task-studio","class":"WorkItem","props":{"kind":"task","title":"Deduplicate retried mobile webhooks","summary":"Prevent charging a customer twice when mobile networks retry.","status":"active","updated_by":"antigravity","updated_at":"2026-12-29T22:20:00Z"}}
+{"_type":"node","id":"deliv-engine-pr","class":"Deliverable","props":{"kind":"commit","title":"PR #42: Checkout queue and load test","summary":"Shipped and verified under 5x peak load.","status":"done","uri":"commit://66913f3708c3","updated_by":"claude-code","updated_at":"2026-12-29T22:18:00Z"}}
+{"_type":"node","id":"sys-memory","class":"dom_System","props":{"title":"Online store platform","summary":"Checkout service, webhook worker, and order database.","status":"active","updated_by":"human","updated_at":"2026-12-29T21:02:00Z"}}
+{"_type":"node","id":"comp-store","class":"dom_Component","props":{"kind":"datastore","title":"Order and payment database","summary":"Stores customer orders, payment receipts, and retry state.","status":"active","updated_by":"opencode","updated_at":"2026-12-29T21:40:00Z"}}
+{"_type":"node","id":"comp-mcp","class":"dom_Component","props":{"kind":"service","title":"Payment webhook service","summary":"Receives payment confirmations from Stripe and updates orders.","status":"active","updated_by":"antigravity","updated_at":"2026-12-29T21:50:00Z"}}
+{"_type":"node","id":"find-lbdb-lock","class":"dom_Finding","props":{"kind":"critical","title":"Risk: timeouts drop orders at peak load","summary":"Synchronous payment calls fail if the gateway takes over 3 seconds.","status":"open","updated_by":"claude-code","updated_at":"2026-12-29T21:12:00Z"}}
+{"_type":"node","id":"dec-jsonl-truth","class":"dom_Decision","props":{"kind":"accepted","title":"Decision: require proof link before closing tasks","summary":"Every finished task must attach a commit or pull request link.","status":"accepted","updated_by":"human","updated_at":"2026-12-29T21:30:00Z"}}
 {"_type":"edge","src":"goal-zero-python","rel":"part_of","dst":"proj-florque"}
 {"_type":"edge","src":"wi-init-blood","rel":"part_of","dst":"proj-florque"}
 {"_type":"edge","src":"wi-init-blood","rel":"serves","dst":"goal-zero-python"}
@@ -368,11 +361,9 @@ pub fn save_to_disk(mut s: StudioState) needs { std.sys.Fs } {
         s.dirty = false
         s.banner = "Saved ${s.nodes.len()} cards to ${s.graph_path}."
     } else {
-        s.banner = "Could not save ${s.graph_path} — check folder write permissions."
+        s.banner = "Could not save ${s.graph_path}. Check folder write permissions."
     }
 }
-
-// ---- Stationary 4-Column Coordinates (Goals | Tasks | Proof | System) ----
 
 pub fn assign_stationary_columns(mut s: StudioState) {
     let col_centers: [f32; 4] = [0.13, 0.38, 0.63, 0.87]
@@ -396,8 +387,6 @@ pub fn assign_stationary_columns(mut s: StudioState) {
         }
     }
 }
-
-// ---- Plain-English Story & Impact ("What Breaks If This Changes") ----
 
 priv fn node_index_by_id(s: StudioState, id: str) -> Option<u64> {
     for i in 0..s.nodes.len() {
@@ -464,13 +453,13 @@ pub fn plain_english_story(s: StudioState, idx: u64) -> str {
         }
     }
     let conn_part = if linked.len() == 0 {
-        "No cross-links yet."
+        "No cross-links recorded yet."
     } else if linked.len() == 1 {
         "It ${linked[0]}."
     } else {
         "It ${linked[0]} and ${linked[1]}."
     }
-    "${kind_lbl} '${n.title}' (${st_lbl}): ${conn_part}"
+    "${kind_lbl} '${n.title}' (${st_lbl}). ${conn_part}"
 }
 
 pub fn approve_selected(mut s: StudioState) {
@@ -482,7 +471,7 @@ pub fn approve_selected(mut s: StudioState) {
     s.nodes[s.selected_idx].status = "active"
     s.nodes[s.selected_idx].updated_by = "you"
     s.dirty = true
-    s.banner = "Approved '${s.nodes[s.selected_idx].title}' — it is now an official Active item."
+    s.banner = "Approved '${s.nodes[s.selected_idx].title}'. It is now an active item."
 }
 
 pub fn complete_selected(mut s: StudioState) {
@@ -491,13 +480,13 @@ pub fn complete_selected(mut s: StudioState) {
     let title = s.nodes[s.selected_idx].title.clone()
     let cls = s.nodes[s.selected_idx].cls.clone()
     if cls == "WorkItem" && !has_deliverable_proof(s, nid) {
-        s.banner = "Safety Rule Blocked: Attach a Proof link (commit, PR, or doc) before marking '${title}' Done."
+        s.banner = "Safety rule blocked: attach a proof link (commit, pull request, or doc) before marking '${title}' Done."
         return
     }
     s.nodes[s.selected_idx].status = "done"
     s.nodes[s.selected_idx].updated_by = "you"
     s.dirty = true
-    s.banner = "Marked '${title}' Done (proof verified)."
+    s.banner = "Marked '${title}' Done with verified proof."
 }
 
 pub fn attach_proof_and_complete(mut s: StudioState) {
@@ -511,7 +500,7 @@ pub fn attach_proof_and_complete(mut s: StudioState) {
             cls: "Deliverable",
             kind: "commit",
             title: "Proof for ${title}",
-            summary: "Verified commit / document attached during review.",
+            summary: "Verified commit or document attached during review.",
             status: "done",
             updated_by: "you",
             updated_at: "2026-12-30T10:00:00Z",
@@ -527,10 +516,8 @@ pub fn attach_proof_and_complete(mut s: StudioState) {
     s.nodes[s.selected_idx].status = "done"
     s.nodes[s.selected_idx].updated_by = "you"
     s.dirty = true
-    s.banner = "Attached Proof and marked '${title}' Done."
+    s.banner = "Attached proof and marked '${title}' Done."
 }
-
-// ---- Stationary 4-Column Canvas Connector Map (Zero Drift, Zero Wobble) ----
 
 priv fn count_proposed(s: StudioState) -> u64 {
     let c: u64 = 0
@@ -548,7 +535,6 @@ priv fn paint_stationary_map(s: StudioState, mut c: ui.canvas.Ctx) {
     let impact = if s.show_impact { compute_blast_radius(s, s.selected_idx) } else { [] }
     let two_pi: f32 = 6.2831853
 
-    // Three calm vertical column dividers separating the 4 columns (Goals | Tasks | Proof | System)
     let divs: [f32; 3] = [0.25, 0.50, 0.75]
     for di in 0..3 {
         let dx = w * divs[di]
@@ -559,7 +545,6 @@ priv fn paint_stationary_map(s: StudioState, mut c: ui.canvas.Ctx) {
         )
     }
 
-    // 1. Stationary smooth Bezier connection curves (no Drift.Slide!)
     for ei in 0..s.edges.len() {
         let e = s.edges[ei]
         if e.rel == "part_of" { continue }
@@ -572,8 +557,19 @@ priv fn paint_stationary_map(s: StudioState, mut c: ui.canvas.Ctx) {
         let in_impact = s.show_impact && ai < impact.len() && bi < impact.len() && impact[ai] && impact[bi]
         let highlight = touches_sel || in_impact
 
-        let ctrl = ui.canvas.Pt.new((p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5 - 18.0)
-        let alpha: f32 = if highlight { 0.88 } else if s.show_impact { 0.12 } else { 0.32 }
+        // Route wires skipping Column 2 smoothly below the center cards so wires stay clear
+        let col_span = if s.nodes[bi].col_ix > s.nodes[ai].col_ix {
+            s.nodes[bi].col_ix - s.nodes[ai].col_ix
+        } else {
+            s.nodes[ai].col_ix - s.nodes[bi].col_ix
+        }
+        let ctrl_y = if col_span > 1u64 {
+            std.num.max<f32>(p0.y, p1.y) + 56.0
+        } else {
+            (p0.y + p1.y) * 0.5 - 16.0
+        }
+        let ctrl = ui.canvas.Pt.new((p0.x + p1.x) * 0.5, ctrl_y)
+        let alpha: f32 = if highlight { 0.88 } else if s.show_impact { 0.12 } else { 0.30 }
         let ink = if e.cross_system {
             ui.Color.srgb(251u8, 191u8, 36u8, alpha)
         } else {
@@ -590,7 +586,6 @@ priv fn paint_stationary_map(s: StudioState, mut c: ui.canvas.Ctx) {
         )
     }
 
-    // 2. Stationary rounded card markers for each item in its column
     for i in 0..s.nodes.len() {
         let n = s.nodes[i]
         let pt = ui.canvas.Pt.new(n.x * w, n.y * h)
@@ -599,7 +594,6 @@ priv fn paint_stationary_map(s: StudioState, mut c: ui.canvas.Ctx) {
         let accent = card_accent_color(n)
         let vis_alpha: f32 = if !s.show_impact || in_impact || is_sel { 1.0 } else { 0.24 }
 
-        // Horizontal card bar pill representing the card slot on the map
         let half_w: f32 = 44.0
         c.line(
             ui.canvas.Pt.new(pt.x - half_w, pt.y),
@@ -609,7 +603,6 @@ priv fn paint_stationary_map(s: StudioState, mut c: ui.canvas.Ctx) {
                 ink: ui.Color.srgb(30u8, 38u8, 56u8, 0.94 * vis_alpha),
             },
         )
-        // Colored status dot on the left end of each card
         let dot_pt = ui.canvas.Pt.new(pt.x - half_w + 10.0, pt.y)
         c.arc(
             dot_pt,
@@ -694,25 +687,25 @@ priv fn draw_start_guide(mut v: ui.View<Msg>) {
     let cmd_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(col_emerald()) })
 
     v.scroll("guide_scroll", ui.Box { style: wrap_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 14.0 }) { mut v =>
-        v.text("g_title", "Welcome to Florque Memory — How It Works in 30 Seconds", big_st)
+        v.text("g_title", "How Florque Memory works", big_st)
         v.text(
             "g_lead",
-            "Florque gives your AI assistant one reliable, fact-checked map of your goals, tasks, proof, and decisions so it never forgets or invents facts.",
+            "Florque keeps one shared map of your goals, tasks, proof, and system decisions so your AI assistant stays consistent across sessions.",
             body_st,
         )
         v.col("g_step1", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 6.0 }) { mut v =>
-            v.text("gs1_h", "Step 1: Connect your AI once (no Python or database setup)", h_st)
+            v.text("gs1_h", "Step 1: Connect your AI once", h_st)
             v.text("gs1_b", "Drag Florque-Memory.mcpb into Claude Desktop, or run one command for Claude Code, Cursor, Codex, and Antigravity:", body_st)
             v.text("gs1_c", "curl -fsSL https://github.com/Florque/florque-memory/releases/latest/download/install.sh | sh -s -- -y", cmd_st)
         }
         v.col("g_step2", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 6.0 }) { mut v =>
-            v.text("gs2_h", "Step 2: Chat with your AI as usual", h_st)
-            v.text("gs2_b", "95% of your work happens in normal AI chat. Your AI automatically checks your goals and risks first, and saves new ideas as 'Needs Review'.", body_st)
+            v.text("gs2_h", "Step 2: Chat with your AI normally", h_st)
+            v.text("gs2_b", "Most of your work stays in normal AI chat. Your AI checks your goals and risks first, and saves new suggestions as 'Needs review'.", body_st)
         }
         v.col("g_step3", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 8.0 }) { mut v =>
-            v.text("gs3_h", "Step 3: Review suggestions & check what breaks on the Memory Map", h_st)
-            v.text("gs3_b", "Open this app anytime to approve AI suggestions in the Review Inbox, or click any card on the Memory Map to see what depends on it.", body_st)
-            pill_button(mut v, "g_go_map", "Open 2. Memory Map ->", true, col_sky(), Msg.SwitchTab { tab: .MemoryMap })
+            v.text("gs3_h", "Step 3: Review suggestions and check dependencies", h_st)
+            v.text("gs3_b", "Open this app whenever you want to approve AI suggestions in the review inbox or inspect connected items on the memory map.", body_st)
+            pill_button(mut v, "g_go_map", "Open memory map", true, col_sky(), Msg.SwitchTab { tab: .MemoryMap })
         }
     }
 }
@@ -731,8 +724,8 @@ priv fn draw_review_inbox(s: StudioState, mut v: ui.View<Msg>) {
     let body_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(col_muted()) })
 
     v.scroll("inbox_scroll", ui.Box { style: wrap_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 12.0 }) { mut v =>
-        v.text("ib_title", "Review Inbox — Approve AI Suggestions & Attach Proof", big_st)
-        v.text("ib_sub", "AI suggestions stay safely in 'Needs Review' until you approve them. Finished tasks require a Proof link.", body_st)
+        v.text("ib_title", "Review inbox", big_st)
+        v.text("ib_sub", "AI suggestions stay in 'Needs review' until you approve them. Finished tasks require a proof link.", body_st)
 
         let shown: u64 = 0
         for i in 0..s.nodes.len() {
@@ -740,14 +733,14 @@ priv fn draw_review_inbox(s: StudioState, mut v: ui.View<Msg>) {
             if n.status == "proposed" {
                 shown += 1
                 v.col("ib_prop_${i}", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 6.0 }) { mut v =>
-                    v.text("ib_pt_${i}", "Needs Review: ${n.title}", h_st)
+                    v.text("ib_pt_${i}", "Needs review: ${n.title}", h_st)
                     v.text("ib_ps_${i}", n.summary, body_st)
-                    pill_button(mut v, "ib_sel_${i}", "Inspect & Approve ->", true, col_amber(), Msg.SelectNode { idx: i })
+                    pill_button(mut v, "ib_sel_${i}", "Inspect and approve", true, col_amber(), Msg.SelectNode { idx: i })
                 }
             }
         }
         if shown == 0 {
-            v.text("ib_clear", "All caught up — zero unreviewed AI suggestions!", h_st)
+            v.text("ib_clear", "All caught up. Every AI suggestion has been reviewed.", h_st)
         }
     }
 }
@@ -773,7 +766,6 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
     let pending = count_proposed(s)
 
     v.col("studio_root", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 0.0 }) { mut v =>
-        // Top Navigation Bar: Numbered 3-Step Newcomer Flow
         v.row("top_hud", ui.Box {
             style: hud_st,
             w: ui.Sizing.Fill,
@@ -787,14 +779,14 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
                 v.rect("blood_mark", ui.Box { style: mark_st, w: ui.Sizing.Fixed { pt: 10.0 }, h: ui.Sizing.Fixed { pt: 10.0 } })
                 v.text("hud_title", "Florque Memory · ${s.project_name}", h1_st)
                 if s.is_sample {
-                    v.text("sample_tag", "(Sample Project)", sub_st)
+                    v.text("sample_tag", "(Sample project)", sub_st)
                 }
             }
             v.row("hud_tabs", ui.Box { w: ui.Sizing.Hug, h: ui.Sizing.Hug, gap: 6.0, align: ui.Align.Center }) { mut v =>
-                pill_button(mut v, "tab_1", "1. How It Works", s.tab is .StartGuide, col_sky(), Msg.SwitchTab { tab: .StartGuide })
-                pill_button(mut v, "tab_2", "2. Memory Map", s.tab is .MemoryMap, col_sky(), Msg.SwitchTab { tab: .MemoryMap })
-                pill_button(mut v, "tab_3", "3. Review Inbox (${pending})", s.tab is .ReviewInbox, col_amber(), Msg.SwitchTab { tab: .ReviewInbox })
-                pill_button(mut v, "btn_save", if s.dirty { "Save Changes *" } else { "Saved" }, s.dirty, col_emerald(), Msg.SaveDisk)
+                pill_button(mut v, "tab_1", "1. How it works", s.tab is .StartGuide, col_sky(), Msg.SwitchTab { tab: .StartGuide })
+                pill_button(mut v, "tab_2", "2. Memory map", s.tab is .MemoryMap, col_sky(), Msg.SwitchTab { tab: .MemoryMap })
+                pill_button(mut v, "tab_3", "3. Review inbox (${pending})", s.tab is .ReviewInbox, col_amber(), Msg.SwitchTab { tab: .ReviewInbox })
+                pill_button(mut v, "btn_save", if s.dirty { "Save changes *" } else { "Saved" }, s.dirty, col_emerald(), Msg.SaveDisk)
                 pill_button(mut v, "btn_reload", "Reload", false, col_sky(), Msg.ReloadDisk)
             }
         }
@@ -804,7 +796,6 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
             .ReviewInbox => draw_review_inbox(s, mut v),
             .MemoryMap => {
                 v.row("map_body", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 0.0 }) { mut v =>
-                    // Left 4-Column Card Browser
                     v.scroll("left_rail", ui.Box {
                         style: rail_st,
                         w: ui.Sizing.Fixed { pt: 300.0 },
@@ -813,14 +804,13 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
                     }) { mut v =>
                         draw_column_list(s, 0u64, "1. Goals", "Why we are doing this work", mut v)
                         v.spacer("sp_0", ui.Sizing.Fill, ui.Sizing.Fixed { pt: 6.0 })
-                        draw_column_list(s, 1u64, "2. Tasks & Work", "What is planned or in progress", mut v)
+                        draw_column_list(s, 1u64, "2. Tasks and work", "Planned or active tasks", mut v)
                         v.spacer("sp_1", ui.Sizing.Fill, ui.Sizing.Fixed { pt: 6.0 })
-                        draw_column_list(s, 2u64, "3. Proof Shipped", "Commits, PRs & documents", mut v)
+                        draw_column_list(s, 2u64, "3. Proof shipped", "Commits, pull requests, and docs", mut v)
                         v.spacer("sp_2", ui.Sizing.Fill, ui.Sizing.Fixed { pt: 6.0 })
-                        draw_column_list(s, 3u64, "4. System & Decisions", "Components, decisions & risks", mut v)
+                        draw_column_list(s, 3u64, "4. System and decisions", "Components, decisions, and risks", mut v)
                     }
 
-                    // Center Stationary 4-Column Visual Map + Plain-English Story Banner
                     v.col("center_stage", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 10.0, pad: ui.Insets.all(14.0) }) { mut v =>
                         let banner_st = v.style(ui.Style {
                             pad: ui.Insets.xy(14.0, 10.0),
@@ -841,19 +831,18 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
                             pill_button(
                                 mut v,
                                 "btn_impact",
-                                if s.show_impact { "Showing What Breaks (On)" } else { "Show What Breaks" },
+                                if s.show_impact { "Showing what breaks (on)" } else { "Show what breaks" },
                                 s.show_impact,
                                 col_amber(),
                                 Msg.ToggleImpact,
                             )
                         }
 
-                        // Column headers directly over the 4 stationary columns
                         v.row("col_headers", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 8.0, justify: ui.Justify.SpaceAround }) { mut v =>
-                            v.text("ch_0", "1. Goals (Why)", sub_st)
-                            v.text("ch_1", "2. Tasks & Work (What)", sub_st)
-                            v.text("ch_2", "3. Proof Shipped", sub_st)
-                            v.text("ch_3", "4. System & Decisions", sub_st)
+                            v.text("ch_0", "1. Goals (why)", sub_st)
+                            v.text("ch_1", "2. Tasks and work (what)", sub_st)
+                            v.text("ch_2", "3. Proof shipped", sub_st)
+                            v.text("ch_3", "4. System and decisions", sub_st)
                         }
 
                         let stage_card_st = v.style(ui.Style {
@@ -870,7 +859,6 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
                         }
                     }
 
-                    // Right Plain-English Card Details & Review Actions
                     v.scroll("right_inspector", ui.Box {
                         style: rail_st,
                         w: ui.Sizing.Fixed { pt: 340.0 },
@@ -894,48 +882,48 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
                                 v.text("sel_badge", "${friendly_type_name(sel.cls)} · ${friendly_status_name(sel.status)}", status_st)
                                 v.text("sel_title", sel.title, title_big)
                                 v.text("sel_summary", sel.summary, body_st)
-                                v.text("sel_who", "Last updated by: ${sel.updated_by}", sub_st)
+                                v.text("sel_who", "Last updated by ${sel.updated_by}", sub_st)
                                 if !sel.uri.is_empty() {
                                     v.text("sel_uri", "Proof link: ${sel.uri}", status_st)
                                 }
                             }
 
                             v.col("gov_card", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 8.0 }) { mut v =>
-                                v.text("gov_hdr", "Your Next Action", sec_st)
+                                v.text("gov_hdr", "Next action", sec_st)
                                 if sel.status == "proposed" {
-                                    v.text("gov_note", "Your AI suggested this item. Approve it to make it official.", body_st)
-                                    pill_button(mut v, "act_approve", "Approve Suggestion", true, col_amber(), Msg.ApproveSelected)
+                                    v.text("gov_note", "Your AI suggested this item. Approve it to make it active.", body_st)
+                                    pill_button(mut v, "act_approve", "Approve suggestion", true, col_amber(), Msg.ApproveSelected)
                                 } else if sel.status != "done" && sel.cls == "WorkItem" {
                                     let has_proof = has_deliverable_proof(s, sel.id)
                                     v.text(
                                         "gov_proof_state",
-                                        if has_proof { "Proof is attached — ready to mark Done." }
-                                        else { "Safety rule: attach a commit, PR, or doc link to mark Done." },
+                                        if has_proof { "Proof is attached. Ready to mark Done." }
+                                        else { "Safety rule: attach a commit, pull request, or doc link to mark Done." },
                                         body_st,
                                     )
                                     if !has_proof {
-                                        pill_button(mut v, "act_attach_proof", "Attach Proof & Mark Done", true, col_emerald(), Msg.AttachProofAndComplete)
+                                        pill_button(mut v, "act_attach_proof", "Attach proof and mark Done", true, col_emerald(), Msg.AttachProofAndComplete)
                                     }
-                                    pill_button(mut v, "act_try_done", "Test Marking Done Without Proof", false, col_sky(), Msg.TryCompleteWithoutProof)
+                                    pill_button(mut v, "act_try_done", "Test marking Done without proof", false, col_sky(), Msg.TryCompleteWithoutProof)
                                 } else {
                                     v.text("gov_settled", "This card is verified and up to date.", body_st)
                                 }
                             }
 
                             v.col("edges_card", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 6.0 }) { mut v =>
-                                v.text("edges_hdr", "Connected Cards", sec_st)
+                                v.text("edges_hdr", "Connected cards", sec_st)
                                 let shown: u64 = 0
                                 for ei in 0..s.edges.len() {
                                     let e = s.edges[ei]
                                     if e.src == sel.id {
                                         if node_index_by_id(s, e.dst) is .Some(di) {
                                             shown += 1
-                                            v.text("eo_${ei}", "-> ${friendly_edge_verb(e.rel)}: ${s.nodes[di].title}", body_st)
+                                            v.text("eo_${ei}", "${friendly_edge_verb(e.rel)}: ${s.nodes[di].title}", body_st)
                                         }
                                     } else if e.dst == sel.id {
                                         if node_index_by_id(s, e.src) is .Some(si) {
                                             shown += 1
-                                            v.text("ei_${ei}", "<- ${s.nodes[si].title} (${friendly_edge_verb(e.rel)})", body_st)
+                                            v.text("ei_${ei}", "${s.nodes[si].title} (${friendly_edge_verb(e.rel)})", body_st)
                                         }
                                     }
                                 }
@@ -978,7 +966,7 @@ pub fn main() -> u8 {
         let path: str = if args.len() > 1 { args[1].clone() } else { "graph.jsonl" }
         let initial = load_from_disk_or_sample(path)
         ui.app.run(
-            "Florque Memory — Visual Map & Review Inbox",
+            "Florque Memory: visual map and review inbox",
             1360.0,
             860.0,
             move initial,
@@ -997,38 +985,33 @@ pub fn main() -> u8 {
     }
 }
 
-test "desktop_studio: stationary 4-column layout, plain-English story, impact trace, and proof-of-work gate" {
+test "desktop_studio: stationary 4-column layout, plain-English story, impact trace, and proof gate" {
     let st = sample_studio_state("graph.jsonl")
     assert st.nodes.len() == 11
     assert st.edges.len() == 16
     assert count_proposed(st) == 1
 
-    // Verify 4-column assignment (`Goal` -> 0, `WorkItem` -> 1, `Deliverable` -> 2, `dom_Component` -> 3)
     assert column_for_class("Goal") == 0u64
     assert column_for_class("WorkItem") == 1u64
     assert column_for_class("Deliverable") == 2u64
     assert column_for_class("dom_Component") == 3u64
-    assert friendly_status_name("proposed") == "Needs Review"
+    assert friendly_status_name("proposed") == "Needs review"
 
-    // Node 3 is `wi-task-merge` (`Needs Review`)
     assert st.nodes[3].id == "wi-task-merge"
     assert st.nodes[3].status == "proposed"
     let story = plain_english_story(st, 3u64)
-    assert story.contains("Needs Review")
+    assert story.contains("Needs review")
 
     let blast = compute_blast_radius(st, 3u64)
     let .Some(store_ix) = node_index_by_id(st, "comp-store") else { assert false; return }
     assert blast[3] && blast[store_ix]
 
-    // Approve transitions `proposed -> active`
     apply_pure_msg(mut st, Msg.ApproveSelected)
     assert st.nodes[3].status == "active"
 
-    // Attempting completion without proof is blocked
     apply_pure_msg(mut st, Msg.TryCompleteWithoutProof)
     assert st.nodes[3].status == "active"
 
-    // Attaching proof places new Proof card in Column 2 and marks task Done
     apply_pure_msg(mut st, Msg.AttachProofAndComplete)
     assert st.nodes[3].status == "done"
     assert has_deliverable_proof(st, "wi-task-merge")

@@ -117,7 +117,7 @@ function resolveBinary() {
 
   console.error(
     `[florque-memory] Native binary package ${pkgName} was not installed.\n` +
-    `Ensure npm optionalDependencies are enabled (do not pass --no-optional), or run:\n` +
+    `Check that npm optionalDependencies are enabled (do not pass --no-optional), or run:\n` +
     `  curl -fsSL https://github.com/Florque/florque-memory/releases/latest/download/install.sh | sh -s -- -y`
   );
   process.exit(1);

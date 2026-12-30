@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Florque Memory — Visual Memory Map &amp; Setup Guide</title>
+<title>Florque Memory: visual map and setup guide</title>
 <style>
   :root,
   [data-theme="dark"] {
@@ -11,14 +11,14 @@
     --stage-subtle: #10141e;
     --panel-bg: #131824;
     --panel-elev: #171d2b;
-    --surface-bg: #1a2131;
-    --surface-hover: #222b3f;
-    --surface-active: #273450;
+    --surface-bg: #192030;
+    --surface-hover: #212a3e;
+    --surface-active: #263450;
     --border: rgba(236, 242, 255, 0.12);
     --border-strong: rgba(236, 242, 255, 0.25);
     --ink: #f4f6fb;
-    --ink-secondary: #b1bcd1;
-    --ink-muted: #8b98b1;
+    --ink-secondary: #b3bed3;
+    --ink-muted: #8d9ab3;
     --crimson: #ef4444;
     --crimson-ink: #fecaca;
     --crimson-soft: rgba(239, 68, 68, 0.18);
@@ -38,16 +38,15 @@
     --rose-ink: #fecdd3;
     --rose-soft: rgba(244, 63, 94, 0.18);
     --focus-ring: #60a5fa;
-    --scroll-thumb: rgba(177, 188, 209, 0.28);
+    --scroll-thumb: rgba(179, 190, 211, 0.28);
     --float-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
-    /* Canvas tokens */
-    --cv-col-bg: rgba(24, 31, 46, 0.52);
+    --cv-col-bg: rgba(23, 30, 44, 0.54);
     --cv-col-border: rgba(236, 242, 255, 0.08);
     --cv-card-bg: #192030;
     --cv-card-hover: #212a3e;
     --cv-card-sel: #263451;
     --cv-card-border: rgba(236, 242, 255, 0.16);
-    --cv-wire: rgba(164, 178, 203, 0.34);
+    --cv-wire: rgba(164, 178, 203, 0.32);
     --cv-ink: #f4f6fb;
     --cv-muted: #9aa7bf;
   }
@@ -86,14 +85,13 @@
     --focus-ring: #2563eb;
     --scroll-thumb: rgba(63, 72, 91, 0.28);
     --float-shadow: 0 16px 38px rgba(21, 25, 36, 0.16);
-    /* Canvas tokens */
-    --cv-col-bg: rgba(235, 231, 221, 0.65);
+    --cv-col-bg: rgba(235, 231, 221, 0.66);
     --cv-col-border: rgba(21, 25, 36, 0.09);
     --cv-card-bg: #ffffff;
     --cv-card-hover: #f7f5ef;
     --cv-card-sel: #e8effd;
     --cv-card-border: rgba(21, 25, 36, 0.17);
-    --cv-wire: rgba(63, 72, 91, 0.34);
+    --cv-wire: rgba(63, 72, 91, 0.32);
     --cv-ink: #151924;
     --cv-muted: #525c70;
   }
@@ -114,11 +112,19 @@
     background: var(--stage-bg);
     color: var(--ink);
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    font-size: 14px;
-    line-height: 1.5;
+    font-size: 14.5px;
+    line-height: 1.52;
     caret-color: var(--sky);
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
   }
 
   * {
@@ -153,23 +159,25 @@
 
   .mono {
     font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-    font-size: 12.2px;
+    font-size: 12.4px;
   }
 
   .app-shell {
     display: grid;
-    grid-template-rows: 56px auto 1fr;
+    grid-template-rows: auto 1fr;
     height: 100vh;
     width: 100vw;
   }
 
-  /* Top Navigation Bar */
+  /* Top Navigation Bar (wraps cleanly at narrow widths without clipping) */
   .top-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 0 16px;
+    gap: 10px 14px;
+    min-height: 56px;
+    padding: 8px 18px;
     background: var(--panel-bg);
     border-bottom: 1px solid var(--border);
     z-index: 20;
@@ -183,8 +191,8 @@
   }
 
   .brand-dot {
-    width: 11px;
-    height: 11px;
+    width: 10px;
+    height: 10px;
     border-radius: 999px;
     background: var(--crimson);
     flex-shrink: 0;
@@ -203,8 +211,8 @@
     gap: 6px;
     padding: 3px 10px;
     border-radius: 999px;
-    font-size: 11.8px;
-    font-weight: 560;
+    font-size: 12px;
+    font-weight: 550;
     background: var(--surface-bg);
     border: 1px solid var(--border);
     color: var(--ink-secondary);
@@ -223,6 +231,7 @@
 
   .journey-nav {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
     padding: 3px;
@@ -241,10 +250,10 @@
     background: transparent;
     color: var(--ink-secondary);
     font-size: 13px;
-    font-weight: 580;
+    font-weight: 570;
     cursor: pointer;
     white-space: nowrap;
-    transition: background-color 140ms ease, color 140ms ease;
+    transition: background-color 130ms ease, color 130ms ease;
   }
   .journey-tab:hover {
     color: var(--ink);
@@ -272,6 +281,7 @@
 
   .top-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
   }
@@ -288,33 +298,17 @@
     pointer-events: none;
   }
   .search-input {
-    width: 190px;
+    width: 184px;
     height: 33px;
     padding: 0 10px 0 30px;
     background: var(--surface-bg);
     border: 1px solid var(--border);
     border-radius: 8px;
-    font-size: 12.8px;
+    font-size: 13px;
     color: var(--ink);
   }
   .search-input::placeholder {
     color: var(--ink-muted);
-  }
-
-  /* Sample Mode Notice Strip */
-  .sample-strip {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 7px 16px;
-    background: var(--stage-subtle);
-    border-bottom: 1px solid var(--border);
-    font-size: 12.5px;
-    color: var(--ink-secondary);
-  }
-  .sample-strip.hidden {
-    display: none;
   }
 
   /* Buttons */
@@ -329,8 +323,8 @@
     border: 1px solid var(--border);
     background: var(--surface-bg);
     color: var(--ink);
-    font-size: 12.8px;
-    font-weight: 560;
+    font-size: 13px;
+    font-weight: 550;
     cursor: pointer;
     white-space: nowrap;
     transition: background-color 130ms ease, border-color 130ms ease;
@@ -344,15 +338,15 @@
     cursor: not-allowed;
   }
   .btn-sm {
-    height: 28px;
+    height: 29px;
     padding: 0 10px;
-    font-size: 12px;
+    font-size: 12.2px;
     border-radius: 7px;
   }
   .btn-lg {
     height: 40px;
     padding: 0 18px;
-    font-size: 13.8px;
+    font-size: 14px;
     border-radius: 10px;
   }
   .btn-primary {
@@ -376,11 +370,12 @@
     color: var(--amber-ink);
   }
 
-  /* Main Tab Stage */
+  /* Main Stage */
   .stage-main {
     position: relative;
     overflow: hidden;
     height: 100%;
+    min-height: 0;
   }
 
   .tab-view {
@@ -392,99 +387,113 @@
     display: block;
   }
 
-  /* Cards (1px border only — zero ghost-card double elevation) */
+  /* Single-layer surface card (1px border, never nested inside another card) */
   .card {
-    background: var(--surface-bg);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  /* TAB 1: Start & Install (Newcomer Landing) */
-  .start-scroll {
-    height: 100%;
-    overflow-y: auto;
-    padding: 28px 24px 48px;
-  }
-
-  .start-container {
-    max-width: 1020px;
-    margin: 0 auto;
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
-  }
-
-  .hero-block {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    max-width: 72ch;
-  }
-  .hero-block h2 {
-    font-size: 25px;
-    font-weight: 680;
-    letter-spacing: -0.025em;
-    line-height: 1.24;
-  }
-  .hero-block p {
-    font-size: 15px;
-    color: var(--ink-secondary);
-    line-height: 1.55;
-  }
-
-  .steps-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 14px;
-  }
-
-  .step-card {
     background: var(--surface-bg);
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 18px;
     display: flex;
     flex-direction: column;
-    gap: 9px;
+    gap: 11px;
+  }
+
+  .card-divider {
+    border-top: 1px solid var(--border);
+    padding-top: 11px;
+    margin-top: 2px;
+  }
+
+  /* TAB 1: 1. Start and install */
+  .start-scroll {
+    height: 100%;
+    overflow-y: auto;
+    padding: 32px 24px 56px;
+  }
+
+  .start-container {
+    max-width: 1000px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+
+  .hero-block {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 66ch;
+  }
+  .hero-block h2 {
+    font-size: 26px;
+    font-weight: 680;
+    letter-spacing: -0.025em;
+    line-height: 1.24;
+  }
+  .hero-block p {
+    font-size: 15.5px;
+    color: var(--ink-secondary);
+    line-height: 1.58;
+  }
+
+  .steps-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+  }
+
+  .step-card {
+    background: var(--surface-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .step-card h3 {
-    font-size: 15px;
+    font-size: 15.5px;
     font-weight: 650;
     letter-spacing: -0.015em;
   }
   .step-card p {
-    font-size: 13.3px;
+    font-size: 13.8px;
     color: var(--ink-secondary);
   }
 
-  .prompt-chip-list {
+  .prompt-list {
     display: flex;
     flex-direction: column;
     gap: 6px;
     margin-top: 4px;
   }
-  .prompt-copy-btn {
+  .prompt-btn {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
     width: 100%;
-    padding: 7px 10px;
+    padding: 8px 10px;
     border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--panel-bg);
     color: var(--ink);
-    font-size: 12.2px;
+    font-size: 12.5px;
     text-align: left;
     cursor: pointer;
   }
-  .prompt-copy-btn:hover {
+  .prompt-btn:hover {
     background: var(--surface-hover);
     border-color: var(--border-strong);
+  }
+
+  .setup-section {
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
   }
 
   .platform-tabs {
@@ -493,32 +502,32 @@
     gap: 8px;
   }
 
-  .install-box {
-    background: var(--panel-bg);
+  .install-panel {
+    background: var(--surface-bg);
     border: 1px solid var(--border);
     border-radius: 12px;
-    padding: 18px;
+    padding: 20px;
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
 
-  .cmd-line {
+  .cmd-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     padding: 11px 14px;
-    border-radius: 10px;
+    border-radius: 9px;
     background: var(--stage-bg);
     border: 1px solid var(--border);
-    overflow-x: auto;
   }
 
-  /* TAB 2: Stationary 4-Column Memory Map */
+  /* TAB 2: 2. Memory map */
   #view-2.active {
     display: grid;
-    grid-template-columns: 1fr 360px;
+    grid-template-columns: 1fr 356px;
   }
 
   .map-workspace {
@@ -526,19 +535,28 @@
     grid-template-rows: auto auto 1fr auto;
     height: 100%;
     min-width: 0;
+    min-height: 0;
     background: var(--stage-bg);
   }
 
   .map-helper-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 7px 16px;
-    background: var(--panel-bg);
+    gap: 8px 14px;
+    padding: 8px 18px;
+    background: var(--stage-subtle);
     border-bottom: 1px solid var(--border);
-    font-size: 12.5px;
+    font-size: 12.8px;
     color: var(--ink-secondary);
+  }
+  .map-helper-bar > span {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+  .map-helper-bar > button {
+    flex-shrink: 0;
   }
   .map-helper-bar.hidden {
     display: none;
@@ -546,32 +564,34 @@
 
   .story-banner {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
-    padding: 11px 16px;
+    gap: 10px 16px;
+    padding: 11px 18px;
     background: var(--panel-bg);
     border-bottom: 1px solid var(--border);
   }
 
   .story-sentence {
-    font-size: 13.6px;
+    font-size: 13.8px;
     color: var(--ink);
-    line-height: 1.45;
-    max-width: 74ch;
+    line-height: 1.46;
+    max-width: 70ch;
   }
 
   .map-controls {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 7px;
-    flex-shrink: 0;
   }
 
   .canvas-holder {
     position: relative;
     width: 100%;
     height: 100%;
+    min-height: 360px;
     overflow: hidden;
     background: var(--stage-bg);
   }
@@ -588,11 +608,11 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 8px 16px;
+    gap: 8px 14px;
+    padding: 8px 18px;
     background: var(--panel-bg);
     border-top: 1px solid var(--border);
-    font-size: 12px;
+    font-size: 12.2px;
     color: var(--ink-secondary);
   }
 
@@ -622,15 +642,15 @@
     padding: 16px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
   }
 
   .status-tag {
     display: inline-flex;
     align-items: center;
-    padding: 2px 8px;
+    padding: 2px 9px;
     border-radius: 999px;
-    font-size: 11.2px;
+    font-size: 11.5px;
     font-weight: 620;
   }
   .st-proposed { background: var(--amber-soft); color: var(--amber-ink); }
@@ -651,111 +671,105 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
     width: 100%;
     padding: 8px 10px;
     border-radius: 8px;
     border: 1px solid var(--border);
-    background: var(--panel-bg);
+    background: var(--surface-bg);
     text-align: left;
-    font-size: 12.5px;
+    font-size: 12.6px;
     cursor: pointer;
   }
   .conn-btn:hover {
     background: var(--surface-hover);
   }
 
-  .notice-box {
-    padding: 10px 12px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: var(--panel-bg);
-    font-size: 12.5px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .notice-box.warn {
-    background: var(--rose-soft);
-    border-color: var(--rose);
-    color: var(--rose-ink);
-  }
-  .notice-box.ok {
-    background: var(--emerald-soft);
-    border-color: var(--emerald);
+  .inline-feedback {
+    font-size: 12.6px;
+    line-height: 1.45;
     color: var(--emerald-ink);
   }
+  .inline-feedback.warn {
+    color: var(--rose-ink);
+  }
 
-  /* TAB 3: Review Inbox */
+  /* TAB 3: 3. Review inbox */
   .inbox-scroll {
     height: 100%;
     overflow-y: auto;
-    padding: 24px;
+    padding: 28px 24px 52px;
   }
 
   .inbox-grid {
-    max-width: 1120px;
+    max-width: 1080px;
     margin: 0 auto;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 20px;
+    gap: 24px;
     align-items: start;
   }
 
   .section-head {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    margin-bottom: 6px;
+    gap: 6px;
+    max-width: 64ch;
   }
   .section-head h2 {
-    font-size: 18px;
+    font-size: 19px;
     font-weight: 660;
     letter-spacing: -0.02em;
   }
   .section-head p {
-    font-size: 13.2px;
+    font-size: 14px;
     color: var(--ink-secondary);
   }
 
   .input, .select {
     width: 100%;
-    height: 34px;
-    padding: 0 10px;
+    height: 35px;
+    padding: 0 11px;
     border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--stage-bg);
     color: var(--ink);
-    font-size: 13px;
+    font-size: 13.2px;
+  }
+  .input::placeholder {
+    color: var(--ink-muted);
   }
 
   .field-stack {
     display: flex;
     flex-direction: column;
     gap: 5px;
-    font-size: 12.3px;
+  }
+  .field-stack label {
+    font-size: 12.4px;
+    font-weight: 550;
     color: var(--ink-secondary);
   }
 
-  /* TAB 4: What to Track (Templates & Visual Customizer) */
+  /* TAB 4: 4. What to track */
   .templates-scroll {
     height: 100%;
     overflow-y: auto;
-    padding: 24px 24px 48px;
+    padding: 28px 24px 56px;
   }
 
   .templates-container {
-    max-width: 1120px;
+    max-width: 1080px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 24px;
   }
 
   .template-cards {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    gap: 10px;
+    gap: 12px;
   }
 
   .tpl-card {
@@ -763,7 +777,7 @@
     flex-direction: column;
     justify-content: space-between;
     gap: 8px;
-    padding: 13px;
+    padding: 14px;
     border-radius: 12px;
     border: 1px solid var(--border);
     background: var(--surface-bg);
@@ -778,30 +792,38 @@
     border-color: var(--sky);
   }
   .tpl-card strong {
-    font-size: 13.5px;
+    font-size: 13.8px;
   }
   .tpl-card span {
-    font-size: 12px;
+    font-size: 12.3px;
     color: var(--ink-secondary);
+  }
+
+  .customizer-section {
+    border-top: 1px solid var(--border);
+    padding-top: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
   }
 
   .chip-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 7px;
   }
 
   .chip {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 5px 11px;
+    padding: 5px 12px;
     border-radius: 999px;
     border: 1px solid var(--border);
-    background: var(--panel-bg);
+    background: var(--surface-bg);
     color: var(--ink-secondary);
-    font-size: 12.2px;
-    font-weight: 550;
+    font-size: 12.5px;
+    font-weight: 560;
     cursor: pointer;
   }
   .chip:hover {
@@ -818,23 +840,21 @@
     display: grid;
     grid-template-columns: 1.2fr 1fr auto auto;
     align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border-radius: 9px;
-    background: var(--panel-bg);
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--surface-bg);
     border: 1px solid var(--border);
   }
 
   details.dev-drawer {
-    background: var(--panel-bg);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 14px 16px;
+    border-top: 1px solid var(--border);
+    padding-top: 18px;
   }
   details.dev-drawer summary {
     cursor: pointer;
     font-weight: 600;
-    font-size: 13.5px;
+    font-size: 13.8px;
     color: var(--ink-secondary);
   }
 
@@ -842,9 +862,9 @@
     margin-top: 12px;
     max-height: 320px;
     overflow: auto;
-    padding: 13px;
+    padding: 14px;
     border-radius: 10px;
-    background: var(--stage-bg);
+    background: var(--panel-bg);
     border: 1px solid var(--border);
     font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     font-size: 12px;
@@ -853,7 +873,7 @@
     color: var(--ink);
   }
 
-  /* Welcome Intro Modal & Guided Tour Coachmark (shadow elevation, no border) */
+  /* Welcome Intro Modal & Guided Tour Coachmark (shadow elevation, zero border) */
   .modal-backdrop {
     position: fixed;
     inset: 0;
@@ -871,7 +891,7 @@
   }
 
   .modal-card {
-    width: min(620px, 100%);
+    width: min(580px, 100%);
     background: var(--panel-elev);
     border-radius: 16px;
     box-shadow: var(--float-shadow);
@@ -886,31 +906,30 @@
     letter-spacing: -0.02em;
   }
 
-  .intro-mini-steps {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 10px;
+  .intro-list {
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    font-size: 14px;
+    color: var(--ink-secondary);
   }
-  .intro-mini-step {
-    padding: 12px 14px;
-    border-radius: 10px;
-    background: var(--surface-bg);
-    border: 1px solid var(--border);
-    font-size: 13.3px;
+  .intro-list strong {
+    color: var(--ink);
   }
 
   .tour-coach {
     position: fixed;
     bottom: 22px;
     right: 22px;
-    width: min(410px, calc(100vw - 32px));
+    width: min(400px, calc(100vw - 32px));
     background: var(--panel-elev);
     border-radius: 14px;
     box-shadow: var(--float-shadow);
     padding: 18px;
     display: none;
     flex-direction: column;
-    gap: 11px;
+    gap: 10px;
     z-index: 85;
   }
   .tour-coach.open {
@@ -938,41 +957,64 @@
     transform: translateX(-50%) translateY(0);
   }
 
-  @media (max-width: 1040px) {
+  @media (max-width: 1120px) {
     .steps-grid { grid-template-columns: 1fr; }
     .template-cards { grid-template-columns: repeat(2, 1fr); }
     .inbox-grid { grid-template-columns: 1fr; }
-    #view-2.active { grid-template-columns: 1fr; overflow-y: auto; }
-    .canvas-holder { min-height: 460px; }
+    #view-2.active {
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+    .map-workspace {
+      flex-shrink: 0;
+      height: auto;
+      min-height: auto;
+    }
+    .canvas-holder {
+      height: 410px;
+      min-height: 410px;
+    }
+    .inspector-pane {
+      flex-shrink: 0;
+      border-left: none;
+      border-top: 1px solid var(--border);
+      overflow-y: visible;
+    }
+  }
+
+  @media (max-width: 680px) {
+    .template-cards { grid-template-columns: 1fr; }
+    .builder-row { grid-template-columns: 1fr; }
+    .search-input { width: 145px; }
   }
 </style>
 </head>
 <body>
 <div class="app-shell">
-  <!-- Top Header with 4-Step User Journey -->
   <header class="top-bar">
     <div class="brand-cluster">
       <span class="brand-dot" aria-hidden="true"></span>
       <h1 class="brand-title" id="studio-project-title">Florque Memory</h1>
       <span class="status-pill" id="conn-badge">
         <span class="status-dot" id="conn-dot"></span>
-        <span id="conn-text">Sample Project</span>
+        <span id="conn-text">Sample project</span>
       </span>
     </div>
 
-    <nav class="journey-nav" role="tablist" aria-label="Florque User Journey">
+    <nav class="journey-nav" role="tablist" aria-label="Florque user journey">
       <button type="button" class="journey-tab" role="tab" id="tab-1" aria-selected="true" data-tab="1">
-        <span>1. Start &amp; Install</span>
+        <span>1. Start and install</span>
       </button>
       <button type="button" class="journey-tab" role="tab" id="tab-2" aria-selected="false" data-tab="2">
-        <span>2. Memory Map</span>
+        <span>2. Memory map</span>
       </button>
       <button type="button" class="journey-tab" role="tab" id="tab-3" aria-selected="false" data-tab="3">
-        <span>3. Review Inbox</span>
+        <span>3. Review inbox</span>
         <span class="badge-count" id="inbox-count-pill">0</span>
       </button>
       <button type="button" class="journey-tab" role="tab" id="tab-4" aria-selected="false" data-tab="4">
-        <span>4. What to Track</span>
+        <span>4. What to track</span>
       </button>
     </nav>
 
@@ -981,60 +1023,49 @@
         <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
         <input type="search" id="global-search" class="search-input" placeholder="Search cards..." aria-label="Search memory cards">
       </div>
-      <button type="button" class="btn btn-primary" id="btn-open-intro">
+      <button type="button" class="btn" id="btn-open-intro">
         <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M8.2 7.8a1.9 1.9 0 0 1 3.7.6c0 1.3-1.9 1.8-1.9 3"/><circle cx="10" cy="14.3" r="0.6" fill="currentColor"/></svg>
-        <span>How It Works</span>
+        <span>How it works</span>
       </button>
       <button type="button" class="btn" id="btn-theme-toggle" aria-label="Switch color theme">
-        <span id="theme-label">Light Mode</span>
+        <span id="theme-label">Light mode</span>
       </button>
     </div>
   </header>
 
-  <!-- Clear Sample Data Notice Strip -->
-  <div class="sample-strip" id="sample-notice-strip">
-    <span id="sample-notice-text">Viewing Sample Project — safely click around to try it out, or follow <strong>1. Start &amp; Install</strong> to connect your own AI assistant.</span>
-    <div style="display:flex;align-items:center;gap:8px;">
-      <button type="button" class="btn btn-sm" id="btn-strip-tour">Take 30-Second Tour</button>
-      <button type="button" class="btn btn-sm" id="btn-dismiss-strip" aria-label="Hide sample banner">Dismiss</button>
-    </div>
-  </div>
-
-  <!-- 4 Journey Views -->
   <main class="stage-main">
-    <!-- TAB 1: 1. Start & Install -->
+    <!-- TAB 1: 1. Start and install -->
     <section class="tab-view active" id="view-1" role="tabpanel" aria-labelledby="tab-1">
       <div class="start-scroll">
         <div class="start-container">
           <div class="hero-block">
-            <h2>Give your AI a shared memory that never forgets or invents facts.</h2>
-            <p>Normal AI chats lose track of past decisions across sessions. Florque keeps one organized map of your <strong>Goals</strong>, <strong>Tasks</strong>, <strong>Proof</strong>, and <strong>System Decisions</strong> on your computer — and holds AI suggestions for your approval before they stick.</p>
-            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px;">
-              <button type="button" class="btn btn-lg btn-primary" id="btn-hero-tour">Take 30-Second Interactive Tour</button>
-              <button type="button" class="btn btn-lg" id="btn-hero-map">Explore Sample Memory Map &rarr;</button>
+            <h2>Keep one shared memory of your goals, tasks, proof, and decisions.</h2>
+            <p>AI chat sessions forget earlier choices across threads. Florque stores a local graph of what your project is doing and why, while holding new AI suggestions in a review inbox until you approve them.</p>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:4px;">
+              <button type="button" class="btn btn-lg btn-primary" id="btn-hero-tour">Start 30-second tour</button>
+              <button type="button" class="btn btn-lg" id="btn-hero-map">Open sample memory map</button>
             </div>
           </div>
 
-          <!-- 3-Step Daily Mental Model -->
           <div class="steps-grid">
             <div class="step-card">
               <h3>Step 1: Connect your AI once</h3>
-              <p>Takes about 30 seconds. Pick Claude Desktop, Cursor, Antigravity, Claude Code, Codex, or ChatGPT below. No Python or database setup required.</p>
+              <p>Setup takes about 30 seconds. Pick Claude Desktop, Cursor, Antigravity, Claude Code, Codex, or ChatGPT below. You do not need Python or a database server.</p>
             </div>
 
             <div class="step-card">
-              <h3>Step 2: Chat with your AI as usual</h3>
-              <p>95% of your day stays in normal AI chat. Your AI automatically looks up past context and saves new ideas. Click a sample prompt to copy:</p>
-              <div class="prompt-chip-list">
-                <button type="button" class="prompt-copy-btn" data-copy-prompt="Before we start, check Florque memory for our current goals, decisions, and open risks.">
+              <h3>Step 2: Chat with your AI normally</h3>
+              <p>Your daily work stays in normal AI chat. Your assistant checks past decisions before answering and saves new drafts for review. Click a starter prompt to copy it:</p>
+              <div class="prompt-list">
+                <button type="button" class="prompt-btn" data-copy-prompt="Before we start, check Florque memory for our current goals, decisions, and open risks.">
                   <span>"Check memory for our goals and open risks"</span>
                   <span class="mono" style="color:var(--sky-ink);">Copy</span>
                 </button>
-                <button type="button" class="prompt-copy-btn" data-copy-prompt="Save a draft task in memory: Add payment retry queue so checkout survives gateway timeouts. Keep it for my review.">
+                <button type="button" class="prompt-btn" data-copy-prompt="Save a draft task in memory: Add payment retry queue so checkout survives gateway timeouts. Keep it for my review.">
                   <span>"Save a draft task for my review"</span>
                   <span class="mono" style="color:var(--sky-ink);">Copy</span>
                 </button>
-                <button type="button" class="prompt-copy-btn" data-copy-prompt="Mark the payment retry task Done and attach https://github.com/org/repo/pull/42 as proof.">
+                <button type="button" class="prompt-btn" data-copy-prompt="Mark the payment retry task Done and attach https://github.com/org/repo/pull/42 as proof.">
                   <span>"Mark task Done and attach PR #42 as proof"</span>
                   <span class="mono" style="color:var(--sky-ink);">Copy</span>
                 </button>
@@ -1042,61 +1073,60 @@
             </div>
 
             <div class="step-card">
-              <h3>Step 3: Review &amp; trace impact here</h3>
-              <p>Open this visual app anytime to approve AI suggestions in <strong>3. Review Inbox</strong>, or click any card on <strong>2. Memory Map</strong> to see what breaks if it changes.</p>
+              <h3>Step 3: Review and check impact here</h3>
+              <p>Open this visual app whenever you want to approve AI suggestions in <strong>3. Review inbox</strong> or click a card on <strong>2. Memory map</strong> to see what depends on it.</p>
             </div>
           </div>
 
-          <!-- 1-Platform-at-a-Time Setup Box -->
-          <div class="card">
-            <h3 style="font-size:16.5px;font-weight:660;">Connect Your AI Assistant (Pick Your App)</h3>
+          <div class="setup-section">
+            <h3 style="font-size:18px;font-weight:660;">Connect your AI assistant</h3>
             <div class="platform-tabs" role="tablist" aria-label="Choose your AI platform">
-              <button type="button" class="btn btn-primary" id="plat-btn-cli" data-plat="cli">Claude Code / Cursor / Antigravity / Codex</button>
-              <button type="button" class="btn" id="plat-btn-desktop" data-plat="desktop">Claude Desktop App (No Terminal)</button>
-              <button type="button" class="btn" id="plat-btn-chatgpt" data-plat="chatgpt">ChatGPT (Web &amp; Mobile)</button>
+              <button type="button" class="btn btn-primary" id="plat-btn-cli" data-plat="cli">Claude Code, Cursor, Antigravity, Codex</button>
+              <button type="button" class="btn" id="plat-btn-desktop" data-plat="desktop">Claude Desktop (no terminal)</button>
+              <button type="button" class="btn" id="plat-btn-chatgpt" data-plat="chatgpt">ChatGPT (web and mobile)</button>
             </div>
 
-            <div id="plat-panel-cli" class="install-box">
-              <p style="font-size:13.5px;color:var(--ink-secondary);">Run this single command inside your project folder. It downloads one tiny <code>1.1 MB</code> native binary and connects Claude Code, Cursor, Antigravity, Codex, and OpenCode automatically:</p>
-              <div class="cmd-line">
+            <div id="plat-panel-cli" class="install-panel">
+              <p style="font-size:14px;color:var(--ink-secondary);">Run one command inside your project folder. It installs a single <code>1.1 MB</code> native binary and links Claude Code, Cursor, Antigravity, Codex, and OpenCode:</p>
+              <div class="cmd-bar">
                 <code class="mono" id="cli-install-cmd">curl -fsSL https://github.com/Florque/florque-memory/releases/latest/download/install.sh | sh -s -- -y</code>
-                <button type="button" class="btn btn-sm btn-primary" id="btn-copy-install-cmd">Copy Command</button>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-copy-install-cmd">Copy command</button>
               </div>
-              <p style="font-size:12.5px;color:var(--ink-muted);">Prefer npm? Run <code>npx @florque/memory@latest install -y</code>. Afterward, run <code>mem ui</code> anytime to open this visual map for your real project.</p>
+              <p style="font-size:12.8px;color:var(--ink-muted);">Prefer npm? Run <code>npx @florque/memory@latest install -y</code>. Run <code>mem ui</code> anytime afterward to open this visual map for your own project.</p>
             </div>
 
-            <div id="plat-panel-desktop" class="install-box" style="display:none;">
-              <p style="font-size:13.5px;color:var(--ink-secondary);">No terminal needed — install the one-click extension bundle in 15 seconds:</p>
-              <ol style="padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13.5px;">
+            <div id="plat-panel-desktop" class="install-panel" style="display:none;">
+              <p style="font-size:14px;color:var(--ink-secondary);">Install the desktop extension bundle in three clicks without opening a terminal:</p>
+              <ol style="padding-left:20px;display:flex;flex-direction:column;gap:7px;font-size:14px;">
                 <li>Download <strong><code>Florque-Memory.mcpb</code></strong> from Releases.</li>
-                <li>Open <strong>Claude Desktop &rarr; Settings &rarr; Extensions</strong> and drag the file in.</li>
-                <li>Type a name (like <em>My Novel</em> or <em>Checkout Redesign</em>), pick a template, and click <strong>Enable</strong>.</li>
+                <li>Open <strong>Claude Desktop &gt; Settings &gt; Extensions</strong> and drag the file into the window.</li>
+                <li>Enter a space name (such as <em>My novel</em> or <em>Checkout upgrade</em>), pick a template, and click <strong>Enable</strong>.</li>
               </ol>
             </div>
 
-            <div id="plat-panel-chatgpt" class="install-box" style="display:none;">
-              <p style="font-size:13.5px;color:var(--ink-secondary);">Connect a Personal Custom GPT directly to Florque's built-in Actions URL:</p>
-              <ol style="padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13.5px;">
-                <li>Open <strong>ChatGPT &rarr; Explore GPTs &rarr; Create &rarr; Configure &rarr; Create new action</strong>.</li>
-                <li>Click <strong>Import from URL</strong> and paste your Florque schema address:</li>
+            <div id="plat-panel-chatgpt" class="install-panel" style="display:none;">
+              <p style="font-size:14px;color:var(--ink-secondary);">Connect a Custom GPT to Florque's built-in OpenAPI schema URL:</p>
+              <ol style="padding-left:20px;display:flex;flex-direction:column;gap:7px;font-size:14px;">
+                <li>Open <strong>ChatGPT &gt; Explore GPTs &gt; Create &gt; Configure &gt; Create new action</strong>.</li>
+                <li>Select <strong>Import from URL</strong> and paste your Florque schema address:</li>
               </ol>
-              <div class="cmd-line">
+              <div class="cmd-bar">
                 <code class="mono" id="chatgpt-openapi-url">http://127.0.0.1:8420/openapi.json</code>
                 <button type="button" class="btn btn-sm btn-primary" id="btn-copy-openapi-url">Copy URL</button>
               </div>
-              <p style="font-size:12.5px;color:var(--ink-muted);">See <code>packaging/chatgpt-custom-gpt/README.md</code> for 1-command HTTPS hosting or Cloudflare tunnel setup.</p>
+              <p style="font-size:12.8px;color:var(--ink-muted);">See <code>packaging/chatgpt-custom-gpt/README.md</code> for one-command HTTPS hosting or Cloudflare tunnel setup.</p>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 2: 2. Memory Map (Stationary 4-Column Card Map) -->
+    <!-- TAB 2: 2. Memory map -->
     <section class="tab-view" id="view-2" role="tabpanel" aria-labelledby="tab-2">
       <div class="map-workspace">
         <div class="map-helper-bar" id="map-helper-bar">
-          <span><strong>How to read this map:</strong> Cards flow left-to-right from <strong>Goals</strong> &rarr; <strong>Tasks</strong> &rarr; <strong>Proof</strong> &rarr; <strong>System</strong>. Click any card for its story. Drag empty space to pan, or drag a card to move it.</span>
-          <button type="button" class="btn btn-sm" id="btn-hide-map-tip">Got it</button>
+          <span><strong>Reading this map:</strong> Cards sit in four columns from left to right: Goals, Tasks, Proof, and System. Click any card for its details. Drag empty space to pan, or drag a card to adjust its spot.</span>
+          <button type="button" class="btn btn-sm" id="btn-hide-map-tip">Dismiss tip</button>
         </div>
 
         <div class="story-banner">
@@ -1104,11 +1134,11 @@
           <div class="map-controls">
             <button type="button" class="btn btn-sm btn-impact" id="btn-impact-toggle" aria-pressed="false">
               <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3"/><circle cx="10" cy="10" r="7"/></svg>
-              <span>Show What Breaks If This Changes</span>
+              <span>Show what breaks</span>
             </button>
             <button type="button" class="btn btn-sm" id="btn-zoom-out" aria-label="Zoom out">-</button>
             <button type="button" class="btn btn-sm" id="btn-zoom-in" aria-label="Zoom in">+</button>
-            <button type="button" class="btn btn-sm" id="btn-reset-view">Reset View</button>
+            <button type="button" class="btn btn-sm" id="btn-reset-view">Reset view</button>
           </div>
         </div>
 
@@ -1118,105 +1148,110 @@
 
         <div class="legend-bar">
           <div class="legend-items">
-            <span class="legend-item"><span class="legend-swatch" style="background:var(--amber);"></span>Needs Review (AI Suggestion)</span>
-            <span class="legend-item"><span class="legend-swatch" style="background:var(--sky);"></span>Active Task</span>
-            <span class="legend-item"><span class="legend-swatch" style="background:var(--emerald);"></span>Done / Proof / Component</span>
-            <span class="legend-item"><span class="legend-swatch" style="background:var(--violet);"></span>Goal / Decision</span>
-            <span class="legend-item"><span class="legend-swatch" style="background:var(--rose);"></span>Risk / Issue</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:var(--amber);"></span>Needs review (AI suggestion)</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:var(--sky);"></span>Active task</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:var(--emerald);"></span>Done, proof, or component</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:var(--violet);"></span>Goal or decision</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:var(--rose);"></span>Risk or issue</span>
           </div>
           <span class="num mono" id="map-summary-counts">0 cards</span>
         </div>
       </div>
 
-      <aside class="inspector-pane" id="map-inspector" aria-label="Selected Card Details"></aside>
+      <aside class="inspector-pane" id="map-inspector" aria-label="Selected card details"></aside>
     </section>
 
-    <!-- TAB 3: 3. Review Inbox -->
+    <!-- TAB 3: 3. Review inbox -->
     <section class="tab-view" id="view-3" role="tabpanel" aria-labelledby="tab-3">
       <div class="inbox-scroll">
         <div class="inbox-grid">
-          <div style="display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;flex-direction:column;gap:14px;">
             <div class="section-head">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-                <h2>AI Suggestions Waiting for Approval</h2>
-                <button type="button" class="btn btn-sm btn-amber" id="btn-approve-all">Approve All</button>
+                <h2>AI suggestions waiting for approval</h2>
+                <button type="button" class="btn btn-sm btn-amber" id="btn-approve-all">Approve all</button>
               </div>
-              <p>Your AI assistant saves new ideas as <strong>Needs Review</strong> first so mistakes never overwrite your project behind your back.</p>
+              <p>Your AI saves new ideas as <strong>Needs review</strong> first so unverified guesses do not change confirmed project facts.</p>
             </div>
 
             <div class="card">
-              <h3 style="font-size:14px;font-weight:640;">Try Adding a Draft Suggestion</h3>
-              <div style="display:grid;grid-template-columns:140px 1fr auto;gap:8px;align-items:center;">
-                <select id="draft-type" class="select" aria-label="Suggestion card type">
-                  <option value="WorkItem">Task</option>
-                  <option value="dom_Finding">Risk / Issue</option>
-                  <option value="dom_Decision">Decision</option>
-                </select>
-                <input id="draft-title" class="input" placeholder="e.g. Add webhook signature check">
-                <button type="button" class="btn btn-amber" id="btn-add-draft">Add Draft</button>
+              <h3 style="font-size:14.5px;font-weight:650;">Add a draft suggestion</h3>
+              <div style="display:grid;grid-template-columns:130px 1fr auto;gap:8px;align-items:end;">
+                <div class="field-stack">
+                  <label for="draft-type">Card type</label>
+                  <select id="draft-type" class="select">
+                    <option value="WorkItem">Task</option>
+                    <option value="dom_Finding">Risk</option>
+                    <option value="dom_Decision">Decision</option>
+                  </select>
+                </div>
+                <div class="field-stack">
+                  <label for="draft-title">Title</label>
+                  <input id="draft-title" class="input" placeholder="e.g. Verify webhook signature header">
+                </div>
+                <button type="button" class="btn btn-amber" id="btn-add-draft" style="height:35px;">Add draft</button>
               </div>
             </div>
 
-            <div id="inbox-proposals-list" style="display:flex;flex-direction:column;gap:10px;"></div>
+            <div id="inbox-proposals-list" style="display:flex;flex-direction:column;gap:12px;"></div>
           </div>
 
-          <div style="display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;flex-direction:column;gap:14px;">
             <div class="section-head">
-              <h2>Active Tasks Waiting for Proof</h2>
-              <p>Florque enforces a simple safety rule: a task cannot be marked <strong>Done</strong> until a real commit, pull request, or document link is attached.</p>
+              <h2>Active tasks waiting for proof</h2>
+              <p>A task can only move to <strong>Done</strong> after you attach a commit, pull request, or document link.</p>
             </div>
-            <div id="inbox-proof-list" style="display:flex;flex-direction:column;gap:10px;"></div>
+            <div id="inbox-proof-list" style="display:flex;flex-direction:column;gap:12px;"></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 4: 4. What to Track -->
+    <!-- TAB 4: 4. What to track -->
     <section class="tab-view" id="view-4" role="tabpanel" aria-labelledby="tab-4">
       <div class="templates-scroll">
         <div class="templates-container">
           <div style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;">
-            <div class="section-head" style="margin-bottom:0;">
-              <h2>Choose What Your AI Tracks</h2>
-              <p>Start with one of 5 plain-English templates — or customize card types, fields, connections, and safety rules visually.</p>
+            <div class="section-head">
+              <h2>Choose what your AI tracks</h2>
+              <p>Pick one of five starter templates below, or edit card types, fields, and connections visually.</p>
             </div>
-            <button type="button" class="btn btn-emerald" id="btn-load-template-map">Preview This Template on Memory Map &rarr;</button>
+            <button type="button" class="btn btn-primary" id="btn-load-template-map">Preview template on map</button>
           </div>
 
           <div class="template-cards" id="template-cards-grid"></div>
 
-          <div class="card">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-              <h3 style="font-size:15.5px;font-weight:650;" id="customizer-heading">Card Types in This Template</h3>
-              <button type="button" class="btn btn-sm" id="btn-add-card-type">+ Add Card Type</button>
+          <div class="customizer-section">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+              <h3 style="font-size:16.5px;font-weight:650;" id="customizer-heading">Card types in this template</h3>
+              <button type="button" class="btn btn-sm" id="btn-add-card-type">+ Add card type</button>
             </div>
             <div class="chip-row" id="type-chip-bar"></div>
-            <div id="type-visual-editor" style="display:flex;flex-direction:column;gap:12px;margin-top:4px;"></div>
-            <div id="safety-check-banner" class="notice-box ok"></div>
+            <div id="type-visual-editor" style="display:flex;flex-direction:column;gap:12px;"></div>
+            <p id="safety-check-banner" class="inline-feedback"></p>
           </div>
 
-          <!-- Advanced Developer & Export Tools Tucked Cleanly Out of Sight -->
           <details class="dev-drawer" id="dev-export-drawer">
-            <summary>Developer &amp; Export Tools (Raw Schema YAML, MCP JSON, Activity Timeline &amp; Bloodshot .blood Replay)</summary>
+            <summary>Developer and export tools (schema YAML, MCP JSON, history playback, and Bloodshot .blood scene)</summary>
             <div style="display:flex;flex-direction:column;gap:14px;margin-top:14px;">
               <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
                 <div style="display:flex;flex-wrap:wrap;gap:6px;">
                   <button type="button" class="btn btn-sm btn-primary" id="btn-dev-yaml">Schema YAML</button>
                   <button type="button" class="btn btn-sm" id="btn-dev-mcp">MCP JSON</button>
-                  <button type="button" class="btn btn-sm" id="btn-dev-bloodshot">Bloodshot Replay (.blood)</button>
+                  <button type="button" class="btn btn-sm" id="btn-dev-bloodshot">Bloodshot scene (.blood)</button>
                 </div>
                 <div style="display:flex;gap:6px;">
-                  <button type="button" class="btn btn-sm" id="btn-dev-copy">Copy Output</button>
-                  <button type="button" class="btn btn-sm" id="btn-dev-download">Download File</button>
+                  <button type="button" class="btn btn-sm" id="btn-dev-copy">Copy output</button>
+                  <button type="button" class="btn btn-sm" id="btn-dev-download">Download file</button>
                 </div>
               </div>
 
               <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
-                <label for="history-slider" style="font-size:12.5px;color:var(--ink-secondary);">Rewind Project History:</label>
+                <label for="history-slider" style="font-size:12.8px;color:var(--ink-secondary);">Rewind project history:</label>
                 <input type="range" id="history-slider" min="1" max="10" value="10" style="width:220px;accent-color:var(--sky);">
                 <span class="mono num" id="history-step-label" style="color:var(--ink-secondary);">All updates shown</span>
-                <select id="actor-filter-select" class="select" style="width:auto;height:28px;font-size:12px;" aria-label="Filter by contributor">
-                  <option value="all">All Contributors</option>
+                <select id="actor-filter-select" class="select" style="width:auto;height:30px;font-size:12.4px;" aria-label="Filter by contributor">
+                  <option value="all">All contributors</option>
                 </select>
               </div>
 
@@ -1229,39 +1264,39 @@
   </main>
 </div>
 
-<!-- Welcome & How-It-Works Intro Modal -->
+<!-- Welcome Intro Modal -->
 <div class="modal-backdrop" id="intro-modal" role="dialog" aria-modal="true" aria-labelledby="intro-modal-title">
   <div class="modal-card">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
       <h2 id="intro-modal-title">Welcome to Florque Memory</h2>
       <button type="button" class="btn btn-sm" id="btn-close-intro" aria-label="Close welcome guide">Close</button>
     </div>
-    <p style="font-size:14.2px;color:var(--ink-secondary);">Florque gives your AI assistant a structured, visual memory so it stops forgetting past decisions or making up unverified claims.</p>
+    <p style="font-size:14.5px;color:var(--ink-secondary);">Florque gives your AI assistant a shared map of your project so past decisions stay consistent and new AI ideas wait for your approval.</p>
 
-    <div class="intro-mini-steps">
-      <div class="intro-mini-step"><strong>1. Connect once (30 seconds)</strong> — Add Florque to Claude, Cursor, Antigravity, Codex, or ChatGPT in <em>1. Start &amp; Install</em>.</div>
-      <div class="intro-mini-step"><strong>2. Chat with your AI normally</strong> — Your AI reads your goals and risks automatically, and saves new ideas as <em>Needs Review</em>.</div>
-      <div class="intro-mini-step"><strong>3. See what connects &amp; approve updates</strong> — Click any card on <em>2. Memory Map</em> to see what breaks if it changes, and approve suggestions in <em>3. Review Inbox</em>.</div>
-    </div>
+    <ol class="intro-list">
+      <li><strong>Connect once in 30 seconds:</strong> Pick Claude, Cursor, Antigravity, Codex, or ChatGPT in <em>1. Start and install</em>.</li>
+      <li><strong>Chat normally:</strong> Your AI checks your goals and risks automatically and saves new suggestions as <em>Needs review</em>.</li>
+      <li><strong>Inspect impact and approve:</strong> Click any card on <em>2. Memory map</em> to see what depends on it, and approve updates in <em>3. Review inbox</em>.</li>
+    </ol>
 
     <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:4px;">
-      <button type="button" class="btn btn-lg" id="btn-intro-jump-map">Jump Straight to Memory Map</button>
-      <button type="button" class="btn btn-lg btn-primary" id="btn-intro-start-tour">Take 30-Second Interactive Tour</button>
+      <button type="button" class="btn btn-lg" id="btn-intro-jump-map">Open memory map</button>
+      <button type="button" class="btn btn-lg btn-primary" id="btn-intro-start-tour">Start 30-second tour</button>
     </div>
   </div>
 </div>
 
 <!-- Floating 4-Step Interactive Tour Coachmark -->
-<aside class="tour-coach" id="tour-coach" aria-live="polite" aria-label="Interactive Guided Tour">
+<aside class="tour-coach" id="tour-coach" aria-live="polite" aria-label="Interactive guided tour">
   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
     <strong class="num" id="tour-step-counter" style="font-size:12px;color:var(--sky-ink);">Step 1 of 4</strong>
-    <button type="button" class="btn btn-sm" id="btn-tour-skip">End Tour</button>
+    <button type="button" class="btn btn-sm" id="btn-tour-skip">End tour</button>
   </div>
   <h3 id="tour-title" style="font-size:15.5px;font-weight:660;"></h3>
-  <p id="tour-body" style="font-size:13.2px;color:var(--ink-secondary);"></p>
+  <p id="tour-body" style="font-size:13.5px;color:var(--ink-secondary);"></p>
   <div style="display:flex;justify-content:space-between;gap:8px;margin-top:4px;">
     <button type="button" class="btn btn-sm" id="btn-tour-prev">Back</button>
-    <button type="button" class="btn btn-sm btn-primary" id="btn-tour-next">Next Step &rarr;</button>
+    <button type="button" class="btn btn-sm btn-primary" id="btn-tour-next">Next step</button>
   </div>
 </aside>
 
@@ -1272,35 +1307,30 @@
   'use strict';
 
   /* ------------------------------------------------------------------
-   * 1. CLEAR, HUMAN-READABLE SAMPLE PROJECT DATA (ZERO JARGON)
-   *    Hydrates seamlessly from live /api/ontology + /api/graph when served by `mem serve`
+   * 1. HUMAN-READABLE SAMPLE PROJECT DATA (SENTENCE CASE, ZERO JARGON)
    * ------------------------------------------------------------------ */
   const DEFAULT_BUNDLE = {
     ontology: 'florque',
     title: 'Florque Memory',
     isSample: true,
     nodes: [
-      /* Column 0: Goals ("Why we're doing it") */
-      { id: 'proj-checkout', class: 'Project', title: 'Reliable Checkout Upgrade', status: 'active', updated_by: 'you', updated_at: '2026-12-29T20:00:00Z', data: { summary: 'Keep online store checkout fast, safe against double-charges, and backed by verified proof.' } },
-      { id: 'goal-zero-lost', class: 'Goal', title: 'Zero Lost Orders During Traffic Spikes', status: 'active', updated_by: 'you', updated_at: '2026-12-29T20:06:00Z', data: { target: '99.95% checkout success rate during flash sales', summary: 'Ensure payment provider slowdowns never drop a customer order.' } },
-      { id: 'goal-no-double', class: 'Goal', title: 'Zero Duplicate Customer Charges', status: 'active', updated_by: 'you', updated_at: '2026-12-29T20:10:00Z', data: { target: '0 duplicate charges on mobile retries', summary: 'Protect mobile shoppers when shaky cellular connections retry a payment request.' } },
+      { id: 'proj-checkout', class: 'Project', title: 'Reliable checkout upgrade', status: 'active', updated_by: 'you', updated_at: '2026-12-29T20:00:00Z', data: { summary: 'Keep online store checkout fast, protected against double charges, and backed by verified proof.' } },
+      { id: 'goal-zero-lost', class: 'Goal', title: 'Zero lost orders during traffic spikes', status: 'active', updated_by: 'you', updated_at: '2026-12-29T20:06:00Z', data: { target: '99.95% checkout completion during flash sales', summary: 'Keep customer orders moving even when an external payment gateway slows down.' } },
+      { id: 'goal-no-double', class: 'Goal', title: 'Zero duplicate customer charges', status: 'active', updated_by: 'you', updated_at: '2026-12-29T20:10:00Z', data: { target: '0 duplicate charges on mobile retries', summary: 'Protect mobile shoppers when a weak cellular connection retries a payment request.' } },
 
-      /* Column 1: Tasks & Work ("What we're doing") */
-      { id: 'wi-queue-shipped', class: 'WorkItem', title: 'Ship Async Payment Queue', status: 'done', updated_by: 'claude-code', updated_at: '2026-12-29T20:45:00Z', data: { kind: 'task', summary: 'Queue checkout charges safely so slow payment gateways never block the customer.' } },
-      { id: 'wi-webhook-dedup', class: 'WorkItem', title: 'Deduplicate Retried Mobile Payments', status: 'active', updated_by: 'antigravity', updated_at: '2026-12-29T21:20:00Z', data: { kind: 'task', summary: 'Check idempotency keys before charging a card. Waiting on load-test proof link to finish.' } },
-      { id: 'wi-prop-retry', class: 'WorkItem', title: 'Add Automatic 3-Step Payment Retry', status: 'proposed', updated_by: 'claude-code', updated_at: '2026-12-29T22:10:00Z', data: { kind: 'task', summary: 'AI Suggestion: Retry temporary Stripe timeouts at 5s, 30s, and 2m before alerting support.' } },
-      { id: 'wi-prop-alert', class: 'WorkItem', title: 'Alert Support When Queue Passes 100 Orders', status: 'proposed', updated_by: 'opencode', updated_at: '2026-12-29T22:25:00Z', data: { kind: 'task', summary: 'AI Suggestion: Send Slack notification if delayed payments build up for over 2 minutes.' } },
+      { id: 'wi-queue-shipped', class: 'WorkItem', title: 'Ship async payment queue', status: 'done', updated_by: 'claude-code', updated_at: '2026-12-29T20:45:00Z', data: { kind: 'task', summary: 'Queue checkout charges safely so slow payment responses do not block buyers.' } },
+      { id: 'wi-webhook-dedup', class: 'WorkItem', title: 'Deduplicate retried mobile payments', status: 'active', updated_by: 'antigravity', updated_at: '2026-12-29T21:20:00Z', data: { kind: 'task', summary: 'Check idempotency tokens before charging a card. Waiting on a load-test proof link to finish.' } },
+      { id: 'wi-prop-retry', class: 'WorkItem', title: 'Add automatic 3-step payment retry', status: 'proposed', updated_by: 'claude-code', updated_at: '2026-12-29T22:10:00Z', data: { kind: 'task', summary: 'AI suggestion: retry temporary gateway timeouts at 5s, 30s, and 2m before alerting support.' } },
+      { id: 'wi-prop-alert', class: 'WorkItem', title: 'Alert support when queue passes 100 orders', status: 'proposed', updated_by: 'opencode', updated_at: '2026-12-29T22:25:00Z', data: { kind: 'task', summary: 'AI suggestion: post a support alert if delayed payments build up for more than 2 minutes.' } },
 
-      /* Column 2: Proof Shipped ("Commits, PRs & Docs") */
-      { id: 'deliv-pr-42', class: 'Deliverable', title: 'PR #42: Payment Queue & 5x Load Test', status: 'done', updated_by: 'claude-code', updated_at: '2026-12-29T20:44:00Z', data: { kind: 'pull_request', uri: 'https://github.com/example/store/pull/42', summary: 'Verified zero dropped orders under 5x Black Friday traffic simulation.' } },
-      { id: 'doc-checkout-spec', class: 'Document', title: 'Checkout Reliability Spec v2', status: 'active', updated_by: 'you', updated_at: '2026-12-29T20:25:00Z', data: { kind: 'spec', uri: 'docs/checkout-reliability.md', summary: 'Defines timeout rules, idempotency keys, and customer receipt guarantees.' } },
+      { id: 'deliv-pr-42', class: 'Deliverable', title: 'PR #42: payment queue and 5x load test', status: 'done', updated_by: 'claude-code', updated_at: '2026-12-29T20:44:00Z', data: { kind: 'pull_request', uri: 'https://github.com/example/store/pull/42', summary: 'Verified zero dropped orders under a 5x peak traffic test.' } },
+      { id: 'doc-checkout-spec', class: 'Document', title: 'Checkout reliability spec v2', status: 'active', updated_by: 'you', updated_at: '2026-12-29T20:25:00Z', data: { kind: 'spec', uri: 'docs/checkout-reliability.md', summary: 'Defines timeout budgets, idempotency tokens, and receipt rules.' } },
 
-      /* Column 3: System & Knowledge ("Components, Decisions & Risks") */
-      { id: 'comp-gateway', class: 'dom_Component', title: 'Payment Gateway Service', status: 'active', updated_by: 'antigravity', updated_at: '2026-12-29T20:15:00Z', data: { kind: 'service', technology: 'Payment API + Webhook Worker', summary: 'Talks to Stripe and processes payment confirmations.' } },
-      { id: 'comp-orders-db', class: 'dom_Component', title: 'Orders & Receipts Database', status: 'active', updated_by: 'opencode', updated_at: '2026-12-29T20:18:00Z', data: { kind: 'datastore', technology: 'PostgreSQL Orders Table', summary: 'Stores order state, payment receipts, and idempotency tokens.' } },
-      { id: 'dec-proof-rule', class: 'dom_Decision', title: 'Decision: Never Charge Synchronously', status: 'accepted', updated_by: 'you', updated_at: '2026-12-29T20:30:00Z', data: { summary: 'All external payment calls go through the durable queue so UI requests return under 150ms.' } },
-      { id: 'find-timeout-risk', class: 'dom_Finding', title: 'Risk: 3-Second Timeouts Drop Mobile Orders', status: 'open', updated_by: 'claude-code', updated_at: '2026-12-29T21:05:00Z', data: { severity: 'high', summary: 'Cellular retries can send duplicate requests when a gateway response lags.' } },
-      { id: 'find-prop-dlq', class: 'dom_Finding', title: 'Risk: Failed Retries Need a Manual Recovery View', status: 'proposed', updated_by: 'opencode', updated_at: '2026-12-29T22:28:00Z', data: { severity: 'medium', summary: 'AI Suggestion: Track cards that still fail after 3 retries so support can email the buyer.' } }
+      { id: 'comp-gateway', class: 'dom_Component', title: 'Payment gateway service', status: 'active', updated_by: 'antigravity', updated_at: '2026-12-29T20:15:00Z', data: { kind: 'service', technology: 'Payment API and webhook worker', summary: 'Sends charges to Stripe and processes payment webhooks.' } },
+      { id: 'comp-orders-db', class: 'dom_Component', title: 'Orders and receipts database', status: 'active', updated_by: 'opencode', updated_at: '2026-12-29T20:18:00Z', data: { kind: 'datastore', technology: 'PostgreSQL orders table', summary: 'Stores order status, payment receipts, and idempotency keys.' } },
+      { id: 'dec-proof-rule', class: 'dom_Decision', title: 'Decision: queue all external payment calls', status: 'accepted', updated_by: 'you', updated_at: '2026-12-29T20:30:00Z', data: { summary: 'Route external payment calls through the durable queue so checkout responds in under 150ms.' } },
+      { id: 'find-timeout-risk', class: 'dom_Finding', title: 'Risk: 3-second timeouts drop mobile orders', status: 'open', updated_by: 'claude-code', updated_at: '2026-12-29T21:05:00Z', data: { severity: 'high', summary: 'Cellular retries can submit duplicate payment requests when gateway responses lag.' } },
+      { id: 'find-prop-dlq', class: 'dom_Finding', title: 'Risk: failed retries need a recovery view', status: 'proposed', updated_by: 'opencode', updated_at: '2026-12-29T22:28:00Z', data: { severity: 'medium', summary: 'AI suggestion: list orders that fail all 3 retries so support can follow up with the buyer.' } }
     ],
     edges: [
       { from: 'goal-zero-lost', to: 'proj-checkout', slot: 'part_of' },
@@ -1326,14 +1356,14 @@
   };
 
   /* ------------------------------------------------------------------
-   * 2. FIVE PLAIN-ENGLISH TEMPLATES (TAB 4)
+   * 2. FIVE STARTER TEMPLATES (TAB 4)
    * ------------------------------------------------------------------ */
   const STARTER_TEMPLATES = [
     {
       key: 'software_architecture',
-      title: 'Software Project',
-      tagline: 'Goals, tasks, PR proof, components, decisions & risks.',
-      description: 'Keep coding agents aligned on system components, architectural decisions, and proof-backed tasks.',
+      title: 'Software project',
+      tagline: 'Goals, tasks, pull request proof, components, decisions, and risks.',
+      description: 'Keep coding assistants consistent across services, technical decisions, and proof-backed tasks.',
       bridges: [
         { name: 'targets', from: 'WorkItem', to: 'Component' },
         { name: 'addresses', from: 'WorkItem', to: 'Finding' }
@@ -1352,7 +1382,7 @@
         },
         {
           name: 'Decision',
-          description: 'An agreed technical or product rule your AI should respect.',
+          description: 'An agreed technical or product rule your AI should follow.',
           fields: [
             { name: 'title', type: 'Text', required: true },
             { name: 'summary', type: 'Text', required: true }
@@ -1381,9 +1411,9 @@
     },
     {
       key: 'story_worldbuilding',
-      title: 'Story & Worldbuilding',
-      tagline: 'Characters, factions, places, plot events & chapter canon.',
-      description: 'Brainstorm plot twists safely as Needs Review without contradicting confirmed chapters.',
+      title: 'Story and worldbuilding',
+      tagline: 'Characters, factions, places, plot events, and chapter canon.',
+      description: 'Save brainstormed plot twists as Needs review until they appear in a finished chapter.',
       bridges: [
         { name: 'features_character', from: 'WorkItem', to: 'Character' }
       ],
@@ -1400,7 +1430,7 @@
         },
         {
           name: 'Character',
-          description: 'A named character with motivation, secrets, and canon status.',
+          description: 'A named character with motivation, secrets, and canon state.',
           fields: [
             { name: 'title', type: 'Text', required: true },
             { name: 'motivation', type: 'Text', required: true },
@@ -1416,7 +1446,7 @@
         },
         {
           name: 'PlotEvent',
-          description: 'A key timeline event connecting characters and places.',
+          description: 'A dated story event connecting characters and places.',
           fields: [
             { name: 'title', type: 'Text', required: true },
             { name: 'story_date', type: 'Text', required: true }
@@ -1431,16 +1461,16 @@
     },
     {
       key: 'marketing_claims',
-      title: 'Marketing & Claims',
-      tagline: 'Audiences, product claims, benchmark proof & live pages.',
-      description: 'Make sure AI copy never publishes an unverified benchmark, price, or legal promise.',
+      title: 'Marketing and claims',
+      tagline: 'Audiences, product claims, benchmark proof, and live pages.',
+      description: 'Require a verified benchmark or legal sign-off link before a product claim is used on live pages.',
       bridges: [
         { name: 'substantiates', from: 'Deliverable', to: 'Claim' }
       ],
       types: [
         {
           name: 'EvidenceSource',
-          description: 'A lab benchmark, customer sign-off, or legal approval link.',
+          description: 'A lab benchmark, customer release, or legal review link.',
           fields: [
             { name: 'title', type: 'Text', required: true },
             { name: 'proof_url', type: 'Text', required: true }
@@ -1450,7 +1480,7 @@
         },
         {
           name: 'Claim',
-          description: 'A factual promise about your product that needs proof.',
+          description: 'A factual promise about your product that requires proof.',
           fields: [
             { name: 'title', type: 'Text', required: true },
             { name: 'status', type: 'Choice (proposed, verified)', required: true }
@@ -1464,7 +1494,7 @@
         },
         {
           name: 'PublishedPage',
-          description: 'A landing page, ad, or email that relies on verified claims.',
+          description: 'A landing page, ad, or email relying on verified claims.',
           fields: [
             { name: 'title', type: 'Text', required: true },
             { name: 'page_url', type: 'Text', required: false }
@@ -1478,9 +1508,9 @@
     },
     {
       key: 'genealogy_sources',
-      title: 'Family Tree & History',
-      tagline: 'Relatives, life events, places & archive citations.',
-      description: 'Keep unconfirmed namesake leads separate from archive-proven family records.',
+      title: 'Family tree and history',
+      tagline: 'Relatives, life events, places, and archive citations.',
+      description: 'Separate unconfirmed namesake leads from archive-proven family records.',
       bridges: [
         { name: 'researches', from: 'WorkItem', to: 'Person' }
       ],
@@ -1513,16 +1543,16 @@
     },
     {
       key: 'compliance_audit',
-      title: 'Research & Compliance',
-      tagline: 'Controls, research claims, evidence files & sign-offs.',
-      description: 'Ensure no security control or research conclusion is marked complete without linked evidence.',
+      title: 'Research and compliance',
+      tagline: 'Controls, research claims, evidence files, and sign-offs.',
+      description: 'Require a collected evidence link before any control or research finding is marked passing.',
       bridges: [
         { name: 'verifies_control', from: 'Deliverable', to: 'Control' }
       ],
       types: [
         {
           name: 'AuditEvidence',
-          description: 'A signed report, test log, or primary paper.',
+          description: 'A signed report, test log, or primary source paper.',
           fields: [
             { name: 'title', type: 'Text', required: true },
             { name: 'file_url', type: 'Text', required: true }
@@ -1532,7 +1562,7 @@
         },
         {
           name: 'Control',
-          description: 'A requirement or hypothesis that must be backed by evidence.',
+          description: 'A safeguard or research requirement backed by evidence.',
           fields: [
             { name: 'title', type: 'Text', required: true },
             { name: 'status', type: 'Choice (proposed, passing)', required: true }
@@ -1549,7 +1579,7 @@
   ];
 
   /* ------------------------------------------------------------------
-   * 3. STATE & PLAIN-ENGLISH TRANSLATION HELPERS
+   * 3. STATE & PLAIN-LANGUAGE HELPERS
    * ------------------------------------------------------------------ */
   const EXPORT_INJECTED = null; /*__FLORQUE_DATA_INJECT__*/
   const initialBundle = EXPORT_INJECTED ||
@@ -1557,15 +1587,15 @@
       ? window.__FLORQUE_PRELOADED__
       : DEFAULT_BUNDLE);
 
-  const CARD_W = 212;
-  const CARD_H = 70;
-  const COL_GAP = 72;
-  const ROW_GAP = 20;
+  const CARD_W = 216;
+  const CARD_H = 72;
+  const COL_GAP = 88;
+  const ROW_GAP = 22;
   const COL_HEADERS = [
     { title: '1. Goals', sub: 'Why we are doing it' },
-    { title: '2. Tasks & Work', sub: 'What we are doing' },
-    { title: '3. Proof Shipped', sub: 'Commits, PRs & docs' },
-    { title: '4. System & Decisions', sub: 'Components, rules & risks' }
+    { title: '2. Tasks and work', sub: 'What we are doing' },
+    { title: '3. Proof shipped', sub: 'Commits, pull requests, docs' },
+    { title: '4. System and decisions', sub: 'Components, rules, and risks' }
   ];
 
   const state = {
@@ -1583,19 +1613,16 @@
     actorFilter: 'all',
     historyLimit: 9999,
     sortedTimeline: [],
-    /* Stationary viewport transform (CSS pixels) */
     panX: 28,
     panY: 20,
     zoom: 1.0,
+    userMovedViewport: false,
     manualOffsets: {},
-    /* Review Inbox transient proof feedback */
     proofErrors: {},
-    /* Templates & Developer drawer */
     activeTemplateKey: 'software_architecture',
     schemaDraft: JSON.parse(JSON.stringify(STARTER_TEMPLATES[0])),
     selectedTypeIdx: 0,
     devTab: 'yaml',
-    /* Guided tour */
     tourStep: -1
   };
 
@@ -1621,10 +1648,10 @@
   }
 
   function friendlyStatus(status) {
-    if (status === 'proposed') return 'Needs Review';
+    if (status === 'proposed') return 'Needs review';
     if (status === 'done') return 'Done';
     if (status === 'accepted' || status === 'resolved' || status === 'confirmed' || status === 'verified' || status === 'canon' || status === 'passing') return 'Verified';
-    if (status === 'open') return 'Open Risk';
+    if (status === 'open') return 'Open risk';
     return 'Active';
   }
 
@@ -1723,20 +1750,16 @@
 
   function hydrateBundle(bundle, isLive) {
     state.bundle = bundle;
-    if (isLive) {
-      state.isSample = false;
-    }
+    if (isLive) state.isSample = false;
     document.getElementById('studio-project-title').textContent = bundle.title || 'Florque Memory';
     const dot = document.getElementById('conn-dot');
     const txt = document.getElementById('conn-text');
-    const strip = document.getElementById('sample-notice-strip');
     if (state.liveConnected) {
       dot.classList.add('live');
-      txt.textContent = 'Live Workspace';
-      strip.classList.add('hidden');
+      txt.textContent = 'Live workspace';
     } else {
       dot.classList.remove('live');
-      txt.textContent = state.isSample ? 'Sample Project' : 'Offline Snapshot';
+      txt.textContent = state.isSample ? 'Sample project' : 'Saved snapshot';
     }
 
     state.nodes = (bundle.nodes || []).map(function (n) {
@@ -1775,7 +1798,6 @@
     slider.max = String(Math.max(1, state.sortedTimeline.length));
     slider.value = String(Math.max(1, state.sortedTimeline.length));
 
-    /* Populate contributor filter */
     const actors = ['all'];
     state.nodes.forEach(function (n) {
       if (n.updated_by && actors.indexOf(n.updated_by) === -1) actors.push(n.updated_by);
@@ -1783,7 +1805,7 @@
     const actorSel = document.getElementById('actor-filter-select');
     actorSel.innerHTML = actors.map(function (a) {
       return '<option value="' + escapeHtml(a) + '"' + (state.actorFilter === a ? ' selected' : '') + '>' +
-        (a === 'all' ? 'All Contributors' : escapeHtml(friendlyActor(a))) + '</option>';
+        (a === 'all' ? 'All contributors' : escapeHtml(friendlyActor(a))) + '</option>';
     }).join('');
 
     if (!state.selectedId || !state.byId[state.selectedId]) {
@@ -1796,7 +1818,7 @@
   }
 
   /* ------------------------------------------------------------------
-   * 5. IMPACT TRACER ("WHAT BREAKS IF THIS CHANGES") & PLAIN-ENGLISH STORY
+   * 5. IMPACT TRACER & PLAIN-ENGLISH STORY SENTENCE
    * ------------------------------------------------------------------ */
   function computeImpactSet(rootId) {
     const hit = new Set();
@@ -1829,7 +1851,7 @@
   function buildPlainStoryHtml(nodeId) {
     const n = state.byId[nodeId];
     if (!n) {
-      return 'Click any card below to see what it does and what depends on it.';
+      return 'Click any card below to read what it does and what depends on it.';
     }
     const typeLbl = friendlyType(n.class);
     const statusLbl = friendlyStatus(n.status);
@@ -1839,32 +1861,32 @@
       if (e.from === n.id && state.byId[e.to]) {
         phrases.push(friendlyVerb(e.slot) + ' <strong>' + escapeHtml(state.byId[e.to].title) + '</strong>');
       } else if (e.to === n.id && state.byId[e.from]) {
-        phrases.push('is connected to <strong>' + escapeHtml(state.byId[e.from].title) + '</strong>');
+        phrases.push('is used by <strong>' + escapeHtml(state.byId[e.from].title) + '</strong>');
       }
     });
 
     let tail = '';
     if (n.status === 'proposed') {
-      tail = ' Suggested by ' + escapeHtml(friendlyActor(n.updated_by)) + ' — approve it in Review Inbox to make it official.';
+      tail = ' Suggested by ' + escapeHtml(friendlyActor(n.updated_by)) + '. Approve it in Review inbox to make it active.';
     } else if (n.class === 'WorkItem' && n.status !== 'done' && !hasProofAttached(n.id)) {
-      tail = ' Waiting for a Proof link (commit, PR, or doc) before it can be marked Done.';
+      tail = ' Attach a proof link (commit, pull request, or doc) before marking it Done.';
     }
 
     if (state.showImpact) {
       const impact = computeImpactSet(n.id);
-      return '<strong>Impact of "' + escapeHtml(n.title) + '"</strong>: Changing this touches <strong>' +
-        impact.size + ' connected cards</strong> across your goals, tasks, and system.' + tail;
+      return '<strong>Impact of "' + escapeHtml(n.title) + '":</strong> Changing this touches <strong>' +
+        impact.size + ' connected cards</strong> across goals, tasks, and system components.' + tail;
     }
 
     const connText = phrases.length
-      ? ('It ' + phrases.slice(0, 2).join(' and ') + (phrases.length > 2 ? ' (+' + (phrases.length - 2) + ' more).' : '.'))
+      ? ('It ' + phrases.slice(0, 2).join(' and ') + (phrases.length > 2 ? ' (plus ' + (phrases.length - 2) + ' more).' : '.'))
       : 'No cross-connections recorded yet.';
 
-    return '<strong>' + escapeHtml(typeLbl) + ': "' + escapeHtml(n.title) + '"</strong> (' + escapeHtml(statusLbl) + ') — ' + connText + tail;
+    return '<strong>' + escapeHtml(typeLbl) + ': "' + escapeHtml(n.title) + '"</strong> (' + escapeHtml(statusLbl) + '). ' + connText + tail;
   }
 
   /* ------------------------------------------------------------------
-   * 6. ON-DEMAND, JITTER-FREE 4-COLUMN CANVAS RENDERER & POINTER MATH
+   * 6. ON-DEMAND 4-COLUMN CANVAS RENDERER (GUTTER LABELS & CLEAR ROUTING)
    * ------------------------------------------------------------------ */
   const canvas = document.getElementById('memory-map-canvas');
   const ctx = canvas.getContext('2d');
@@ -1907,33 +1929,37 @@
       }
     }
     if (line2 && c.measureText(line2).width > maxWidth) {
-      while (line2.length > 3 && c.measureText(line2 + '…').width > maxWidth) {
+      while (line2.length > 3 && c.measureText(line2 + '...').width > maxWidth) {
         line2 = line2.slice(0, -1);
       }
-      line2 = line2.trim() + '…';
+      line2 = line2.trim() + '...';
     }
     return line2 ? [line1, line2] : [line1];
+  }
+
+  function cubicPoint(p0, p1, p2, p3, t) {
+    const u = 1 - t;
+    return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
   }
 
   function fitMapToViewport() {
     const holder = document.getElementById('canvas-holder');
     const cw = holder.clientWidth || 900;
-    const ch = holder.clientHeight || 560;
+    const ch = holder.clientHeight || 540;
     const vis = state.nodes.filter(isNodeVisible);
     const totalW = 4 * CARD_W + 3 * COL_GAP;
-    let maxRow = 4;
     const counts = [0, 0, 0, 0];
     vis.forEach(function (n) { counts[n.col] = (counts[n.col] || 0) + 1; });
-    maxRow = Math.max(3, counts[0], counts[1], counts[2], counts[3]);
-    const totalH = 84 + maxRow * (CARD_H + ROW_GAP);
+    const maxRow = Math.max(3, counts[0], counts[1], counts[2], counts[3]);
+    const totalH = 104 + maxRow * (CARD_H + ROW_GAP);
 
-    const padX = 48;
-    const padY = 40;
+    const padX = 44;
+    const padY = 32;
     const scaleX = (cw - padX) / totalW;
     const scaleY = (ch - padY) / totalH;
-    state.zoom = Math.min(1.12, Math.max(0.55, Math.min(scaleX, scaleY)));
-    state.panX = Math.round((cw - totalW * state.zoom) * 0.5);
-    state.panY = 18;
+    state.zoom = Math.min(1.08, Math.max(0.42, Math.min(scaleX, scaleY)));
+    state.panX = Math.max(16, Math.round((cw - totalW * state.zoom) * 0.5));
+    state.panY = 16;
     scheduleDraw();
   }
 
@@ -1965,7 +1991,6 @@
     const amberCol = styles.getPropertyValue('--amber').trim();
     const skyCol = styles.getPropertyValue('--sky').trim();
 
-    /* Clean matrix reset every paint — zero HiDPI drift */
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
 
@@ -1975,10 +2000,15 @@
 
     const vis = state.nodes.filter(isNodeVisible);
     const visSet = new Set(vis.map(function (n) { return n.id; }));
-    let maxY = 420;
-    vis.forEach(function (n) { if (n.y + CARD_H + 28 > maxY) maxY = n.y + CARD_H + 28; });
+    let maxY = 430;
+    const colBottom = [64, 64, 64, 64];
+    vis.forEach(function (n) {
+      const bot = n.y + CARD_H;
+      if (bot > colBottom[n.col]) colBottom[n.col] = bot;
+      if (bot + 44 > maxY) maxY = bot + 44;
+    });
 
-    /* 1. Draw 4 Calm Labeled Column Lanes */
+    /* 1. Draw 4 Labeled Column Lanes */
     for (let c = 0; c < 4; c++) {
       const lx = c * (CARD_W + COL_GAP) - 12;
       const lw = CARD_W + 24;
@@ -1999,12 +2029,12 @@
     }
 
     const focusId = state.hoveredId || state.selectedId;
-    const impactSet = state.showImpact
-      ? computeImpactSet(state.selectedId)
-      : null;
+    const impactSet = state.showImpact ? computeImpactSet(state.selectedId) : null;
 
-    /* 2. Draw Smooth Left-to-Right Connection Arrows */
-    const activeEdgeLabels = [];
+    /* 2. Draw Smooth Connection Curves (routing multi-column jumps cleanly below middle cards) */
+    const gutterPills = [];
+    let skipArcIndex = 0;
+
     state.edges.forEach(function (e) {
       if (e.slot === 'part_of') return;
       if (!visSet.has(e.from) || !visSet.has(e.to)) return;
@@ -2015,53 +2045,79 @@
       const inImpact = impactSet && impactSet.has(a.id) && impactSet.has(b.id);
       const emphasized = Boolean(touchesFocus || inImpact);
 
+      const leftNode = a.x <= b.x ? a : b;
+      const rightNode = a.x <= b.x ? b : a;
+      const colSpan = Math.abs(b.col - a.col);
+
       let sx, sy, tx, ty, c1x, c1y, c2x, c2y;
-      if (a.x + CARD_W * 0.5 < b.x) {
+      if (a.col === b.col) {
         sx = a.x + CARD_W;
-        sy = a.y + CARD_H * 0.5;
-        tx = b.x;
-        ty = b.y + CARD_H * 0.5;
-        const dx = Math.max(36, (tx - sx) * 0.45);
-        c1x = sx + dx; c1y = sy;
-        c2x = tx - dx; c2y = ty;
-      } else if (b.x + CARD_W * 0.5 < a.x) {
-        sx = a.x;
         sy = a.y + CARD_H * 0.5;
         tx = b.x + CARD_W;
         ty = b.y + CARD_H * 0.5;
-        const dx = Math.max(36, (sx - tx) * 0.45);
-        c1x = sx - dx; c1y = sy;
-        c2x = tx + dx; c2y = ty;
+        c1x = sx + 36; c1y = sy;
+        c2x = tx + 36; c2y = ty;
       } else {
-        /* Same column arc on right margin */
-        sx = a.x + CARD_W;
+        const goingRight = a.x < b.x;
+        sx = goingRight ? (a.x + CARD_W) : a.x;
         sy = a.y + CARD_H * 0.5;
-        tx = b.x + CARD_W;
+        tx = goingRight ? b.x : (b.x + CARD_W);
         ty = b.y + CARD_H * 0.5;
-        c1x = sx + 34; c1y = sy;
-        c2x = tx + 34; c2y = ty;
+
+        if (colSpan > 1) {
+          /* Check highest occupied bottom among intermediate columns */
+          const minCol = Math.min(a.col, b.col);
+          const maxCol = Math.max(a.col, b.col);
+          let obstacleBot = 64;
+          for (let midC = minCol + 1; midC < maxCol; midC++) {
+            if (colBottom[midC] > obstacleBot) obstacleBot = colBottom[midC];
+          }
+          if (Math.min(sy, ty) < obstacleBot + 22) {
+            /* Solve cubic Bezier control Y so B(t) clears the entire intermediate column span [0.21, 0.79] */
+            const clearY = obstacleBot + 24 + (skipArcIndex % 3) * 14;
+            skipArcIndex += 1;
+            let detourY = clearY;
+            [0.21, 0.5, 0.79].forEach(function (t) {
+              const u = 1 - t;
+              const needed = (clearY - u * u * u * sy - t * t * t * ty) / (3 * u * t);
+              if (needed > detourY) detourY = needed;
+            });
+            const dx = (tx - sx) * 0.30;
+            c1x = sx + dx;
+            c1y = detourY;
+            c2x = tx - dx;
+            c2y = detourY;
+          } else {
+            const dx = (tx - sx) * 0.42;
+            c1x = sx + dx; c1y = sy;
+            c2x = tx - dx; c2y = ty;
+          }
+        } else {
+          const dx = (tx - sx) * 0.46;
+          c1x = sx + dx; c1y = sy;
+          c2x = tx - dx; c2y = ty;
+        }
       }
 
       ctx.save();
       if (impactSet && !inImpact) {
-        ctx.globalAlpha = 0.14;
+        ctx.globalAlpha = 0.12;
       } else if (focusId && !touchesFocus && !impactSet) {
-        ctx.globalAlpha = 0.36;
+        ctx.globalAlpha = 0.30;
       } else {
-        ctx.globalAlpha = 0.94;
+        ctx.globalAlpha = 0.92;
       }
 
-      const strokeCol = emphasized ? (a.col !== b.col && b.col === 3 ? amberCol : skyCol) : wireCol;
+      const strokeCol = emphasized ? (leftNode.col !== rightNode.col && rightNode.col === 3 ? amberCol : skyCol) : wireCol;
       ctx.strokeStyle = strokeCol;
-      ctx.lineWidth = emphasized ? 2.2 : 1.25;
+      ctx.lineWidth = emphasized ? 2.1 : 1.2;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.bezierCurveTo(c1x, c1y, c2x, c2y, tx, ty);
       ctx.stroke();
 
-      /* Small crisp arrowhead at target */
       const ang = Math.atan2(ty - c2y, tx - c2x);
-      const ah = 6;
+      const ah = 5.8;
       ctx.fillStyle = strokeCol;
       ctx.beginPath();
       ctx.moveTo(tx, ty);
@@ -2071,14 +2127,29 @@
       ctx.fill();
       ctx.restore();
 
+      /* Place verb pill strictly inside the open 88px column gutter next to the selected card */
       if (a.id === state.selectedId || b.id === state.selectedId) {
-        const mx = 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * tx;
-        const my = 0.125 * sy + 0.375 * c1y + 0.375 * c2y + 0.125 * ty;
-        activeEdgeLabels.push({ x: mx, y: my, text: friendlyVerb(e.slot) });
+        const nearStart = (a.id === state.selectedId);
+        let pillX, pillY;
+        if (a.col === b.col) {
+          pillX = sx + 38;
+          pillY = (sy + ty) * 0.5;
+        } else if (nearStart) {
+          const dir = tx > sx ? 1 : -1;
+          pillX = sx + dir * (COL_GAP * 0.5);
+          const tSample = colSpan > 1 ? 0.14 : 0.5;
+          pillY = cubicPoint(sy, c1y, c2y, ty, tSample);
+        } else {
+          const dir = sx > tx ? 1 : -1;
+          pillX = tx + dir * (COL_GAP * 0.5);
+          const tSample = colSpan > 1 ? 0.86 : 0.5;
+          pillY = cubicPoint(sy, c1y, c2y, ty, tSample);
+        }
+        gutterPills.push({ x: pillX, y: pillY, text: friendlyVerb(e.slot) });
       }
     });
 
-    /* 3. Draw Stationary Rounded Cards */
+    /* 3. Draw Stationary Rounded Cards (always painted above wires) */
     vis.forEach(function (n) {
       const isSel = n.id === state.selectedId;
       const isHov = n.id === state.hoveredId;
@@ -2086,7 +2157,7 @@
       const accent = cardAccentColor(n);
 
       ctx.save();
-      ctx.globalAlpha = (inImpact || isSel) ? 1.0 : 0.25;
+      ctx.globalAlpha = (inImpact || isSel) ? 1.0 : 0.24;
 
       roundedRectPath(ctx, n.x, n.y, CARD_W, CARD_H, 11);
       ctx.fillStyle = isSel ? cardSelBg : (isHov ? cardHoverBg : cardBg);
@@ -2100,41 +2171,46 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      /* Top metadata row: colored dot + Type + Status */
       ctx.beginPath();
-      ctx.arc(n.x + 14, n.y + 17, 4, 0, Math.PI * 2);
+      ctx.arc(n.x + 14, n.y + 18, 4, 0, Math.PI * 2);
       ctx.fillStyle = accent;
       ctx.fill();
 
-      ctx.font = '600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.font = '600 10.8px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       ctx.fillStyle = mutedCol;
-      ctx.fillText(friendlyType(n.class) + ' · ' + friendlyStatus(n.status), n.x + 23, n.y + 20.5);
+      ctx.fillText(friendlyType(n.class) + ' · ' + friendlyStatus(n.status), n.x + 23, n.y + 21.5);
 
-      /* Wrapped 2-line Card Title */
-      ctx.font = (isSel ? '650 ' : '560 ') + '12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.font = (isSel ? '650 ' : '560 ') + '12.6px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       ctx.fillStyle = inkCol;
       const lines = wrapTwoLines(ctx, n.title, CARD_W - 24);
-      ctx.fillText(lines[0] || '', n.x + 12, n.y + 41);
+      ctx.fillText(lines[0] || '', n.x + 12, n.y + 42);
       if (lines[1]) {
-        ctx.fillText(lines[1], n.x + 12, n.y + 57);
+        ctx.fillText(lines[1], n.x + 12, n.y + 58);
       }
 
       ctx.restore();
     });
 
-    /* 4. Draw Verb Pills on Selected Card's Arrows */
-    activeEdgeLabels.slice(0, 6).forEach(function (lbl) {
+    /* 4. De-stack & Draw Gutter Verb Pills (guaranteed inside open gutters, zero card overlap) */
+    gutterPills.sort(function (p, q) { return (p.x - q.x) || (p.y - q.y); });
+    for (let i = 1; i < gutterPills.length; i++) {
+      if (Math.abs(gutterPills[i].x - gutterPills[i - 1].x) < 50 && Math.abs(gutterPills[i].y - gutterPills[i - 1].y) < 22) {
+        gutterPills[i].y = gutterPills[i - 1].y + 22;
+      }
+    }
+    gutterPills.slice(0, 6).forEach(function (lbl) {
       ctx.save();
-      ctx.font = '600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      const tw = ctx.measureText(lbl.text).width + 12;
-      roundedRectPath(ctx, lbl.x - tw * 0.5, lbl.y - 10, tw, 19, 9);
+      ctx.font = '600 10.2px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const tw = Math.min(COL_GAP - 8, ctx.measureText(lbl.text).width + 12);
+      roundedRectPath(ctx, lbl.x - tw * 0.5, lbl.y - 9.5, tw, 19, 9.5);
       ctx.fillStyle = cardSelBg;
       ctx.fill();
       ctx.strokeStyle = skyCol;
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.fillStyle = inkCol;
-      ctx.fillText(lbl.text, lbl.x - tw * 0.5 + 6, lbl.y + 3);
+      ctx.textAlign = 'center';
+      ctx.fillText(lbl.text, lbl.x, lbl.y + 3.5, tw - 8);
       ctx.restore();
     });
 
@@ -2220,6 +2296,7 @@
       state.manualOffsets[c.id] = { dx: c.x - c.baseX, dy: c.y - c.baseY };
       canvas.style.cursor = 'grabbing';
     } else {
+      state.userMovedViewport = true;
       state.panX = pointerSession.startPanX + dxPx;
       state.panY = pointerSession.startPanY + dyPx;
       canvas.style.cursor = 'grabbing';
@@ -2249,15 +2326,15 @@
   window.addEventListener('pointerup', endPointerSession);
   window.addEventListener('blur', endPointerSession);
 
-  /* Never hijack normal mousewheel / trackpad swipe unless Ctrl or Cmd is held */
   canvas.addEventListener('wheel', function (e) {
     if (!(e.ctrlKey || e.metaKey)) {
       return;
     }
     e.preventDefault();
+    state.userMovedViewport = true;
     const pt = clientToWorld(e.clientX, e.clientY);
     const factor = e.deltaY < 0 ? 1.1 : 0.91;
-    const nextZoom = Math.min(2.0, Math.max(0.45, state.zoom * factor));
+    const nextZoom = Math.min(2.0, Math.max(0.42, state.zoom * factor));
     state.panX = pt.sx - pt.wx * nextZoom;
     state.panY = pt.sy - pt.wy * nextZoom;
     state.zoom = nextZoom;
@@ -2265,11 +2342,24 @@
   }, { passive: false });
 
   window.addEventListener('resize', function () {
-    if (state.activeTab === '2') scheduleDraw();
+    if (state.activeTab === '2') {
+      if (!state.userMovedViewport) fitMapToViewport();
+      else scheduleDraw();
+    }
   });
 
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(function () {
+      if (state.activeTab === '2') {
+        if (!state.userMovedViewport) fitMapToViewport();
+        else scheduleDraw();
+      }
+    });
+    ro.observe(document.getElementById('canvas-holder'));
+  }
+
   /* ------------------------------------------------------------------
-   * 7. LIVE SERVER SYNC & USER ACTIONS (APPROVE / ATTACH PROOF)
+   * 7. LIVE SERVER SYNC & USER ACTIONS
    * ------------------------------------------------------------------ */
   async function tryConnectLiveServer() {
     if (typeof window === 'undefined' || window.location.protocol === 'file:') return;
@@ -2303,9 +2393,7 @@
         es.addEventListener('graph_updated', reload);
         es.onmessage = reload;
       }
-    } catch (_err) {
-      /* Offline mode — stays on Sample Project cleanly */
-    }
+    } catch (_err) {}
   }
 
   async function postLive(url, body) {
@@ -2335,7 +2423,7 @@
     n.updated_at = new Date().toISOString().slice(0, 19) + 'Z';
     postLive('/api/approve', { id: nodeId, status: 'active', actor: 'human' });
     postLive('/api/remember', { type: n.class, id: nodeId, props: { status: 'active' } });
-    showToast('Approved "' + n.title + '" — now official');
+    showToast('Approved "' + n.title + '". It is now active.');
     refreshAll();
   }
 
@@ -2349,7 +2437,7 @@
       state.selectedId = state.nodes[0] ? state.nodes[0].id : null;
     }
     layoutFourColumns();
-    showToast('Discarded suggestion "' + n.title + '"');
+    showToast('Discarded suggestion "' + n.title + '".');
     refreshAll();
   }
 
@@ -2357,7 +2445,7 @@
     const n = state.byId[nodeId];
     if (!n) return;
     if (!hasProofAttached(nodeId)) {
-      state.proofErrors[nodeId] = 'Safety Rule Blocked: Please attach a Proof link (commit, pull request, or document) below before marking "' + n.title + '" Done.';
+      state.proofErrors[nodeId] = 'Safety rule blocked: attach a proof link (commit, pull request, or document) below before marking "' + n.title + '" Done.';
       showToast('Safety rule blocked marking Done without proof');
       renderInbox();
       renderMapInspector();
@@ -2417,12 +2505,12 @@
       status: 'done',
       deliverable: { id: delivId, kind: 'pull_request', uri: cleanUri, title: proofNode.title }
     });
-    showToast('Attached proof & marked "' + n.title + '" Done');
+    showToast('Attached proof and marked "' + n.title + '" Done.');
     refreshAll();
   }
 
   /* ------------------------------------------------------------------
-   * 8. RENDER INSPECTOR, REVIEW INBOX & TEMPLATES
+   * 8. RENDER INSPECTOR, REVIEW INBOX & TEMPLATES (FLAT, NO NESTED CARDS)
    * ------------------------------------------------------------------ */
   function renderMapInspector() {
     const pane = document.getElementById('map-inspector');
@@ -2436,35 +2524,35 @@
     state.edges.forEach(function (e) {
       if (e.slot === 'part_of') return;
       if (e.from === n.id && state.byId[e.to]) {
-        connected.push({ dir: 'out', verb: friendlyVerb(e.slot), peer: state.byId[e.to] });
+        connected.push({ role: friendlyVerb(e.slot), peer: state.byId[e.to] });
       } else if (e.to === n.id && state.byId[e.from]) {
-        connected.push({ dir: 'in', verb: friendlyVerb(e.slot), peer: state.byId[e.from] });
+        connected.push({ role: 'used by (' + friendlyVerb(e.slot) + ')', peer: state.byId[e.from] });
       }
     });
 
-    let actionCard = '';
+    let actionBlock = '';
     if (n.status === 'proposed') {
-      actionCard =
-        '<div class="card">' +
-          '<h3 style="font-size:14px;font-weight:650;">Suggested by ' + escapeHtml(friendlyActor(n.updated_by)) + '</h3>' +
-          '<p style="font-size:12.8px;color:var(--ink-secondary);">This item is waiting for your approval before your AI treats it as official fact.</p>' +
+      actionBlock =
+        '<div class="card-divider" style="display:flex;flex-direction:column;gap:8px;">' +
+          '<strong style="font-size:13.2px;">Suggested by ' + escapeHtml(friendlyActor(n.updated_by)) + '</strong>' +
+          '<p style="font-size:12.6px;color:var(--ink-secondary);">Approve this suggestion before your AI treats it as confirmed project state.</p>' +
           '<div style="display:flex;gap:8px;">' +
-            '<button type="button" class="btn btn-sm btn-amber" data-insp-approve="' + escapeHtml(n.id) + '">Approve Suggestion</button>' +
+            '<button type="button" class="btn btn-sm btn-amber" data-insp-approve="' + escapeHtml(n.id) + '">Approve suggestion</button>' +
             '<button type="button" class="btn btn-sm" data-insp-discard="' + escapeHtml(n.id) + '">Discard</button>' +
           '</div>' +
         '</div>';
     } else if (n.class === 'WorkItem' && n.status !== 'done') {
       const err = state.proofErrors[n.id];
-      actionCard =
-        '<div class="card">' +
-          '<h3 style="font-size:14px;font-weight:650;">Finish This Task With Proof</h3>' +
-          (err ? '<div class="notice-box warn"><span>' + escapeHtml(err) + '</span></div>' : '') +
-          '<div class="field-stack"><label for="insp-proof-uri">Link to Commit, PR, or Document</label>' +
+      actionBlock =
+        '<div class="card-divider" style="display:flex;flex-direction:column;gap:9px;">' +
+          '<strong style="font-size:13.2px;">Finish task with proof</strong>' +
+          (err ? '<p class="inline-feedback warn">' + escapeHtml(err) + '</p>' : '') +
+          '<div class="field-stack"><label for="insp-proof-uri">Commit, pull request, or document URL</label>' +
             '<input id="insp-proof-uri" class="input mono" placeholder="https://github.com/org/repo/pull/58">' +
           '</div>' +
           '<div style="display:flex;flex-wrap:wrap;gap:7px;">' +
-            '<button type="button" class="btn btn-sm btn-emerald" data-insp-finish="' + escapeHtml(n.id) + '">Attach Proof &amp; Mark Done</button>' +
-            '<button type="button" class="btn btn-sm" data-insp-test-block="' + escapeHtml(n.id) + '">Try Without Proof</button>' +
+            '<button type="button" class="btn btn-sm btn-emerald" data-insp-finish="' + escapeHtml(n.id) + '">Attach proof and mark Done</button>' +
+            '<button type="button" class="btn btn-sm" data-insp-test-block="' + escapeHtml(n.id) + '">Try without proof</button>' +
           '</div>' +
         '</div>';
     }
@@ -2476,21 +2564,21 @@
           '<span style="font-size:12px;font-weight:600;color:var(--ink-secondary);">' + escapeHtml(friendlyType(n.class)) + '</span>' +
           '<span class="status-tag ' + escapeHtml(stClass) + '">' + escapeHtml(friendlyStatus(n.status)) + '</span>' +
         '</div>' +
-        '<h2 style="font-size:16px;font-weight:660;line-height:1.3;">' + escapeHtml(n.title) + '</h2>' +
-        '<p style="font-size:13.2px;color:var(--ink-secondary);">' + escapeHtml(n.data.summary || 'No summary text.') + '</p>' +
-        (n.data.target ? '<div class="notice-box ok"><span><strong>Target:</strong> ' + escapeHtml(n.data.target) + '</span></div>' : '') +
-        (n.data.uri ? '<div class="notice-box ok"><span class="mono"><strong>Proof:</strong> ' + escapeHtml(n.data.uri) + '</span></div>' : '') +
-        '<span style="font-size:11.8px;color:var(--ink-muted);">Updated by ' + escapeHtml(friendlyActor(n.updated_by)) + '</span>' +
+        '<h2 style="font-size:16.5px;font-weight:660;line-height:1.3;">' + escapeHtml(n.title) + '</h2>' +
+        '<p style="font-size:13.4px;color:var(--ink-secondary);">' + escapeHtml(n.data.summary || 'No summary recorded.') + '</p>' +
+        (n.data.target ? '<p class="inline-feedback"><strong>Target:</strong> ' + escapeHtml(n.data.target) + '</p>' : '') +
+        (n.data.uri ? '<p class="inline-feedback mono"><strong>Proof:</strong> ' + escapeHtml(n.data.uri) + '</p>' : '') +
+        '<span style="font-size:12px;color:var(--ink-muted);">Updated by ' + escapeHtml(friendlyActor(n.updated_by)) + '</span>' +
+        actionBlock +
       '</div>' +
-      actionCard +
-      '<div class="card">' +
-        '<h3 style="font-size:13.8px;font-weight:650;">Connected Cards (' + connected.length + ')</h3>' +
+      '<div style="display:flex;flex-direction:column;gap:8px;">' +
+        '<h3 style="font-size:13.8px;font-weight:650;">Connected cards (' + connected.length + ')</h3>' +
         (connected.length ? '<div class="conn-list">' + connected.map(function (c) {
           return '<button type="button" class="conn-btn" data-jump="' + escapeHtml(c.peer.id) + '">' +
-            '<span style="color:var(--sky-ink);font-weight:600;">' + (c.dir === 'out' ? '&rarr; ' : '&larr; ') + escapeHtml(c.verb) + '</span>' +
+            '<span style="color:var(--sky-ink);font-weight:600;">' + escapeHtml(c.role) + '</span>' +
             '<span style="flex:1;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(c.peer.title) + '</span>' +
           '</button>';
-        }).join('') + '</div>' : '<p style="font-size:12.5px;color:var(--ink-muted);">No cross-connections yet.</p>') +
+        }).join('') + '</div>' : '<p style="font-size:12.8px;color:var(--ink-muted);">No cross-connections recorded yet.</p>') +
       '</div>';
 
     pane.querySelectorAll('[data-jump]').forEach(function (b) {
@@ -2519,19 +2607,19 @@
 
     const pBox = document.getElementById('inbox-proposals-list');
     if (!proposals.length) {
-      pBox.innerHTML = '<div class="card"><div class="notice-box ok"><strong>All caught up!</strong><span>Every AI suggestion has been reviewed.</span></div></div>';
+      pBox.innerHTML = '<div class="card"><p class="inline-feedback"><strong>All caught up.</strong> Every AI suggestion has been reviewed.</p></div>';
     } else {
       pBox.innerHTML = proposals.map(function (n) {
         return '<div class="card">' +
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
-            '<span style="font-size:12px;color:var(--ink-secondary);">' + escapeHtml(friendlyType(n.class)) + ' · Suggested by ' + escapeHtml(friendlyActor(n.updated_by)) + '</span>' +
-            '<span class="status-tag st-proposed">Needs Review</span>' +
+            '<span style="font-size:12.2px;color:var(--ink-secondary);">' + escapeHtml(friendlyType(n.class)) + ' · Suggested by ' + escapeHtml(friendlyActor(n.updated_by)) + '</span>' +
+            '<span class="status-tag st-proposed">Needs review</span>' +
           '</div>' +
-          '<h3 style="font-size:15px;font-weight:650;">' + escapeHtml(n.title) + '</h3>' +
-          '<p style="font-size:13px;color:var(--ink-secondary);">' + escapeHtml(n.data.summary || '') + '</p>' +
+          '<h3 style="font-size:15.5px;font-weight:650;">' + escapeHtml(n.title) + '</h3>' +
+          '<p style="font-size:13.5px;color:var(--ink-secondary);">' + escapeHtml(n.data.summary || '') + '</p>' +
           '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +
             '<button type="button" class="btn btn-sm btn-amber" data-ib-approve="' + escapeHtml(n.id) + '">Approve</button>' +
-            '<button type="button" class="btn btn-sm" data-ib-map="' + escapeHtml(n.id) + '">See on Map</button>' +
+            '<button type="button" class="btn btn-sm" data-ib-map="' + escapeHtml(n.id) + '">View on map</button>' +
             '<button type="button" class="btn btn-sm" data-ib-discard="' + escapeHtml(n.id) + '">Discard</button>' +
           '</div>' +
         '</div>';
@@ -2561,23 +2649,29 @@
 
       return '<div class="card">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
-          '<span style="font-size:12px;color:var(--ink-secondary);">Task</span>' +
+          '<span style="font-size:12.2px;color:var(--ink-secondary);">Task</span>' +
           '<span class="status-tag st-' + escapeHtml(n.status) + '">' + escapeHtml(friendlyStatus(n.status)) + '</span>' +
         '</div>' +
-        '<h3 style="font-size:15px;font-weight:650;">' + escapeHtml(n.title) + '</h3>' +
-        '<p style="font-size:13px;color:var(--ink-secondary);">' + escapeHtml(n.data.summary || '') + '</p>' +
+        '<h3 style="font-size:15.5px;font-weight:650;">' + escapeHtml(n.title) + '</h3>' +
+        '<p style="font-size:13.5px;color:var(--ink-secondary);">' + escapeHtml(n.data.summary || '') + '</p>' +
         (proofs.length ? proofs.map(function (p) {
-          return '<div class="notice-box ok"><strong>Proof Attached: ' + escapeHtml(p.title) + '</strong><span class="mono">' + escapeHtml(p.data.uri || '') + '</span></div>';
+          return '<div class="card-divider"><p class="inline-feedback"><strong>Proof attached:</strong> ' + escapeHtml(p.title) + ' (<span class="mono">' + escapeHtml(p.data.uri || '') + '</span>)</p></div>';
         }).join('') : '') +
-        (err ? '<div class="notice-box warn"><span>' + escapeHtml(err) + '</span></div>' : '') +
+        (err ? '<p class="inline-feedback warn">' + escapeHtml(err) + '</p>' : '') +
         (n.status !== 'done' ? (
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-            '<input class="input mono" id="ib-uri-' + escapeHtml(n.id) + '" placeholder="Commit or PR URL (e.g. https://github.com/.../pull/58)">' +
-            '<input class="input" id="ib-note-' + escapeHtml(n.id) + '" placeholder="Short proof title (e.g. PR #58: Deduplication test)">' +
-          '</div>' +
-          '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +
-            '<button type="button" class="btn btn-sm btn-emerald" data-ib-finish="' + escapeHtml(n.id) + '">Attach Proof &amp; Mark Done</button>' +
-            '<button type="button" class="btn btn-sm" data-ib-try="' + escapeHtml(n.id) + '">What happens without proof?</button>' +
+          '<div class="card-divider" style="display:flex;flex-direction:column;gap:10px;">' +
+            '<div class="field-stack">' +
+              '<label for="ib-uri-' + escapeHtml(n.id) + '">Commit, pull request, or document link</label>' +
+              '<input class="input mono" id="ib-uri-' + escapeHtml(n.id) + '" placeholder="https://github.com/example/store/pull/58">' +
+            '</div>' +
+            '<div class="field-stack">' +
+              '<label for="ib-note-' + escapeHtml(n.id) + '">Proof summary (optional)</label>' +
+              '<input class="input" id="ib-note-' + escapeHtml(n.id) + '" placeholder="PR #58: mobile payment deduplication test">' +
+            '</div>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +
+              '<button type="button" class="btn btn-sm btn-emerald" data-ib-finish="' + escapeHtml(n.id) + '">Attach proof and mark Done</button>' +
+              '<button type="button" class="btn btn-sm" data-ib-try="' + escapeHtml(n.id) + '">What happens without proof?</button>' +
+            '</div>' +
           '</div>'
         ) : '') +
       '</div>';
@@ -2617,9 +2711,9 @@
     }
     const stuck = draft.types.filter(function (t) { return !grounded.has(t.name); }).map(function (t) { return t.name; });
     if (stuck.length) {
-      return { ok: false, msg: 'Safety Check: ' + stuck.join(' and ') + ' require each other in a loop. Uncheck "Required" on one connection so you can create the first card.' };
+      return { ok: false, msg: 'Safety check: ' + stuck.join(' and ') + ' require each other in a loop. Uncheck Required on one connection so you can create the first card.' };
     }
-    return { ok: true, msg: 'Safety check passed: All ' + draft.types.length + ' card types can be created cleanly with zero circular loops.' };
+    return { ok: true, msg: 'Safety check passed: all ' + draft.types.length + ' card types can be created cleanly without circular required links.' };
   }
 
   function buildFriendlyYaml(draft) {
@@ -2662,7 +2756,7 @@
     }).join(',\n');
 
     return [
-      '/// Florque Memory Replay Scene — deterministic anomalyco/bloodshot program (`t_ns: u64 -> Frame`).',
+      '/// Florque Memory replay scene: deterministic anomalyco/bloodshot program (`t_ns: u64 -> Frame`).',
       'namespace bloodshot.florque_memory_replay',
       '',
       'priv const STAGE_INK: ui.Color = ui.Color.srgb(11u8, 13u8, 18u8, 1.0)',
@@ -2704,7 +2798,7 @@
       '    seq.seek(g.beat_ns(' + totalBeats + '))',
       '    let _ = seq.beat("Settled")',
       '    bloodshot.Scene<MemoryReplayRig> {',
-      '        title: ' + JSON.stringify(state.bundle.title || 'Florque Memory Replay') + ',',
+      '        title: ' + JSON.stringify(state.bundle.title || 'Florque Memory replay') + ',',
       '        duration_ns: g.beat_ns(' + totalBeats + '),',
       '        tl: seq.compile_timeline()?,',
       '        spec: bloodshot.CanvasSpec { shutter_samples: bloodshot.SubSamples(8u8), ..bloodshot.CanvasSpec.hd1080p60() },',
@@ -2719,7 +2813,7 @@
   function renderDevOutput() {
     const check = checkNoCircularRequiredLinks(state.schemaDraft);
     const safetyEl = document.getElementById('safety-check-banner');
-    safetyEl.className = 'notice-box ' + (check.ok ? 'ok' : 'warn');
+    safetyEl.className = 'inline-feedback' + (check.ok ? '' : ' warn');
     safetyEl.textContent = check.msg;
 
     const outEl = document.getElementById('dev-code-output');
@@ -2761,7 +2855,7 @@
     });
 
     const d = state.schemaDraft;
-    document.getElementById('customizer-heading').textContent = d.title + ' — Card Types & Safety Rules';
+    document.getElementById('customizer-heading').textContent = d.title + ': card types and safety rules';
     if (state.selectedTypeIdx >= d.types.length) state.selectedTypeIdx = 0;
 
     const chipBar = document.getElementById('type-chip-bar');
@@ -2785,40 +2879,40 @@
     }
 
     ed.innerHTML =
-      '<div style="display:grid;grid-template-columns:1fr 2fr;gap:10px;">' +
-        '<div class="field-stack"><label>Card Type Name</label><input class="input" id="ct-name" value="' + escapeHtml(cur.name) + '"></div>' +
-        '<div class="field-stack"><label>What is this card used for?</label><input class="input" id="ct-desc" value="' + escapeHtml(cur.description) + '"></div>' +
+      '<div style="display:grid;grid-template-columns:1fr 2fr;gap:12px;">' +
+        '<div class="field-stack"><label for="ct-name">Card type name</label><input class="input" id="ct-name" value="' + escapeHtml(cur.name) + '"></div>' +
+        '<div class="field-stack"><label for="ct-desc">What this card represents</label><input class="input" id="ct-desc" value="' + escapeHtml(cur.description) + '"></div>' +
       '</div>' +
 
-      '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;">' +
-        '<strong style="font-size:13px;">Fields on ' + escapeHtml(cur.name) + '</strong>' +
-        '<button type="button" class="btn btn-sm" id="btn-add-field">+ Add Field</button>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">' +
+        '<strong style="font-size:13.5px;">Fields on ' + escapeHtml(cur.name) + '</strong>' +
+        '<button type="button" class="btn btn-sm" id="btn-add-field">+ Add field</button>' +
       '</div>' +
       cur.fields.map(function (f, fi) {
         return '<div class="builder-row">' +
-          '<input class="input" data-fn="' + fi + '" value="' + escapeHtml(f.name) + '">' +
-          '<input class="input" data-ft="' + fi + '" value="' + escapeHtml(f.type) + '">' +
-          '<label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;"><input type="checkbox" data-fr="' + fi + '"' + (f.required ? ' checked' : '') + '> Required</label>' +
+          '<input class="input" data-fn="' + fi + '" value="' + escapeHtml(f.name) + '" aria-label="Field name">' +
+          '<input class="input" data-ft="' + fi + '" value="' + escapeHtml(f.type) + '" aria-label="Field value type">' +
+          '<label style="display:inline-flex;align-items:center;gap:5px;font-size:12.4px;"><input type="checkbox" data-fr="' + fi + '"' + (f.required ? ' checked' : '') + '> Required</label>' +
           '<button type="button" class="btn btn-sm" data-fd="' + fi + '">Remove</button>' +
         '</div>';
       }).join('') +
 
-      '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;">' +
-        '<strong style="font-size:13px;">Connections from ' + escapeHtml(cur.name) + '</strong>' +
-        '<button type="button" class="btn btn-sm" id="btn-add-conn">+ Add Connection</button>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">' +
+        '<strong style="font-size:13.5px;">Connections from ' + escapeHtml(cur.name) + '</strong>' +
+        '<button type="button" class="btn btn-sm" id="btn-add-conn">+ Add connection</button>' +
       '</div>' +
       (cur.links.length ? cur.links.map(function (l, li) {
         return '<div class="builder-row">' +
-          '<input class="input" data-ln="' + li + '" value="' + escapeHtml(l.name) + '">' +
-          '<select class="select" data-lt="' + li + '">' +
+          '<input class="input" data-ln="' + li + '" value="' + escapeHtml(l.name) + '" aria-label="Connection name">' +
+          '<select class="select" data-lt="' + li + '" aria-label="Target card type">' +
             d.types.map(function (t) {
-              return '<option value="' + escapeHtml(t.name) + '"' + (l.to === t.name ? ' selected' : '') + '>&rarr; ' + escapeHtml(t.name) + '</option>';
+              return '<option value="' + escapeHtml(t.name) + '"' + (l.to === t.name ? ' selected' : '') + '>Points to ' + escapeHtml(t.name) + '</option>';
             }).join('') +
           '</select>' +
-          '<label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;"><input type="checkbox" data-lr="' + li + '"' + (l.required ? ' checked' : '') + '> Required</label>' +
+          '<label style="display:inline-flex;align-items:center;gap:5px;font-size:12.4px;"><input type="checkbox" data-lr="' + li + '"' + (l.required ? ' checked' : '') + '> Required</label>' +
           '<button type="button" class="btn btn-sm" data-ld="' + li + '">Remove</button>' +
         '</div>';
-      }).join('') : '<p style="font-size:12.5px;color:var(--ink-muted);">No outgoing connections on this card type.</p>');
+      }).join('') : '<p style="font-size:13px;color:var(--ink-muted);">No outgoing connections on this card type.</p>');
 
     document.getElementById('ct-name').oninput = function (e) {
       const prev = cur.name;
@@ -2875,20 +2969,21 @@
       return;
     }
     const d = state.schemaDraft;
+    state.manualOffsets = {};
+    state.userMovedViewport = false;
     if (d.key === 'software_architecture') {
-      state.manualOffsets = {};
       hydrateBundle(JSON.parse(JSON.stringify(DEFAULT_BUNDLE)), false);
       switchTab('2');
       fitMapToViewport();
-      showToast('Loaded Software Project onto Memory Map');
+      showToast('Loaded software project onto the memory map');
       return;
     }
 
     const sampleNodes = [
-      { id: 'goal-1-' + d.key, class: 'Goal', title: 'Keep ' + d.title + ' 100% Consistent & Proven', status: 'active', updated_by: 'you', updated_at: '2026-12-29T21:00:00Z', data: { summary: d.description } },
-      { id: 'task-1-' + d.key, class: 'WorkItem', title: 'Verify Existing ' + d.types[0].name + ' Records', status: 'done', updated_by: 'claude-code', updated_at: '2026-12-29T21:15:00Z', data: { summary: 'Initial verified batch.' } },
-      { id: 'task-2-' + d.key, class: 'WorkItem', title: 'Review New ' + d.types[d.types.length - 1].name + ' Lead', status: 'proposed', updated_by: 'antigravity', updated_at: '2026-12-29T22:10:00Z', data: { summary: 'AI suggestion waiting for your sign-off.' } },
-      { id: 'proof-1-' + d.key, class: 'Deliverable', title: 'Verified Source Document #1', status: 'done', updated_by: 'you', updated_at: '2026-12-29T21:20:00Z', data: { uri: 'https://docs.example.org/' + d.key + '/source-1', summary: 'Primary proof link.' } }
+      { id: 'goal-1-' + d.key, class: 'Goal', title: 'Keep ' + d.title.toLowerCase() + ' consistent and backed by sources', status: 'active', updated_by: 'you', updated_at: '2026-12-29T21:00:00Z', data: { summary: d.description } },
+      { id: 'task-1-' + d.key, class: 'WorkItem', title: 'Verify initial ' + d.types[0].name.toLowerCase() + ' entries', status: 'done', updated_by: 'claude-code', updated_at: '2026-12-29T21:15:00Z', data: { summary: 'Initial verified batch.' } },
+      { id: 'task-2-' + d.key, class: 'WorkItem', title: 'Review new ' + d.types[d.types.length - 1].name.toLowerCase() + ' draft', status: 'proposed', updated_by: 'antigravity', updated_at: '2026-12-29T22:10:00Z', data: { summary: 'AI suggestion waiting for your approval.' } },
+      { id: 'proof-1-' + d.key, class: 'Deliverable', title: 'Verified source document #1', status: 'done', updated_by: 'you', updated_at: '2026-12-29T21:20:00Z', data: { uri: 'https://docs.example.org/' + d.key + '/source-1', summary: 'Primary proof link.' } }
     ];
     const sampleEdges = [
       { from: 'task-1-' + d.key, to: 'goal-1-' + d.key, slot: 'serves' },
@@ -2902,7 +2997,7 @@
       sampleNodes.push({
         id: nid,
         class: 'dom_' + t.name,
-        title: 'Sample ' + t.name,
+        title: 'Sample ' + t.name.toLowerCase(),
         status: ix === d.types.length - 1 ? 'proposed' : 'active',
         updated_by: ix % 2 === 0 ? 'you' : 'claude-code',
         updated_at: '2026-12-29T21:' + String(25 + ix * 6) + ':00Z',
@@ -2921,7 +3016,6 @@
     if (firstDomId) sampleEdges.push({ from: 'task-1-' + d.key, to: firstDomId, slot: 'targets' });
     if (lastDomId) sampleEdges.push({ from: 'task-2-' + d.key, to: lastDomId, slot: 'targets' });
 
-    state.manualOffsets = {};
     hydrateBundle({
       ontology: d.key,
       title: 'Florque Memory · ' + d.title,
@@ -2931,22 +3025,22 @@
     }, false);
     switchTab('2');
     fitMapToViewport();
-    showToast('Previewing "' + d.title + '" on the 4-Column Memory Map');
+    showToast('Previewing "' + d.title + '" on the memory map');
   }
 
   /* ------------------------------------------------------------------
-   * 10. BUILT-IN WELCOME MODAL & 30-SECOND INTERACTIVE GUIDED TOUR
+   * 10. WELCOME MODAL & 4-STEP INTERACTIVE GUIDED TOUR
    * ------------------------------------------------------------------ */
   const TOUR_STEPS = [
     {
       tab: '1',
       title: 'Connect your AI once, then chat normally',
-      body: 'Start here to connect Claude, Cursor, Antigravity, Codex, or ChatGPT in 30 seconds. After that, 95% of your work happens in normal AI chat — your assistant reads and updates Florque automatically.'
+      body: 'Pick Claude, Cursor, Antigravity, Codex, or ChatGPT here for a 30-second setup. After that, your AI checks and updates Florque during normal chat.'
     },
     {
       tab: '2',
-      title: 'A calm, stationary 4-Column Memory Map',
-      body: 'Every item sits in 4 clear columns left-to-right: Goals -> Tasks -> Proof Shipped -> System & Decisions. Nothing floats away or jitters when you move your mouse.',
+      title: 'A stationary four-column memory map',
+      body: 'Every item sits in four columns from left to right: Goals, Tasks, Proof shipped, and System. Cards stay put unless you drag them.',
       onEnter: function () {
         state.showImpact = false;
         document.getElementById('btn-impact-toggle').setAttribute('aria-pressed', 'false');
@@ -2955,8 +3049,8 @@
     },
     {
       tab: '2',
-      title: 'Click any card to trace what breaks if it changes',
-      body: 'Notice the plain-English sentence above the map and the highlighted cards: turning on "Show What Breaks" reveals every task, risk, and decision connected to the selected component.',
+      title: 'Click any card to check what breaks if it changes',
+      body: 'The sentence bar above the map summarizes the selected card. Turning on "Show what breaks" dims unrelated items so connected tasks, risks, and decisions stand out.',
       onEnter: function () {
         const comp = state.byId['comp-gateway'] || state.nodes[0];
         if (comp) state.selectedId = comp.id;
@@ -2967,8 +3061,8 @@
     },
     {
       tab: '3',
-      title: 'You stay in control of truth and proof',
-      body: 'AI suggestions wait here in "Needs Review" until you click Approve — so hallucinations never stick. And tasks require a real Proof link before they can be marked Done. You are ready to explore!'
+      title: 'Approve AI ideas and attach proof',
+      body: 'AI suggestions wait here in "Needs review" until you approve them. Active tasks ask for a commit, pull request, or document link before moving to Done.'
     }
   ];
 
@@ -2992,11 +3086,11 @@
     switchTab(step.tab);
     if (step.onEnter) step.onEnter();
 
-    document.getElementById('tour-step-counter').textContent = 'Guided Tour · Step ' + (idx + 1) + ' of ' + TOUR_STEPS.length;
+    document.getElementById('tour-step-counter').textContent = 'Guided tour · Step ' + (idx + 1) + ' of ' + TOUR_STEPS.length;
     document.getElementById('tour-title').textContent = step.title;
     document.getElementById('tour-body').textContent = step.body;
     document.getElementById('btn-tour-prev').disabled = idx === 0;
-    document.getElementById('btn-tour-next').textContent = idx === TOUR_STEPS.length - 1 ? 'Finish Tour' : 'Next Step ->';
+    document.getElementById('btn-tour-next').textContent = idx === TOUR_STEPS.length - 1 ? 'Finish tour' : 'Next step';
     document.getElementById('tour-coach').classList.add('open');
   }
 
@@ -3040,7 +3134,6 @@
     btn.onclick = function () { switchTab(btn.getAttribute('data-tab')); };
   });
 
-  /* Platform switcher in Tab 1 */
   ['cli', 'desktop', 'chatgpt'].forEach(function (plat) {
     document.getElementById('plat-btn-' + plat).onclick = function () {
       ['cli', 'desktop', 'chatgpt'].forEach(function (other) {
@@ -3064,24 +3157,19 @@
     copyToClipboard(document.getElementById('cli-install-cmd').textContent, 'install command');
   };
   document.getElementById('btn-copy-openapi-url').onclick = function () {
-    copyToClipboard(document.getElementById('chatgpt-openapi-url').textContent, 'ChatGPT Actions URL');
+    copyToClipboard(document.getElementById('chatgpt-openapi-url').textContent, 'ChatGPT schema URL');
   };
   document.querySelectorAll('[data-copy-prompt]').forEach(function (b) {
-    b.onclick = function () { copyToClipboard(b.getAttribute('data-copy-prompt'), 'example chat prompt'); };
+    b.onclick = function () { copyToClipboard(b.getAttribute('data-copy-prompt'), 'starter prompt'); };
   });
 
   document.getElementById('btn-hero-map').onclick = function () { switchTab('2'); };
   document.getElementById('btn-hero-tour').onclick = function () { showTourStep(0); };
-  document.getElementById('btn-strip-tour').onclick = function () { showTourStep(0); };
-  document.getElementById('btn-dismiss-strip').onclick = function () {
-    document.getElementById('sample-notice-strip').classList.add('hidden');
-  };
   document.getElementById('btn-hide-map-tip').onclick = function () {
     document.getElementById('map-helper-bar').classList.add('hidden');
     scheduleDraw();
   };
 
-  /* Intro Modal & Tour Controls */
   document.getElementById('btn-open-intro').onclick = openIntroModal;
   document.getElementById('btn-close-intro').onclick = closeIntroModal;
   document.getElementById('intro-modal').onclick = function (e) {
@@ -3102,7 +3190,6 @@
   };
   document.getElementById('btn-tour-skip').onclick = function () { showTourStep(-1); };
 
-  /* Map Controls */
   document.getElementById('btn-impact-toggle').onclick = function () {
     state.showImpact = !state.showImpact;
     document.getElementById('btn-impact-toggle').setAttribute('aria-pressed', state.showImpact ? 'true' : 'false');
@@ -3110,20 +3197,22 @@
     scheduleDraw();
   };
   document.getElementById('btn-zoom-in').onclick = function () {
+    state.userMovedViewport = true;
     state.zoom = Math.min(2.0, state.zoom * 1.16);
     scheduleDraw();
   };
   document.getElementById('btn-zoom-out').onclick = function () {
-    state.zoom = Math.max(0.45, state.zoom / 1.16);
+    state.userMovedViewport = true;
+    state.zoom = Math.max(0.42, state.zoom / 1.16);
     scheduleDraw();
   };
   document.getElementById('btn-reset-view').onclick = function () {
     state.manualOffsets = {};
+    state.userMovedViewport = false;
     layoutFourColumns();
     fitMapToViewport();
   };
 
-  /* Global Search */
   document.getElementById('global-search').oninput = function (e) {
     state.searchQuery = e.target.value.trim().toLowerCase();
     if (state.searchQuery && state.activeTab === '1') {
@@ -3133,10 +3222,9 @@
     }
   };
 
-  /* Theme Toggle */
   function setTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
-    document.getElementById('theme-label').textContent = theme === 'dark' ? 'Light Mode' : 'Dark Mode';
+    document.getElementById('theme-label').textContent = theme === 'dark' ? 'Light mode' : 'Dark mode';
     try { localStorage.setItem('florque_studio_theme', theme); } catch (_e) {}
     scheduleDraw();
   }
@@ -3149,7 +3237,6 @@
     if (savedTheme === 'light' || savedTheme === 'dark') setTheme(savedTheme);
   } catch (_e) {}
 
-  /* Review Inbox Actions */
   document.getElementById('btn-approve-all').onclick = function () {
     const pending = state.nodes.filter(function (n) { return n.status === 'proposed'; });
     pending.forEach(function (n) {
@@ -3166,7 +3253,7 @@
     const titleEl = document.getElementById('draft-title');
     const title = titleEl.value.trim();
     if (!title) {
-      showToast('Type a short title for your draft idea first');
+      showToast('Enter a short title for your draft suggestion first');
       return;
     }
     const id = 'draft-' + String(state.nodes.length + 1);
@@ -3178,7 +3265,7 @@
       status: 'proposed',
       updated_by: 'you',
       updated_at: nowIso,
-      data: { kind: 'task', summary: 'Draft added in Review Inbox — approve when ready.' },
+      data: { kind: 'task', summary: 'Draft added in Review inbox. Approve it when ready.' },
       col: columnForClass(cls), x: 0, y: 0, baseX: 0, baseY: 0
     };
     state.nodes.push(node);
@@ -3195,10 +3282,9 @@
     postLive('/api/remember', { type: cls, id: id, draft: true, props: { title: title, status: 'proposed' } });
     selectCard(id);
     refreshAll();
-    showToast('Saved "' + title + '" as Needs Review');
+    showToast('Saved "' + title + '" as Needs review');
   };
 
-  /* Tab 4 & Developer Export Controls */
   document.getElementById('btn-add-card-type').onclick = function () {
     const ix = state.schemaDraft.types.length + 1;
     state.schemaDraft.types.push({
@@ -3254,7 +3340,6 @@
     refreshAll();
   };
 
-  /* Keyboard Shortcuts */
   window.addEventListener('keydown', function (e) {
     const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
     const inInput = tag === 'input' || tag === 'textarea' || tag === 'select';
@@ -3273,7 +3358,6 @@
     }
   });
 
-  /* Boot Studio & Show First-Visit Welcome Intro */
   hydrateBundle(state.bundle, false);
   tryConnectLiveServer();
   try {
