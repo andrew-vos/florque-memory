@@ -1,12 +1,12 @@
 # Build, run, and verification guide
 
-This guide walks through every command to compile `florque-memory` from source, open the native macOS Metal desktop app, run the live HTML visual app and OpenAPI server, open the zero-server HTML views and demo video, connect AI clients, and verify the repository.
+This guide walks through every command to compile `florque-memory` from source, open the immediate-map web app and native macOS Metal desktop app, drive the universal human and agent terminal UI (`mem tui`), migrate existing Markdown repositories (`mem migrate`), watch or rebuild the demo video, and verify the repository.
 
 Run `make help` (or `mise run help`) from the repository root at any time to print a compact command summary.
 
 ## 1. Build the binaries from source
 
-You only need `make`, `curl`, `git`, and a C toolchain (`clang` 16+ / Xcode Command Line Tools on macOS). You do not need Python, `uv`, Node.js, or Docker.
+You only need `make`, `curl`, `git`, and a C toolchain (`clang` 16+ / Xcode Command Line Tools on macOS). You do not need Python, `uv`, external database libraries, Node.js, or Docker.
 
 1. Download and verify the pinned Blood `0.0.26` compiler archive into `.toolchain/blood-0.0.26/` (checked against its SHA-256 hash):
 
@@ -14,13 +14,13 @@ You only need `make`, `curl`, `git`, and a C toolchain (`clang` 16+ / Xcode Comm
    make setup
    ```
 
-2. Compile the standalone `1.11 MB` CLI, MCP, and HTTP server binary to `dist/mem` (`--opt z --lto full`):
+2. Compile the standalone `<1.5 MB` CLI, TUI, MCP, and HTTP server binary to `dist/mem` (`--opt z --lto full`):
 
    ```sh
    make build
    ```
 
-3. Compile the native GPU desktop viewer to `dist/florque-desktop-studio` (`1.61 MB`) and package the double-clickable macOS application bundle at `dist/Florque Studio.app`:
+3. Compile the native GPU desktop viewer to `dist/florque-desktop-studio` and package the double-clickable macOS application bundle at `dist/Florque Studio.app`:
 
    ```sh
    make build-desktop
@@ -34,9 +34,9 @@ You only need `make`, `curl`, `git`, and a C toolchain (`clang` 16+ / Xcode Comm
 
 ## 2. Open the native macOS Metal GPU desktop app
 
-`ui/desktop_studio/studio_app.blood` is a native desktop window built on Blood's `pkg/ui` Metal and WGPU renderer (`1360x860` HiDPI window). It reads and writes canonical `graph.jsonl` files directly with zero browser or local server process.
+`ui/desktop_studio/studio_app.blood` is a native desktop window built on Blood's `pkg/ui` Metal and WGPU renderer (`1360x860` HiDPI window). It reads and writes `.agents/memory/shards/*.jsonl` or `graph.jsonl` directly with zero browser, zero binary database files, and zero local server process.
 
-To build the app bundle, seed a sample project in `.demo/` (gitignored), and open the native window immediately:
+To build the app bundle, seed a sample project in `.demo/` (gitignored), and open the native window immediately onto the four-column `Memory map`:
 
 ```sh
 make open-desktop
@@ -45,7 +45,7 @@ make open-desktop
 Once built, you can launch the desktop app in three ways:
 
 1. Double-click `dist/Florque Studio.app` in Finder, or run `open "dist/Florque Studio.app"` from a terminal.
-2. Open a specific project's `graph.jsonl` file through macOS Launch Services:
+2. Open a specific project store through macOS Launch Services:
 
    ```sh
    open -a "dist/Florque Studio.app" --args --store /path/to/your-repo/.agents/memory/graph.jsonl
@@ -57,11 +57,11 @@ Once built, you can launch the desktop app in three ways:
    ./dist/florque-desktop-studio --store /path/to/your-repo/.agents/memory/graph.jsonl
    ```
 
-Inside the desktop window, use the numbered header tabs to switch between the four-column memory map (`Goals`, `Tasks and work`, `Proof shipped`, `System and decisions`) and the review inbox. Click any card to inspect its incoming and outgoing links, click `Show what breaks` to mark dependent cards, approve `proposed` drafts, or attach a proof `Deliverable` to mark an active task `done`. Click `Save graph.jsonl` to write changes atomically back to disk, or `Reload disk` after your AI edits memory from the CLI.
+The desktop window opens directly on `Memory map` (`Goals`, `Tasks and work`, `Proof shipped`, `System and decisions`) with an inline collapsible `Pending review` panel at the top of the right rail so you can approve `proposed` suggestions or attach proof in one click without switching tabs. Use the top bar buttons to switch to `Review inbox`, open the `TUI & CLI` preview, or read `? Guide`.
 
 ## 3. Launch the HTML visual app and OpenAPI server
 
-The complete zero-CDN web application (`ui/studio.html`, `130.0 KB`) is compiled inside `dist/mem` (`blood/embedded_studio.blood`) and also available as a standalone file on disk. You can run it live against a real `graph.jsonl` store or open it offline without starting any server.
+The complete zero-CDN web application (`ui/studio.html`) is compiled inside `dist/mem` (`blood/embedded_studio.blood`) and also available as a standalone file on disk. Opening the app lands immediately on the interactive four-column `Memory map` with the inline `Pending review (N)` quick-approval drawer open alongside the selected card inspector (no startup popup modal). `Review inbox`, `Templates`, `Setup`, `TUI preview`, and `? Tour` stay one click away in the top bar.
 
 ### Option A: Live HTTP + Server-Sent Events server (`make serve`)
 
@@ -83,33 +83,59 @@ When running live, `dist/mem` serves these endpoints from the single binary:
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /` | Serves the embedded four-tab visual app (`1. Start and install`, `2. Memory map`, `3. Review inbox`, `4. What to track`). |
+| `GET /` | Serves the embedded visual app opening directly on `Memory map` + inline `Pending review` drawer (`Review inbox`, `Templates`, `Setup`, `TUI preview`, and `? Tour` in the header). |
 | `GET /api/ontology` | Returns active card types, fields, links, rules, and cross-domain bridges as JSON. |
-| `GET /api/graph` | Returns all stored cards, links, BLAKE3 revision hash, and rule validation results. |
-| `GET /api/events` | Server-Sent Events (`text/event-stream`) stream so browser tabs refresh when an AI mutates `graph.jsonl`. |
+| `GET /api/graph` | Returns all stored cards, links, BLAKE3 revision hash, `stale_docs` flags, and rule validation results. |
+| `GET /api/events` | Server-Sent Events (`text/event-stream`) stream so browser tabs refresh when an AI mutates `.agents/memory/shards/*.jsonl` or `graph.jsonl`. |
 | `POST /api/remember` and `POST /api/approve` | Saves draft proposals, approves `proposed` cards, and attaches proof deliverables from the browser UI. |
 | `GET /openapi.json` and `POST /v1/tools/<tool>` | Dynamic OpenAPI 3.1.0 specification and REST tool endpoints for ChatGPT Custom GPT Actions. |
 
 ### Option B: Zero-server static HTML (`make open-html`)
 
-If you want to explore the interactive tour, four-column memory map, review inbox simulation, and five-template visual builder without running any background process, open `ui/studio.html` directly as a `file://` page:
+To explore the stationary four-column memory map, inline `Pending review` drawer, `TUI preview`, five-template visual schema builder, and 30-second `? Tour` without running any background server, open `ui/studio.html` directly as a `file://` page:
 
 ```sh
 make open-html
 ```
 
-(On macOS this runs `open ui/studio.html`.)
-
 ### Option C: Export a standalone HTML snapshot of any project (`export-ui`)
 
-You can bake any project's schema and `graph.jsonl` data into one portable `.html` file to attach to a pull request or share with teammates:
+You can bake any project's schema and sharded or single-file graph data into one portable `.html` file to attach to a pull request or share with teammates:
 
 ```sh
 ./dist/mem --project /path/to/repo/.agents/memory/project.yaml export-ui --out /tmp/project-memory-map.html
 open /tmp/project-memory-map.html
 ```
 
-## 4. Open the engineering blueprint and the Bloodshot demo video
+## 4. Run the universal terminal UI (`mem tui`) and brownfield CLI commands
+
+### Terminal UI for humans and coding agents (`mem tui`)
+
+In a real terminal, `mem tui` launches a zero-C interactive four-column board (`h/j/k/l` or arrows move, `b` toggles blast radius, `a` approves selected, `A` approves all pending, `d` marks a task done from Git `HEAD`, `/` filters, `q` quits). When invoked by a coding agent (or with `--render` / `--act`), `mem tui` stores session state in the out-of-repo XDG cache, prints the rendered board or `--json` state, and exits `0` in ~3 ms without blocking:
+
+```sh
+./dist/mem tui                                 # Interactive TTY mode for humans
+./dist/mem tui --render --width 110            # Non-blocking render for Claude Code, Codex, Antigravity, Cursor, Pi, OpenCode
+./dist/mem tui --act approve:all               # Approve pending items and print updated board
+./dist/mem tui --act blast --json              # Toggle impact highlight and emit JSON state
+```
+
+### Brownfield migration, compact context lookup, and 1-call completion
+
+All repository data lives in sharded Git JSONL (`.agents/memory/shards/*.jsonl`) or `graph.jsonl`, while the binary offset and vector index lives outside the repo in `$XDG_CACHE_HOME/florque-memory/*.fidx` (or `~/Library/Caches/florque-memory/*.fidx`):
+
+```sh
+./dist/mem migrate /path/to/existing-repo      # 1-command brownfield setup: install -y + infer-domain --apply + import
+./dist/mem infer-domain /path/to/repo --apply  # Infer domain.yaml + bridges.yaml from source extensions & GLOSSARY.md
+./dist/mem import /path/to/repo                # Import GLOSSARY.md, ADRs, DESIGN.md, ARCHITECTURE.md + SHA-256 stale_doc tracking
+./dist/mem brief "checkout retry"              # Single <350-token lookup (top hits + 1-hop rules/risks + stale_docs warnings)
+./dist/mem pending                             # List Needs review proposals in the terminal
+./dist/mem approve --all                       # Approve one ID or all pending proposals
+./dist/mem done wi-retry --head                # Auto-link current Git HEAD commit Deliverable and mark task done
+./dist/mem shard                               # Convert single-file graph.jsonl to .agents/memory/shards/*.jsonl
+```
+
+## 5. Open the engineering blueprint and the Bloodshot demo video
 
 ### Self-contained engineering blueprint (`docs/BLUEPRINT.html`)
 
@@ -135,7 +161,7 @@ To recompile the Blood scene, run `bloodshot verify` across all 4,080 frames, sy
 make video
 ```
 
-## 5. Install into your own projects and AI apps
+## 6. Install into your own projects and AI apps
 
 1. Install `mem` onto your `PATH` (`~/.local/bin/mem`) and initialize the current repository:
 
@@ -143,7 +169,7 @@ make video
    make install-local
    ```
 
-2. Initialize any other repository folder on your machine (auto-creates `.agents/memory/graph.jsonl`, `.gitattributes` 3-way merge driver rule, canonical `.agents/skills/<name>-memory/`, and relative `.claude/skills/<name>-memory` symlink for Claude Code, Codex, Antigravity, Cursor, and OpenCode):
+2. Initialize any new repository folder on your machine (or use `./dist/mem migrate --dir /path/to/your-project` if the repo already has Markdown docs and ADRs):
 
    ```sh
    ./dist/mem install -y --dir /path/to/your-project --preset software_architecture
@@ -156,9 +182,9 @@ make video
    - Google Antigravity: point Antigravity at [`../packaging/antigravity-plugin/`](../packaging/antigravity-plugin/).
    - ChatGPT Custom GPTs: follow [`../packaging/chatgpt-custom-gpt/README.md`](../packaging/chatgpt-custom-gpt/README.md).
 
-## 6. Run every verification check
+## 7. Run every verification check
 
-To verify the entire repository in one command (type and ownership checks across `blood/`, `ui/desktop_studio/`, and `video/florque_memory_demo/`, `bloodshot verify` across all 4,080 video frames, zero-warning `blood lint --dead`, all `11/11` native test suites including shrinking `std.Tape` property tests, `dist/mem` + `Florque Studio.app` builds, and an isolated empty-`/tmp` single-binary `install` + `doctor` check):
+To verify the entire repository in one command (type and ownership checks across `blood/`, `ui/desktop_studio/`, and `video/florque_memory_demo/`, `bloodshot verify` across all 4,080 video frames, zero-warning `blood lint --dead`, all native test suites including shrinking `std.Tape` property tests, `dist/mem` + `Florque Studio.app` builds, and an isolated empty-`/tmp` single-binary `install` + `doctor` check):
 
 ```sh
 make check-all
@@ -169,8 +195,8 @@ You can also run individual gates while iterating:
 ```sh
 make check                           # Fast incremental Blood typecheck + bloodshot frame check
 make lint                            # Soundness, style, and dead-code lints (0 warnings)
-make test                            # 11/11 native test suites (blood/ + ui/desktop_studio/)
-./dist/mem doctor --fix              # 6-point workspace, lockfile, and skill-symlink health check
-./dist/mem validate                  # Audit all cards, links, rules, and _unmigrated fields in graph.jsonl
+make test                            # Native test suites (blood/ + ui/desktop_studio/)
+./dist/mem doctor --fix              # Workspace, stale_docs drift, and skill-symlink health check
+./dist/mem validate                  # Audit all cards, links, rules, and _unmigrated fields
 ./video/build_video.sh qa video/florque-memory-demo.mp4   # ITU-R BS.1770-4 loudness and WCAG flash QA
 ```

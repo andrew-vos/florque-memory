@@ -83,11 +83,11 @@ pub fn stem_token(tok: str) -> str {
 }
 
 /// Expands high-value technical/domain synonyms into shared semantic concept tokens so semantic
-/// vector cosine bridges vocabulary gaps ("db" <-> "database"/"sqlite"/"postgres", "auth" <-> "login"/"jwt", etc.).
+/// vector cosine bridges vocabulary gaps ("db" <-> "database"/"postgres"/"jsonl", "auth" <-> "login"/"jwt", etc.).
 priv fn expand_concept_anchors(stemmed: Vec<str>) -> Vec<str> {
     let extras: Vec<str> = []
     for t in stemmed {
-        if t == "db" || t == "databas" || t == "sql" || t == "sqlite" || t == "postgr" || t == "ladybug" || t == "kuzu" || t == "store" || t == "storag" {
+        if t == "db" || t == "databas" || t == "sql" || t == "jsonl" || t == "postgr" || t == "ladybug" || t == "kuzu" || t == "store" || t == "storag" {
             push_unique_str(mut extras, "#concept_storage_db")
         }
         if t == "auth" || t == "authent" || t == "login" || t == "oauth" || t == "jwt" || t == "token" || t == "credential" || t == "permission" {
@@ -271,6 +271,142 @@ priv fn build_indexed_doc(ont: Ontology, store: GraphStore, node: StoredNode) ->
     }
 }
 
+/// Encodes precomputed stems, raw lower text, and sparse 256-dim vectors to an out-of-repo XDG `.fidx`
+/// cache file (`~/Library/Caches/florque-memory/<xxh64>.fidx` or `$XDG_CACHE_HOME/florque-memory/<xxh64>.fidx`)
+/// so zero binary or index files ever enter `.agents/memory/`.
+priv fn serialize_fidx_cache(fingerprint: str, docs: Vec<IndexedDoc>) -> str {
+    let lines: Vec<str> = Vec.with_capacity(docs.len() + 1u64)
+    lines.push("FIDX1\t${fingerprint}\t${docs.len()}")
+    for d in docs {
+        let sparse: Vec<str> = []
+        for idx in 0..d.sem_vec.len() {
+            let v = d.sem_vec[idx]
+            if v > 0.0001 || v < -0.0001 {
+                sparse.push("${idx}:${v}")
+            }
+        }
+        let clean_raw = d.all_raw_lower.replace("\t", " ").replace("\n", " ").replace("\r", " ")
+        lines.push(
+            "${d.node.id}\t${d.doc_len}\t${std.text.join(d.stems_id, " ")}\t${std.text.join(d.stems_title, " ")}\t${std.text.join(d.stems_body, " ")}\t${std.text.join(d.stems_edges, " ")}\t${std.text.join(sparse, " ")}\t${clean_raw}",
+        )
+    }
+    "${std.text.join(lines, "\n")}\n"
+}
+
+priv fn split_ws_nonempty(s: str) -> Vec<str> {
+    if s.trim().is_empty() { return [] }
+    std.text.split_whitespace(s)
+}
+
+priv fn try_load_fidx_cache(
+    cache_path: str,
+    expected_fp: str,
+    candidates: Vec<StoredNode>,
+) -> Option<Vec<IndexedDoc>> needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(cache_path) ?? false) { return .None }
+    let raw_opt: Option<str> = try std.sys.Fs.read_text(cache_path)
+    let .Some(raw) = raw_opt else { return .None }
+    let lines = raw.lines()
+    if lines.is_empty() { return .None }
+    let hdr = lines[0].split("\t")
+    if hdr.len() < 3u64 || hdr[0] != "FIDX1" || hdr[1] != expected_fp {
+        return .None
+    }
+
+    let by_id: Map<str, IndexedDoc> = Map.new()
+    let cand_map: Map<str, StoredNode> = Map.new()
+    for c in candidates { cand_map.insert(c.id.clone(), c.clone()) }
+
+    for li in 1..lines.len() {
+        let ln = lines[li]
+        if !ln.is_empty() {
+            let cols = ln.split("\t")
+            if cols.len() >= 8u64 {
+                let nid = cols[0].clone()
+                if cand_map.get_cloned(nid) is .Some(snode) {
+                    let dlen: f64 = std.num.parse_f64(cols[1]) ?? 1.0
+                    let sem_vec: Vec<f64> = Vec.filled<f64>(SEM_DIM, 0.0)
+                    for sp in split_ws_nonempty(cols[6]) {
+                        let cpos_opt: Option<u64> = try { .Some(sp.find(":")?) } catch { NotFound { .. } => .None }
+                        if cpos_opt is .Some(cp) {
+                            let dim_opt: Option<u64> = try std.num.parse_u64(sp[0..cp])
+                            let val_opt: Option<f64> = try std.num.parse_f64(sp[cp + 1u64..sp.len()])
+                            if dim_opt is .Some(dm) {
+                                if val_opt is .Some(vl) {
+                                    if dm < SEM_DIM { sem_vec[dm] = vl }
+                                }
+                            }
+                        }
+                    }
+                    by_id.insert(nid, IndexedDoc {
+                        node: snode,
+                        stems_id: split_ws_nonempty(cols[2]),
+                        stems_title: split_ws_nonempty(cols[3]),
+                        stems_body: split_ws_nonempty(cols[4]),
+                        stems_edges: split_ws_nonempty(cols[5]),
+                        all_raw_lower: cols[7].clone(),
+                        sem_vec,
+                        doc_len: if dlen < 1.0 { 1.0 } else { dlen },
+                    })
+                }
+            }
+        }
+    }
+
+    let out: Vec<IndexedDoc> = Vec.with_capacity(candidates.len())
+    for c in candidates {
+        if by_id.get_cloned(c.id) is .Some(doc) {
+            out.push(doc)
+        } else {
+            return .None
+        }
+    }
+    .Some(out)
+}
+
+/// Loads or builds the out-of-repo XDG `.fidx` index for `eng`.
+pub fn load_or_build_indexed_docs(
+    eng: OntologyEngine,
+    candidates: Vec<StoredNode>,
+) -> Vec<IndexedDoc> needs { std.sys.Fs, std.sys.Env } {
+    if eng.store.path != ":memory:" {
+        let fp = store_disk_fingerprint(eng.store.path, eng.ontology.schema_hash)
+        let cache_file = xdg_cache_path_for_store(eng.store.path, ".fidx")
+        if try_load_fidx_cache(cache_file, fp, candidates) is .Some(cached_docs) {
+            return cached_docs
+        }
+        // Build index over ALL non-archived + archived store nodes so class-filtered queries also hit cache
+        let all_docs: Vec<IndexedDoc> = Vec.with_capacity(eng.store.nodes.len())
+        let by_id: Map<str, IndexedDoc> = Map.new()
+        for sn in eng.store.nodes {
+            let idoc = build_indexed_doc(eng.ontology, eng.store, sn)
+            by_id.insert(sn.id.clone(), idoc.clone())
+            all_docs.push(idoc)
+        }
+        let cdir = xdg_cache_dir()
+        std.sys.Fs.make_dir_all(cdir) ?? ()
+        let payload = serialize_fidx_cache(fp, all_docs)
+        let pbytes: [u8] = payload
+        std.sys.Fs.write_atomic(cache_file, pbytes) ?? ()
+
+        let filtered: Vec<IndexedDoc> = Vec.with_capacity(candidates.len())
+        for c in candidates {
+            if by_id.get_cloned(c.id) is .Some(d) {
+                filtered.push(d)
+            } else {
+                filtered.push(build_indexed_doc(eng.ontology, eng.store, c))
+            }
+        }
+        return filtered
+    }
+
+    let docs: Vec<IndexedDoc> = Vec.with_capacity(candidates.len())
+    for cnode in candidates {
+        docs.push(build_indexed_doc(eng.ontology, eng.store, cnode))
+    }
+    docs
+}
+
 /// Runs hybrid (BM25 + Semantic Char-3gram/Concept Cosine + RRF + 1-Hop Degree-Damped Graph Boost),
 /// lexical-only, or semantic-only search across `eng`.
 pub fn run_hybrid_search(
@@ -280,7 +416,7 @@ pub fn run_hybrid_search(
     mode: str,
     limit: u64,
     include_archived: bool,
-) -> Vec<SearchHit> fails { EngineError } {
+) -> Vec<SearchHit> needs { std.sys.Fs, std.sys.Env } fails { EngineError } {
     let trimmed = query_text.trim()
     if trimmed.is_empty() {
         fail val_err("Search text is empty")
@@ -312,12 +448,10 @@ pub fn run_hybrid_search(
     )
     if candidates.is_empty() { return [] }
 
-    let docs: Vec<IndexedDoc> = Vec.with_capacity(candidates.len())
+    let docs = load_or_build_indexed_docs(eng, candidates)
     let total_len: f64 = 0.0
-    for cnode in candidates {
-        let idoc = build_indexed_doc(eng.ontology, eng.store, cnode)
+    for idoc in docs {
         total_len = total_len + idoc.doc_len
-        docs.push(idoc)
     }
     let n_docs = docs.len()
     let avg_dl = total_len / n_docs.to_f64()

@@ -1,8 +1,8 @@
 # Quickstart for non-technical users
 
-Florque Memory gives your AI assistant a structured, fact-checked memory for stories, projects, marketing campaigns, research, or family history. It ships as a single self-contained native app inside a plugin, so you never have to install Python, open a terminal, or edit configuration files.
+Florque Memory gives your AI assistant a structured, fact-checked memory for stories, projects, marketing campaigns, research, or family history. It ships as a single self-contained native app inside a plugin, so you never have to install Python, set up a database, open a terminal, or edit configuration files.
 
-Everything your AI records stays on your computer by default. New AI ideas start in a `Needs review` inbox until you approve them, so guessed details do not overwrite confirmed facts.
+Everything your AI records stays in plain text files on your computer by default. New AI ideas start in a `Needs review` queue until you approve them, so guessed details do not overwrite confirmed facts.
 
 ## Step 1: Install in 15 seconds
 
@@ -32,7 +32,12 @@ Pick the AI app you use every day.
 
 ## Step 2: Talk in plain English
 
-You can talk to your assistant normally without memorizing commands or field names. Here are four prompts you can adapt.
+You can talk to your assistant normally without memorizing commands or field names. Here are five prompts you can adapt.
+
+### Import existing notes automatically
+> "Import our existing Markdown notes, glossary, and decision docs from this folder into memory, and warn me if any note drifts later."
+
+Florque turns existing `.md` notes and cross-links into connected cards (`mem import` / `mem migrate`) and tracks whether those files change later.
 
 ### Customize what you track
 > "Set up a memory space for my bakery. Track Recipes, Ingredients, Suppliers, and Allergen Certifications. Do not let a Recipe reach Menu Ready unless every Ingredient has a verified Supplier."
@@ -56,9 +61,9 @@ Florque checks that a document link, archive citation, pull request, or commit i
 
 ## Step 3: Explore visually in the app
 
-Open `ui/studio.html` in any browser (or run `mem ui` to open `http://127.0.0.1:8420`) whenever you want to inspect your memory map or review pending items:
+Open `ui/studio.html` in any browser (or run `mem ui` to open `http://127.0.0.1:8420`) whenever you want to inspect your memory map or approve pending suggestions. The app opens immediately onto your interactive map with zero popup dialogs in the way:
 
-1. `1. Start and install` shows the three-step daily workflow, copyable starter prompts, setup steps for each AI app, and a 30-second interactive tour (`How it works`).
-2. `2. Memory map` arranges your cards in four stationary columns from left to right: `1. Goals`, `2. Tasks and work`, `3. Proof shipped`, and `4. System and decisions`. Click any card to read how it connects in plain sentences, or toggle `Show what breaks if this changes` to see everything connected to it.
-3. `3. Review inbox` lists AI suggestions waiting for your approval alongside active tasks waiting for a proof link.
-4. `4. What to track` lets you switch among five templates or add card types, fields, connections, and safety rules through simple form controls.
+1. `Memory map` opens right away with your cards arranged in four stationary columns from left to right: `1. Goals`, `2. Tasks and work`, `3. Proof shipped`, and `4. System and decisions`. Click any card to read how it connects in plain sentences, toggle `Show what breaks` to trace connected items, or use the inline `Pending review` drawer right next to the map to approve AI suggestions and complete tasks in one click.
+2. `Review inbox` gives you a dedicated full-page view of all `Needs review` drafts and active tasks waiting for proof links.
+3. `Templates` lets you switch among five starter templates or add card types, fields, connections, and safety rules through simple form controls.
+4. `Setup` (plus `TUI preview` and `? Tour` in the top bar) provides copyable setup steps, starter prompts, a terminal board preview, and an optional 30-second interactive tour whenever you want it.

@@ -23,15 +23,15 @@ description = "Run Blood soundness, style, and dead-code lints"
 run = "make lint"
 
 [tasks.test]
-description = "Run all 11 native Blood unit, MemFs integration, and property test suites"
+description = "Run all 14 native Blood unit, MemFs integration, and property test suites"
 run = "make test"
 
 [tasks.check-all]
-description = "Run check, lint, test, desktop bundle build, and empty-/tmp binary smoke test"
+description = "Run check, lint, test, desktop bundle build, TUI render, and empty-/tmp binary smoke test"
 run = "make check-all"
 
 [tasks.build]
-description = "Build the standalone 1.11 MB single binary at dist/mem"
+description = "Build the standalone 1.29 MB single binary at dist/mem"
 run = "make build"
 
 [tasks.build-desktop]
@@ -49,6 +49,10 @@ run = "make serve"
 [tasks.ui]
 description = "Alias for mise run serve"
 run = "make serve"
+
+[tasks.tui]
+description = "Render or interact with the 4-column terminal memory board (mem tui)"
+run = "make tui"
 
 [tasks.open-html]
 description = "Open standalone zero-server ui/studio.html in your browser"

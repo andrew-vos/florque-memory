@@ -16,7 +16,7 @@ DEMO_DIR       := $(CURDIR)/.demo
 UI_PORT        ?= 8420
 UI_HOST        ?= 127.0.0.1
 
-.PHONY: all help setup check lint test check-all build build-desktop build-linux-musl seed-demo open-desktop open-html open-blueprint doctor ui serve install-local video video-check video-lint clean
+.PHONY: all help setup check lint test check-all build build-desktop build-linux-musl seed-demo open-desktop open-html open-blueprint doctor ui serve tui install-local video video-check video-lint clean
 
 all: build
 
@@ -31,13 +31,14 @@ help:
 		"" \
 		"  make open-desktop     Build and open the native macOS Metal desktop app (Florque Studio.app)" \
 		"  make serve            Start the live HTML visual app and OpenAPI server on port $(UI_PORT)" \
+		"  make tui              Render the 4-column terminal memory board (interactive in TTY, snapshot otherwise)" \
 		"  make open-html        Open standalone zero-server ui/studio.html in your browser" \
 		"  make open-blueprint   Open docs/BLUEPRINT.html in your browser" \
 		"  make video            Compile and render video/florque-memory-demo.mp4 with bloodshot" \
 		"" \
 		"  make check            Run Blood type, ownership, and bloodshot frame verification" \
 		"  make lint             Run Blood soundness, style, and dead-code lints" \
-		"  make test             Run all 11 native Blood unit, MemFs, and property test suites" \
+		"  make test             Run all 14 native Blood unit, MemFs, and property test suites" \
 		"  make check-all        Run check, lint, test, video frame checks, and empty-/tmp binary test" \
 		"  make doctor           Run 6-point workspace diagnostics with dist/mem" \
 		"  make install-local    Install ~/.local/bin/mem and initialize skills in this folder" \
@@ -146,15 +147,15 @@ seed-demo: build
 		"$(MEM_BIN)" install -y --dir "$(DEMO_DIR)" --preset software_architecture >/dev/null; \
 		"$(MEM_BIN)" --project "$(DEMO_DIR)/.agents/memory/project.yaml" --actor human remember-batch -j '[{"class":"Project","id":"proj-demo","title":"Checkout Reliability Upgrade","summary":"Shared memory graph for AI agents and engineers.","status":"active"},{"class":"Goal","id":"goal-1","title":"Zero Duplicate Charges","summary":"Guarantee idempotent payment retries across workers.","level":"objective","part_of":"proj-demo","status":"active"},{"class":"Component","id":"comp-pay","name":"Payment Gateway","description":"Handles Stripe webhooks and payment retries.","kind":"gateway","criticality":"critical"},{"class":"System","id":"sys-checkout","name":"Checkout Platform","description":"Core order and billing services.","dom_components":["comp-pay"]},{"class":"WorkItem","id":"init-1","title":"Webhook Idempotency Rollout","summary":"Add replay protection and retry backoff.","kind":"initiative","part_of":"proj-demo","serves":["goal-1"],"scope":["sys-checkout"],"status":"active"},{"class":"WorkItem","id":"task-1","title":"Add X-Request-Id Dedup Key","summary":"Prevent duplicate webhook mutations on mobile retry.","kind":"task","part_of":"init-1","targets":["comp-pay"],"status":"active"}]' >/dev/null; \
 		"$(MEM_BIN)" --project "$(DEMO_DIR)/.agents/memory/project.yaml" --actor claude-code remember WorkItem --draft -j '{"id":"prop-1","title":"Add Circuit Breaker on Webhook Queue","summary":"Pause retries when downstream datastore latency exceeds 400 ms.","kind":"task","part_of":"init-1","targets":["comp-pay"]}' >/dev/null; \
-		echo "ok: seeded demo workspace at $(DEMO_DIR)/.agents/memory/graph.jsonl"; \
+		echo "ok: seeded demo workspace at $(DEMO_DIR)/.agents/memory/shards"; \
 	fi
 
 open-desktop: build-desktop seed-demo
 	@if [ "$$(uname -s)" = "Darwin" ] && [ -d "$(DESKTOP_APP)" ]; then \
-		open -a "$(DESKTOP_APP)" --args --store "$(DEMO_DIR)/.agents/memory/graph.jsonl"; \
-		echo "ok: opened $(DESKTOP_APP) with $(DEMO_DIR)/.agents/memory/graph.jsonl"; \
+		open -a "$(DESKTOP_APP)" --args --store "$(DEMO_DIR)/.agents/memory/shards"; \
+		echo "ok: opened $(DESKTOP_APP) with $(DEMO_DIR)/.agents/memory/shards"; \
 	else \
-		"$(DESKTOP_BIN)" --store "$(DEMO_DIR)/.agents/memory/graph.jsonl"; \
+		"$(DESKTOP_BIN)" --store "$(DEMO_DIR)/.agents/memory/shards"; \
 	fi
 
 open-html:
@@ -182,8 +183,17 @@ serve: build
 		exec "$(MEM_BIN)" serve --host "$(UI_HOST)" --port "$(UI_PORT)"; \
 	else \
 		$(MAKE) --no-print-directory seed-demo; \
-		printf '\nLive Visual App:     http://%s:%s/\nOpenAPI 3.1 Schema:  http://%s:%s/openapi.json\nDemo Graph Store:    %s/.agents/memory/graph.jsonl\nPress Ctrl+C to stop.\n\n' "$(UI_HOST)" "$(UI_PORT)" "$(UI_HOST)" "$(UI_PORT)" "$(DEMO_DIR)"; \
+		printf '\nLive Visual App:     http://%s:%s/\nOpenAPI 3.1 Schema:  http://%s:%s/openapi.json\nDemo Graph Store:    %s/.agents/memory/shards\nPress Ctrl+C to stop.\n\n' "$(UI_HOST)" "$(UI_PORT)" "$(UI_HOST)" "$(UI_PORT)" "$(DEMO_DIR)"; \
 		exec "$(MEM_BIN)" --project "$(DEMO_DIR)/.agents/memory/project.yaml" serve --host "$(UI_HOST)" --port "$(UI_PORT)"; \
+	fi
+
+tui: build
+	@set -eu; \
+	if [ -n "$${MEMORY_PROJECT:-}" ] || [ -f "$(CURDIR)/.agents/memory/project.yaml" ] || [ -f "$(CURDIR)/.agents/memory/schema.yaml" ]; then \
+		exec "$(MEM_BIN)" tui; \
+	else \
+		$(MAKE) --no-print-directory seed-demo; \
+		exec "$(MEM_BIN)" --project "$(DEMO_DIR)/.agents/memory/project.yaml" tui; \
 	fi
 
 check-all: check lint test build build-desktop
@@ -191,8 +201,8 @@ check-all: check lint test build build-desktop
 	tmp="$$(mktemp -d "$${TMPDIR:-/tmp}/florque-check-all.XXXXXX")"; \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	cp "$(MEM_BIN)" "$$tmp/mem"; \
-	(cd "$$tmp" && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem install -y >/dev/null && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem doctor | grep -q '"healthy": true'); \
-	echo "ok: check-all passed (compiler, 0 lints, 11/11 native tests, video verify, desktop bundle, and empty-/tmp binary doctor)"
+	(cd "$$tmp" && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem install -y >/dev/null && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem doctor | grep -q '"healthy": true' && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem tui --render | grep -q 'Florque'); \
+	echo "ok: check-all passed (compiler, 0 lints, 14/14 native tests, video verify, desktop bundle, TUI render, and empty-/tmp binary doctor)"
 
 install-local: build
 	@set -eu; \

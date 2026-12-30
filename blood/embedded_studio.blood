@@ -529,10 +529,67 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
     border: 1px solid var(--border);
   }
 
-  /* TAB 2: 2. Memory map */
-  #view-2.active {
+  /* TAB 1 (DEFAULT ON OPEN): Memory map */
+  #view-map.active {
     display: grid;
-    grid-template-columns: 1fr 356px;
+    grid-template-columns: 1fr 376px;
+  }
+
+  .pending-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .pending-drawer-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 236px;
+    overflow-y: auto;
+  }
+  .pending-quick-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: var(--surface-bg);
+    border: 1px solid var(--border);
+  }
+  .pending-quick-link {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .pending-quick-link:hover .pending-quick-title {
+    color: var(--sky-ink);
+  }
+  .pending-quick-meta {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+  .pending-quick-title {
+    font-size: 12.6px;
+    font-weight: 580;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .modal-card.modal-wide {
+    width: min(780px, 100%);
   }
 
   .map-workspace {
@@ -966,7 +1023,7 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
     .steps-grid { grid-template-columns: 1fr; }
     .template-cards { grid-template-columns: repeat(2, 1fr); }
     .inbox-grid { grid-template-columns: 1fr; }
-    #view-2.active {
+    #view-map.active {
       display: flex;
       flex-direction: column;
       overflow-y: auto;
@@ -1007,19 +1064,19 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
       </span>
     </div>
 
-    <nav class="journey-nav" role="tablist" aria-label="Florque user journey">
-      <button type="button" class="journey-tab" role="tab" id="tab-1" aria-selected="true" data-tab="1">
-        <span>1. Start and install</span>
+    <nav class="journey-nav" role="tablist" aria-label="Florque workspace views">
+      <button type="button" class="journey-tab" role="tab" id="tab-map" aria-selected="true" data-tab="map">
+        <span>Memory map</span>
       </button>
-      <button type="button" class="journey-tab" role="tab" id="tab-2" aria-selected="false" data-tab="2">
-        <span>2. Memory map</span>
-      </button>
-      <button type="button" class="journey-tab" role="tab" id="tab-3" aria-selected="false" data-tab="3">
-        <span>3. Review inbox</span>
+      <button type="button" class="journey-tab" role="tab" id="tab-inbox" aria-selected="false" data-tab="inbox">
+        <span>Review inbox</span>
         <span class="badge-count" id="inbox-count-pill">0</span>
       </button>
-      <button type="button" class="journey-tab" role="tab" id="tab-4" aria-selected="false" data-tab="4">
-        <span>4. What to track</span>
+      <button type="button" class="journey-tab" role="tab" id="tab-templates" aria-selected="false" data-tab="templates">
+        <span>Templates</span>
+      </button>
+      <button type="button" class="journey-tab" role="tab" id="tab-setup" aria-selected="false" data-tab="setup">
+        <span>Setup</span>
       </button>
     </nav>
 
@@ -1028,9 +1085,13 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
         <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
         <input type="search" id="global-search" class="search-input" placeholder="Search cards..." aria-label="Search memory cards">
       </div>
+      <button type="button" class="btn" id="btn-open-tui">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M6 8l2.5 2L6 12"/><path d="M10.5 12H14"/></svg>
+        <span>TUI preview</span>
+      </button>
       <button type="button" class="btn" id="btn-open-intro">
         <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M8.2 7.8a1.9 1.9 0 0 1 3.7.6c0 1.3-1.9 1.8-1.9 3"/><circle cx="10" cy="14.3" r="0.6" fill="currentColor"/></svg>
-        <span>How it works</span>
+        <span>Tour</span>
       </button>
       <button type="button" class="btn" id="btn-theme-toggle" aria-label="Switch color theme">
         <span id="theme-label">Light mode</span>
@@ -1039,98 +1100,11 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
   </header>
 
   <main class="stage-main">
-    <!-- TAB 1: 1. Start and install -->
-    <section class="tab-view active" id="view-1" role="tabpanel" aria-labelledby="tab-1">
-      <div class="start-scroll">
-        <div class="start-container">
-          <div class="hero-block">
-            <h2>Keep one shared memory of your goals, tasks, proof, and decisions.</h2>
-            <p>AI chat sessions forget earlier choices across threads. Florque stores a local graph of what your project is doing and why, while holding new AI suggestions in a review inbox until you approve them.</p>
-            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:4px;">
-              <button type="button" class="btn btn-lg btn-primary" id="btn-hero-tour">Start 30-second tour</button>
-              <button type="button" class="btn btn-lg" id="btn-hero-map">Open sample memory map</button>
-            </div>
-          </div>
-
-          <div class="steps-grid">
-            <div class="step-card">
-              <h3>Step 1: Connect your AI once</h3>
-              <p>Setup takes about 30 seconds. Pick Claude Desktop, Cursor, Antigravity, Claude Code, Codex, or ChatGPT below. You do not need Python or a database server.</p>
-            </div>
-
-            <div class="step-card">
-              <h3>Step 2: Chat with your AI normally</h3>
-              <p>Your daily work stays in normal AI chat. Your assistant checks past decisions before answering and saves new drafts for review. Click a starter prompt to copy it:</p>
-              <div class="prompt-list">
-                <button type="button" class="prompt-btn" data-copy-prompt="Before we start, check Florque memory for our current goals, decisions, and open risks.">
-                  <span>"Check memory for our goals and open risks"</span>
-                  <span class="mono" style="color:var(--sky-ink);">Copy</span>
-                </button>
-                <button type="button" class="prompt-btn" data-copy-prompt="Save a draft task in memory: Add payment retry queue so checkout survives gateway timeouts. Keep it for my review.">
-                  <span>"Save a draft task for my review"</span>
-                  <span class="mono" style="color:var(--sky-ink);">Copy</span>
-                </button>
-                <button type="button" class="prompt-btn" data-copy-prompt="Mark the payment retry task Done and attach https://github.com/org/repo/pull/42 as proof.">
-                  <span>"Mark task Done and attach PR #42 as proof"</span>
-                  <span class="mono" style="color:var(--sky-ink);">Copy</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="step-card">
-              <h3>Step 3: Review and check impact here</h3>
-              <p>Open this visual app whenever you want to approve AI suggestions in <strong>3. Review inbox</strong> or click a card on <strong>2. Memory map</strong> to see what depends on it.</p>
-            </div>
-          </div>
-
-          <div class="setup-section">
-            <h3 style="font-size:18px;font-weight:660;">Connect your AI assistant</h3>
-            <div class="platform-tabs" role="tablist" aria-label="Choose your AI platform">
-              <button type="button" class="btn btn-primary" id="plat-btn-cli" data-plat="cli">Claude Code, Cursor, Antigravity, Codex</button>
-              <button type="button" class="btn" id="plat-btn-desktop" data-plat="desktop">Claude Desktop (no terminal)</button>
-              <button type="button" class="btn" id="plat-btn-chatgpt" data-plat="chatgpt">ChatGPT (web and mobile)</button>
-            </div>
-
-            <div id="plat-panel-cli" class="install-panel">
-              <p style="font-size:14px;color:var(--ink-secondary);">Run one command inside your project folder. It installs a single <code>1.1 MB</code> native binary and links Claude Code, Cursor, Antigravity, Codex, and OpenCode:</p>
-              <div class="cmd-bar">
-                <code class="mono" id="cli-install-cmd">curl -fsSL https://github.com/Florque/florque-memory/releases/latest/download/install.sh | sh -s -- -y</code>
-                <button type="button" class="btn btn-sm btn-primary" id="btn-copy-install-cmd">Copy command</button>
-              </div>
-              <p style="font-size:12.8px;color:var(--ink-muted);">Prefer npm? Run <code>npx @florque/memory@latest install -y</code>. Run <code>mem ui</code> anytime afterward to open this visual map for your own project.</p>
-            </div>
-
-            <div id="plat-panel-desktop" class="install-panel" style="display:none;">
-              <p style="font-size:14px;color:var(--ink-secondary);">Install the desktop extension bundle in three clicks without opening a terminal:</p>
-              <ol style="padding-left:20px;display:flex;flex-direction:column;gap:7px;font-size:14px;">
-                <li>Download <strong><code>Florque-Memory.mcpb</code></strong> from Releases.</li>
-                <li>Open <strong>Claude Desktop &gt; Settings &gt; Extensions</strong> and drag the file into the window.</li>
-                <li>Enter a space name (such as <em>My novel</em> or <em>Checkout upgrade</em>), pick a template, and click <strong>Enable</strong>.</li>
-              </ol>
-            </div>
-
-            <div id="plat-panel-chatgpt" class="install-panel" style="display:none;">
-              <p style="font-size:14px;color:var(--ink-secondary);">Connect a Custom GPT to Florque's built-in OpenAPI schema URL:</p>
-              <ol style="padding-left:20px;display:flex;flex-direction:column;gap:7px;font-size:14px;">
-                <li>Open <strong>ChatGPT &gt; Explore GPTs &gt; Create &gt; Configure &gt; Create new action</strong>.</li>
-                <li>Select <strong>Import from URL</strong> and paste your Florque schema address:</li>
-              </ol>
-              <div class="cmd-bar">
-                <code class="mono" id="chatgpt-openapi-url">http://127.0.0.1:8420/openapi.json</code>
-                <button type="button" class="btn btn-sm btn-primary" id="btn-copy-openapi-url">Copy URL</button>
-              </div>
-              <p style="font-size:12.8px;color:var(--ink-muted);">See <code>packaging/chatgpt-custom-gpt/README.md</code> for one-command HTTPS hosting or Cloudflare tunnel setup.</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 2: 2. Memory map -->
-    <section class="tab-view" id="view-2" role="tabpanel" aria-labelledby="tab-2">
+    <!-- TAB 1 (IMMEDIATE DEFAULT): Memory map + Inline Pending Review Drawer -->
+    <section class="tab-view active" id="view-map" role="tabpanel" aria-labelledby="tab-map">
       <div class="map-workspace">
         <div class="map-helper-bar" id="map-helper-bar">
-          <span><strong>Reading this map:</strong> Cards sit in four columns from left to right: Goals, Tasks, Proof, and System. Click any card for its details. Drag empty space to pan, or drag a card to adjust its spot.</span>
+          <span><strong>Reading this map:</strong> Cards sit in four columns from left to right: Goals, Tasks, Proof, and System. Click any card for its details, or approve suggestions directly in the Pending review sidebar.</span>
           <button type="button" class="btn btn-sm" id="btn-hide-map-tip">Dismiss tip</button>
         </div>
 
@@ -1140,6 +1114,10 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
             <button type="button" class="btn btn-sm btn-impact" id="btn-impact-toggle" aria-pressed="false">
               <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3"/><circle cx="10" cy="10" r="7"/></svg>
               <span>Show what breaks</span>
+            </button>
+            <button type="button" class="btn btn-sm btn-amber" id="btn-pending-drawer" aria-expanded="true">
+              <span>Pending</span>
+              <span class="badge-count" id="map-pending-count">0</span>
             </button>
             <button type="button" class="btn btn-sm" id="btn-zoom-out" aria-label="Zoom out">-</button>
             <button type="button" class="btn btn-sm" id="btn-zoom-in" aria-label="Zoom in">+</button>
@@ -1163,11 +1141,11 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
         </div>
       </div>
 
-      <aside class="inspector-pane" id="map-inspector" aria-label="Selected card details"></aside>
+      <aside class="inspector-pane" id="map-inspector" aria-label="Pending review and selected card details"></aside>
     </section>
 
-    <!-- TAB 3: 3. Review inbox -->
-    <section class="tab-view" id="view-3" role="tabpanel" aria-labelledby="tab-3">
+    <!-- TAB 2: Review inbox -->
+    <section class="tab-view" id="view-inbox" role="tabpanel" aria-labelledby="tab-inbox">
       <div class="inbox-scroll">
         <div class="inbox-grid">
           <div style="display:flex;flex-direction:column;gap:14px;">
@@ -1204,7 +1182,7 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
           <div style="display:flex;flex-direction:column;gap:14px;">
             <div class="section-head">
               <h2>Active tasks waiting for proof</h2>
-              <p>A task can only move to <strong>Done</strong> after you attach a commit, pull request, or document link.</p>
+              <p>A task can only move to <strong>Done</strong> after you attach a commit (`mem done &lt;id&gt; --head`), pull request, or document link.</p>
             </div>
             <div id="inbox-proof-list" style="display:flex;flex-direction:column;gap:12px;"></div>
           </div>
@@ -1212,14 +1190,14 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
       </div>
     </section>
 
-    <!-- TAB 4: 4. What to track -->
-    <section class="tab-view" id="view-4" role="tabpanel" aria-labelledby="tab-4">
+    <!-- TAB 3: Templates -->
+    <section class="tab-view" id="view-templates" role="tabpanel" aria-labelledby="tab-templates">
       <div class="templates-scroll">
         <div class="templates-container">
           <div style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;">
             <div class="section-head">
               <h2>Choose what your AI tracks</h2>
-              <p>Pick one of five starter templates below, or edit card types, fields, and connections visually.</p>
+              <p>Pick one of five starter templates below, infer a tailored schema from an existing repo with <code>mem infer-domain --apply</code>, or edit card types visually.</p>
             </div>
             <button type="button" class="btn btn-primary" id="btn-load-template-map">Preview template on map</button>
           </div>
@@ -1266,27 +1244,144 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
         </div>
       </div>
     </section>
+
+    <!-- TAB 4: Setup -->
+    <section class="tab-view" id="view-setup" role="tabpanel" aria-labelledby="tab-setup">
+      <div class="start-scroll">
+        <div class="start-container">
+          <div class="hero-block">
+            <h2>Keep one shared memory of your goals, tasks, proof, and decisions.</h2>
+            <p>Florque stores your project graph in sharded Git JSONL files (<code>.agents/memory/shards/*.jsonl</code>) with an out-of-repo OS index cache and zero binary database files inside your repository.</p>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:4px;">
+              <button type="button" class="btn btn-lg btn-primary" id="btn-hero-map">Open memory map</button>
+              <button type="button" class="btn btn-lg" id="btn-hero-tour">Start 30-second tour</button>
+            </div>
+          </div>
+
+          <div class="steps-grid">
+            <div class="step-card">
+              <h3>Step 1: Connect or migrate in 30 seconds</h3>
+              <p>Install for Claude, Cursor, Antigravity, Codex, or ChatGPT below, or run <code>mem migrate</code> in an existing repository to infer a domain schema and import Markdown ADRs and glossaries.</p>
+            </div>
+
+            <div class="step-card">
+              <h3>Step 2: Chat with your AI normally</h3>
+              <p>Your assistant runs <code>mem brief</code> for under-350-token context checks and saves new ideas as <code>Needs review</code>. Click a starter prompt to copy it:</p>
+              <div class="prompt-list">
+                <button type="button" class="prompt-btn" data-copy-prompt="Run mem brief on our current task to check governing decisions, open risks, and drifted docs before editing.">
+                  <span>"Check brief context and risks first"</span>
+                  <span class="mono" style="color:var(--sky-ink);">Copy</span>
+                </button>
+                <button type="button" class="prompt-btn" data-copy-prompt="Run mem migrate to infer our domain schema and import existing GLOSSARY.md and ADR Markdown files.">
+                  <span>"Import existing Markdown and ADRs"</span>
+                  <span class="mono" style="color:var(--sky-ink);">Copy</span>
+                </button>
+                <button type="button" class="prompt-btn" data-copy-prompt="Run mem done on our active task with --head so the current Git commit attaches as proof.">
+                  <span>"Mark task Done from Git HEAD commit"</span>
+                  <span class="mono" style="color:var(--sky-ink);">Copy</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="step-card">
+              <h3>Step 3: Review on the map or in mem tui</h3>
+              <p>Approve AI suggestions directly from the <strong>Pending review</strong> drawer on <strong>Memory map</strong>, or run <code>mem tui</code> (<code>--render</code> / <code>--act</code> for coding agents) in any terminal.</p>
+            </div>
+          </div>
+
+          <div class="setup-section">
+            <h3 style="font-size:18px;font-weight:660;">Connect your AI assistant or brownfield repository</h3>
+            <div class="platform-tabs" role="tablist" aria-label="Choose your setup path">
+              <button type="button" class="btn btn-primary" id="plat-btn-cli" data-plat="cli">Claude Code, Cursor, Antigravity, Codex</button>
+              <button type="button" class="btn" id="plat-btn-brownfield" data-plat="brownfield">Existing repo (Markdown and ADRs)</button>
+              <button type="button" class="btn" id="plat-btn-desktop" data-plat="desktop">Claude Desktop (no terminal)</button>
+              <button type="button" class="btn" id="plat-btn-chatgpt" data-plat="chatgpt">ChatGPT (web and mobile)</button>
+            </div>
+
+            <div id="plat-panel-cli" class="install-panel">
+              <p style="font-size:14px;color:var(--ink-secondary);">Run one command inside your project folder. It installs a single <code>1.1 MB</code> native binary and links Claude Code, Cursor, Antigravity, Codex, Pi, and OpenCode:</p>
+              <div class="cmd-bar">
+                <code class="mono" id="cli-install-cmd">curl -fsSL https://github.com/Florque/florque-memory/releases/latest/download/install.sh | sh -s -- -y</code>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-copy-install-cmd">Copy command</button>
+              </div>
+              <p style="font-size:12.8px;color:var(--ink-muted);">Prefer npm? Run <code>npx @florque/memory@latest install -y</code>. Use <code>mem ui</code> for this browser map or <code>mem tui</code> in any terminal.</p>
+            </div>
+
+            <div id="plat-panel-brownfield" class="install-panel" style="display:none;">
+              <p style="font-size:14px;color:var(--ink-secondary);">Already have <code>GLOSSARY.md</code>, <code>docs/adr/*.md</code>, <code>DESIGN.md</code>, or <code>ARCHITECTURE.md</code>? Run one command to infer a tailored schema, import Markdown links into sharded JSONL, and track SHA-256 file drift:</p>
+              <div class="cmd-bar">
+                <code class="mono" id="cli-migrate-cmd">mem migrate</code>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-copy-migrate-cmd">Copy command</button>
+              </div>
+              <p style="font-size:12.8px;color:var(--ink-muted);">Preview inferred types first with <code>mem infer-domain</code>, re-sync docs anytime with <code>mem import</code>, and finish shipped tasks in one call with <code>mem done &lt;id&gt; --head</code>.</p>
+            </div>
+
+            <div id="plat-panel-desktop" class="install-panel" style="display:none;">
+              <p style="font-size:14px;color:var(--ink-secondary);">Install the desktop extension bundle in three clicks without opening a terminal:</p>
+              <ol style="padding-left:20px;display:flex;flex-direction:column;gap:7px;font-size:14px;">
+                <li>Download <strong><code>Florque-Memory.mcpb</code></strong> from Releases.</li>
+                <li>Open <strong>Claude Desktop &gt; Settings &gt; Extensions</strong> and drag the file into the window.</li>
+                <li>Enter a space name (such as <em>My novel</em> or <em>Checkout upgrade</em>), pick a template, and click <strong>Enable</strong>.</li>
+              </ol>
+            </div>
+
+            <div id="plat-panel-chatgpt" class="install-panel" style="display:none;">
+              <p style="font-size:14px;color:var(--ink-secondary);">Connect a Custom GPT to Florque's built-in OpenAPI schema URL:</p>
+              <ol style="padding-left:20px;display:flex;flex-direction:column;gap:7px;font-size:14px;">
+                <li>Open <strong>ChatGPT &gt; Explore GPTs &gt; Create &gt; Configure &gt; Create new action</strong>.</li>
+                <li>Select <strong>Import from URL</strong> and paste your Florque schema address:</li>
+              </ol>
+              <div class="cmd-bar">
+                <code class="mono" id="chatgpt-openapi-url">http://127.0.0.1:8420/openapi.json</code>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-copy-openapi-url">Copy URL</button>
+              </div>
+              <p style="font-size:12.8px;color:var(--ink-muted);">See <code>packaging/chatgpt-custom-gpt/README.md</code> for one-command HTTPS hosting or Cloudflare tunnel setup.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 </div>
 
-<!-- Welcome Intro Modal -->
+<!-- Optional Tour Intro Modal (ONLY opened when user clicks Tour) -->
 <div class="modal-backdrop" id="intro-modal" role="dialog" aria-modal="true" aria-labelledby="intro-modal-title">
   <div class="modal-card">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-      <h2 id="intro-modal-title">Welcome to Florque Memory</h2>
-      <button type="button" class="btn btn-sm" id="btn-close-intro" aria-label="Close welcome guide">Close</button>
+      <h2 id="intro-modal-title">Quick tour of Florque Memory</h2>
+      <button type="button" class="btn btn-sm" id="btn-close-intro" aria-label="Close tour dialog">Close</button>
     </div>
-    <p style="font-size:14.5px;color:var(--ink-secondary);">Florque gives your AI assistant a shared map of your project so past decisions stay consistent and new AI ideas wait for your approval.</p>
+    <p style="font-size:14.5px;color:var(--ink-secondary);">Florque keeps a rule-checked map of your goals, tasks, proof, and system decisions in sharded Git JSONL files with zero binary cache files in your repo.</p>
 
     <ol class="intro-list">
-      <li><strong>Connect once in 30 seconds:</strong> Pick Claude, Cursor, Antigravity, Codex, or ChatGPT in <em>1. Start and install</em>.</li>
-      <li><strong>Chat normally:</strong> Your AI checks your goals and risks automatically and saves new suggestions as <em>Needs review</em>.</li>
-      <li><strong>Inspect impact and approve:</strong> Click any card on <em>2. Memory map</em> to see what depends on it, and approve updates in <em>3. Review inbox</em>.</li>
+      <li><strong>Trace what breaks on Memory map:</strong> Click any card across Goals, Tasks, Proof, and System, then toggle <em>Show what breaks</em> to inspect downstream impact.</li>
+      <li><strong>Approve inline in one click:</strong> New AI suggestions wait in the <em>Pending review</em> sidebar right next to the map until you approve them.</li>
+      <li><strong>Work from chat, web, or terminal:</strong> Connect Claude, Cursor, Antigravity, Codex, or ChatGPT in <em>Setup</em>, or open <em>TUI preview</em> for <code>mem tui</code>.</li>
     </ol>
 
     <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:4px;">
-      <button type="button" class="btn btn-lg" id="btn-intro-jump-map">Open memory map</button>
+      <button type="button" class="btn btn-lg" id="btn-intro-jump-map">Back to memory map</button>
       <button type="button" class="btn btn-lg btn-primary" id="btn-intro-start-tour">Start 30-second tour</button>
+    </div>
+  </div>
+</div>
+
+<!-- Universal Human + Agent Terminal UI Modal (`mem tui`) -->
+<div class="modal-backdrop" id="tui-modal" role="dialog" aria-modal="true" aria-labelledby="tui-modal-title">
+  <div class="modal-card modal-wide">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+      <h2 id="tui-modal-title">Universal terminal board (mem tui)</h2>
+      <button type="button" class="btn btn-sm" id="btn-close-tui" aria-label="Close terminal preview">Close</button>
+    </div>
+    <p style="font-size:14px;color:var(--ink-secondary);">Run <code>mem tui</code> interactively in a real terminal, or pass <code>--render</code> and <code>--act</code> (or MCP <code>tui_render</code> / <code>tui_act</code>) so Claude Code, Codex, Antigravity, Cursor, Pi, and OpenCode render and update the board in ~3 ms without hanging.</p>
+    <pre class="code-box" id="tui-live-screen" style="margin-top:0;max-height:270px;"></pre>
+    <div class="cmd-bar">
+      <code class="mono" id="tui-human-cmd">mem tui</code>
+      <button type="button" class="btn btn-sm" id="btn-copy-tui-human">Copy human TUI</button>
+    </div>
+    <div class="cmd-bar">
+      <code class="mono" id="tui-agent-cmd">mem tui --render --width 110 &amp;&amp; mem tui --act approve:all</code>
+      <button type="button" class="btn btn-sm btn-primary" id="btn-copy-tui-agent">Copy agent commands</button>
     </div>
   </div>
 </div>
@@ -1610,7 +1705,8 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
     nodes: [],
     edges: [],
     byId: {},
-    activeTab: '1',
+    activeTab: 'map',
+    showPendingDrawer: true,
     selectedId: null,
     hoveredId: null,
     showImpact: false,
@@ -1969,7 +2065,7 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
   }
 
   function drawMap() {
-    if (state.activeTab !== '2') return;
+    if (state.activeTab !== 'map') return;
     const holder = document.getElementById('canvas-holder');
     const cw = holder.clientWidth;
     const ch = holder.clientHeight;
@@ -2347,7 +2443,7 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
   }, { passive: false });
 
   window.addEventListener('resize', function () {
-    if (state.activeTab === '2') {
+    if (state.activeTab === 'map') {
       if (!state.userMovedViewport) fitMapToViewport();
       else scheduleDraw();
     }
@@ -2355,7 +2451,7 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
 
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(function () {
-      if (state.activeTab === '2') {
+      if (state.activeTab === 'map') {
         if (!state.userMovedViewport) fitMapToViewport();
         else scheduleDraw();
       }
@@ -2517,11 +2613,89 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
   /* ------------------------------------------------------------------
    * 8. RENDER INSPECTOR, REVIEW INBOX & TEMPLATES (FLAT, NO NESTED CARDS)
    * ------------------------------------------------------------------ */
+  function buildInlinePendingHtml() {
+    if (!state.showPendingDrawer) return '';
+    const proposals = state.nodes.filter(function (x) { return x.status === 'proposed'; });
+    const activeTasks = state.nodes.filter(function (x) { return x.class === 'WorkItem' && x.status === 'active'; });
+    const rows = [];
+
+    proposals.forEach(function (item) {
+      rows.push(
+        '<div class="pending-quick-row">' +
+          '<button type="button" class="pending-quick-link" data-jump="' + escapeHtml(item.id) + '">' +
+            '<span class="pending-quick-meta" style="color:var(--amber-ink);">Needs review · ' + escapeHtml(friendlyType(item.class)) + '</span>' +
+            '<span class="pending-quick-title">' + escapeHtml(item.title) + '</span>' +
+          '</button>' +
+          '<button type="button" class="btn btn-sm btn-amber" data-quick-approve="' + escapeHtml(item.id) + '">Approve</button>' +
+        '</div>'
+      );
+    });
+
+    activeTasks.forEach(function (item) {
+      rows.push(
+        '<div class="pending-quick-row">' +
+          '<button type="button" class="pending-quick-link" data-jump="' + escapeHtml(item.id) + '">' +
+            '<span class="pending-quick-meta" style="color:var(--sky-ink);">Active task · Git HEAD proof</span>' +
+            '<span class="pending-quick-title">' + escapeHtml(item.title) + '</span>' +
+          '</button>' +
+          '<button type="button" class="btn btn-sm btn-emerald" data-quick-done="' + escapeHtml(item.id) + '">Done</button>' +
+        '</div>'
+      );
+    });
+
+    return (
+      '<div class="pending-drawer" id="inline-pending-drawer">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+          '<strong style="font-size:13.2px;">Pending review (' + proposals.length + ')</strong>' +
+          '<div style="display:flex;align-items:center;gap:6px;">' +
+            (proposals.length > 0 ? '<button type="button" class="btn btn-sm btn-amber" id="btn-inline-approve-all">Approve all</button>' : '') +
+            '<button type="button" class="btn btn-sm" id="btn-hide-pending-drawer">Hide</button>' +
+          '</div>' +
+        '</div>' +
+        (rows.length
+          ? '<div class="pending-drawer-list">' + rows.join('') + '</div>'
+          : '<p style="font-size:12.4px;color:var(--ink-muted);">All AI suggestions and active tasks are settled.</p>') +
+      '</div>'
+    );
+  }
+
+  function wireInlinePendingHandlers(pane) {
+    const hideBtn = pane.querySelector('#btn-hide-pending-drawer');
+    if (hideBtn) {
+      hideBtn.onclick = function () {
+        state.showPendingDrawer = false;
+        document.getElementById('btn-pending-drawer').setAttribute('aria-expanded', 'false');
+        renderMapInspector();
+      };
+    }
+    const allBtn = pane.querySelector('#btn-inline-approve-all');
+    if (allBtn) {
+      allBtn.onclick = function () {
+        document.getElementById('btn-approve-all').click();
+      };
+    }
+    pane.querySelectorAll('[data-quick-approve]').forEach(function (b) {
+      b.onclick = function () { approveCard(b.getAttribute('data-quick-approve')); };
+    });
+    pane.querySelectorAll('[data-quick-done]').forEach(function (b) {
+      b.onclick = function () {
+        const id = b.getAttribute('data-quick-done');
+        const target = state.byId[id];
+        attachProofAndFinish(id, 'commit:HEAD', 'HEAD commit for ' + (target ? target.title : id));
+      };
+    });
+  }
+
   function renderMapInspector() {
     const pane = document.getElementById('map-inspector');
+    const pendingHtml = buildInlinePendingHtml();
     const n = state.byId[state.selectedId];
     if (!n) {
-      pane.innerHTML = '<div class="card"><p style="color:var(--ink-secondary);">Click any card on the map to read its summary, connections, and next actions.</p></div>';
+      pane.innerHTML = pendingHtml + '<div class="card"><p style="color:var(--ink-secondary);">Click any card on the map to read its summary, connections, and next actions.</p></div>';
+      wireInlinePendingHandlers(pane);
+      pane.querySelectorAll('[data-jump]').forEach(function (b) {
+        b.onclick = function () { selectCard(b.getAttribute('data-jump')); };
+      });
       return;
     }
 
@@ -2564,6 +2738,7 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
 
     const stClass = 'st-' + (n.status || 'active');
     pane.innerHTML =
+      pendingHtml +
       '<div class="card">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
           '<span style="font-size:12px;font-weight:600;color:var(--ink-secondary);">' + escapeHtml(friendlyType(n.class)) + '</span>' +
@@ -2586,6 +2761,7 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
         }).join('') + '</div>' : '<p style="font-size:12.8px;color:var(--ink-muted);">No cross-connections recorded yet.</p>') +
       '</div>';
 
+    wireInlinePendingHandlers(pane);
     pane.querySelectorAll('[data-jump]').forEach(function (b) {
       b.onclick = function () { selectCard(b.getAttribute('data-jump')); };
     });
@@ -2640,7 +2816,7 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
     pBox.querySelectorAll('[data-ib-map]').forEach(function (b) {
       b.onclick = function () {
         selectCard(b.getAttribute('data-ib-map'));
-        switchTab('2');
+        switchTab('map');
       };
     });
 
@@ -2978,7 +3154,7 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
     state.userMovedViewport = false;
     if (d.key === 'software_architecture') {
       hydrateBundle(JSON.parse(JSON.stringify(DEFAULT_BUNDLE)), false);
-      switchTab('2');
+      switchTab('map');
       fitMapToViewport();
       showToast('Loaded software project onto the memory map');
       return;
@@ -3028,22 +3204,17 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
       nodes: sampleNodes,
       edges: sampleEdges
     }, false);
-    switchTab('2');
+    switchTab('map');
     fitMapToViewport();
     showToast('Previewing "' + d.title + '" on the memory map');
   }
 
   /* ------------------------------------------------------------------
-   * 10. WELCOME MODAL & 4-STEP INTERACTIVE GUIDED TOUR
+   * 10. OPTIONAL TOUR, LIVE TUI PREVIEW & 4-STEP INTERACTIVE COACHMARK
    * ------------------------------------------------------------------ */
   const TOUR_STEPS = [
     {
-      tab: '1',
-      title: 'Connect your AI once, then chat normally',
-      body: 'Pick Claude, Cursor, Antigravity, Codex, or ChatGPT here for a 30-second setup. After that, your AI checks and updates Florque during normal chat.'
-    },
-    {
-      tab: '2',
+      tab: 'map',
       title: 'A stationary four-column memory map',
       body: 'Every item sits in four columns from left to right: Goals, Tasks, Proof shipped, and System. Cards stay put unless you drag them.',
       onEnter: function () {
@@ -3053,7 +3224,7 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
       }
     },
     {
-      tab: '2',
+      tab: 'map',
       title: 'Click any card to check what breaks if it changes',
       body: 'The sentence bar above the map summarizes the selected card. Turning on "Show what breaks" dims unrelated items so connected tasks, risks, and decisions stand out.',
       onEnter: function () {
@@ -3065,11 +3236,66 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
       }
     },
     {
-      tab: '3',
-      title: 'Approve AI ideas and attach proof',
-      body: 'AI suggestions wait here in "Needs review" until you approve them. Active tasks ask for a commit, pull request, or document link before moving to Done.'
+      tab: 'map',
+      title: 'Approve pending items right next to the map',
+      body: 'New AI suggestions wait in the inline Pending review sidebar with one-click Approve, while active tasks finish in one click from Git HEAD proof.',
+      onEnter: function () {
+        state.showImpact = false;
+        state.showPendingDrawer = true;
+        document.getElementById('btn-impact-toggle').setAttribute('aria-pressed', 'false');
+        document.getElementById('btn-pending-drawer').setAttribute('aria-expanded', 'true');
+        refreshAll();
+      }
+    },
+    {
+      tab: 'setup',
+      title: 'Connect new or existing repos in 30 seconds',
+      body: 'Use mem migrate on existing Markdown and ADR folders, connect Claude or ChatGPT here, or click TUI preview in the top bar for mem tui.'
     }
   ];
+
+  function buildTuiPreviewScreen() {
+    const cols = [[], [], [], []];
+    state.nodes.filter(isNodeVisible).forEach(function (n) { cols[n.col].push(n); });
+    const pending = state.nodes.filter(function (n) { return n.status === 'proposed'; }).length;
+    const impact = state.showImpact ? computeImpactSet(state.selectedId) : null;
+    const colW = 20;
+    function padCell(str) {
+      const s = String(str || '');
+      return s.length > colW ? (s.slice(0, colW - 1) + '…') : (s + ' '.repeat(colW - s.length));
+    }
+    const sep = '+' + ('-'.repeat(colW + 2) + '+').repeat(4);
+    const lines = [
+      ' florque mem tui  |  ' + (state.bundle.title || 'Project') + '  |  Pending (' + pending + ')  |  .agents/memory/shards/*.jsonl',
+      sep,
+      '| ' + padCell('1. Goals') + ' | ' + padCell('2. Tasks') + ' | ' + padCell('3. Proof') + ' | ' + padCell('4. System & rules') + ' |',
+      sep
+    ];
+    const maxRows = Math.max(1, cols[0].length, cols[1].length, cols[2].length, cols[3].length);
+    for (let r = 0; r < maxRows; r++) {
+      const rowCells = [0, 1, 2, 3].map(function (c) {
+        const item = cols[c][r];
+        if (!item) return padCell('');
+        const prefix = item.id === state.selectedId ? '> ' : (item.status === 'proposed' ? '? ' : (impact && impact.has(item.id) ? '* ' : '  '));
+        return padCell(prefix + item.title);
+      });
+      lines.push('| ' + rowCells.join(' | ') + ' |');
+    }
+    lines.push(sep);
+    const sel = state.byId[state.selectedId];
+    lines.push(' Selected: ' + (sel ? (sel.title + ' [' + friendlyStatus(sel.status) + ']') : 'none'));
+    lines.push(' Keys: h/j/k/l move  b what breaks  a approve  A approve all  d done --head  / filter  q quit');
+    return lines.join('\n');
+  }
+
+  function openTuiModal() {
+    document.getElementById('tui-live-screen').textContent = buildTuiPreviewScreen();
+    document.getElementById('tui-modal').classList.add('open');
+  }
+
+  function closeTuiModal() {
+    document.getElementById('tui-modal').classList.remove('open');
+  }
 
   function openIntroModal() {
     document.getElementById('intro-modal').classList.add('open');
@@ -3112,7 +3338,7 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
       v.classList.toggle('active', v.id === 'view-' + state.activeTab);
     });
     refreshAll();
-    if (state.activeTab === '2' && prevTab !== '2') {
+    if (state.activeTab === 'map' && prevTab !== 'map') {
       requestAnimationFrame(fitMapToViewport);
     }
   }
@@ -3122,15 +3348,16 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
     const vis = state.nodes.filter(isNodeVisible);
     const pending = state.nodes.filter(function (n) { return n.status === 'proposed'; }).length;
     document.getElementById('inbox-count-pill').textContent = String(pending);
+    document.getElementById('map-pending-count').textContent = String(pending);
     document.getElementById('map-summary-counts').textContent = vis.length + ' cards shown · ' + pending + ' waiting for review';
     document.getElementById('story-banner-text').innerHTML = buildPlainStoryHtml(state.selectedId);
 
-    if (state.activeTab === '2') {
+    if (state.activeTab === 'map') {
       renderMapInspector();
       scheduleDraw();
-    } else if (state.activeTab === '3') {
+    } else if (state.activeTab === 'inbox') {
       renderInbox();
-    } else if (state.activeTab === '4') {
+    } else if (state.activeTab === 'templates') {
       renderTemplatesTab();
     }
   }
@@ -3139,9 +3366,9 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
     btn.onclick = function () { switchTab(btn.getAttribute('data-tab')); };
   });
 
-  ['cli', 'desktop', 'chatgpt'].forEach(function (plat) {
+  ['cli', 'brownfield', 'desktop', 'chatgpt'].forEach(function (plat) {
     document.getElementById('plat-btn-' + plat).onclick = function () {
-      ['cli', 'desktop', 'chatgpt'].forEach(function (other) {
+      ['cli', 'brownfield', 'desktop', 'chatgpt'].forEach(function (other) {
         document.getElementById('plat-btn-' + other).classList.toggle('btn-primary', other === plat);
         document.getElementById('plat-panel-' + other).style.display = other === plat ? 'flex' : 'none';
       });
@@ -3161,6 +3388,9 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
   document.getElementById('btn-copy-install-cmd').onclick = function () {
     copyToClipboard(document.getElementById('cli-install-cmd').textContent, 'install command');
   };
+  document.getElementById('btn-copy-migrate-cmd').onclick = function () {
+    copyToClipboard(document.getElementById('cli-migrate-cmd').textContent, 'brownfield migrate command');
+  };
   document.getElementById('btn-copy-openapi-url').onclick = function () {
     copyToClipboard(document.getElementById('chatgpt-openapi-url').textContent, 'ChatGPT schema URL');
   };
@@ -3168,11 +3398,29 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
     b.onclick = function () { copyToClipboard(b.getAttribute('data-copy-prompt'), 'starter prompt'); };
   });
 
-  document.getElementById('btn-hero-map').onclick = function () { switchTab('2'); };
+  document.getElementById('btn-hero-map').onclick = function () { switchTab('map'); };
   document.getElementById('btn-hero-tour').onclick = function () { showTourStep(0); };
   document.getElementById('btn-hide-map-tip').onclick = function () {
     document.getElementById('map-helper-bar').classList.add('hidden');
     scheduleDraw();
+  };
+
+  document.getElementById('btn-pending-drawer').onclick = function () {
+    state.showPendingDrawer = !state.showPendingDrawer;
+    document.getElementById('btn-pending-drawer').setAttribute('aria-expanded', state.showPendingDrawer ? 'true' : 'false');
+    renderMapInspector();
+  };
+
+  document.getElementById('btn-open-tui').onclick = openTuiModal;
+  document.getElementById('btn-close-tui').onclick = closeTuiModal;
+  document.getElementById('tui-modal').onclick = function (e) {
+    if (e.target.id === 'tui-modal') closeTuiModal();
+  };
+  document.getElementById('btn-copy-tui-human').onclick = function () {
+    copyToClipboard(document.getElementById('tui-human-cmd').textContent, 'mem tui command');
+  };
+  document.getElementById('btn-copy-tui-agent').onclick = function () {
+    copyToClipboard(document.getElementById('tui-agent-cmd').textContent, 'agent TUI commands');
   };
 
   document.getElementById('btn-open-intro').onclick = openIntroModal;
@@ -3182,7 +3430,7 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
   };
   document.getElementById('btn-intro-jump-map').onclick = function () {
     closeIntroModal();
-    switchTab('2');
+    switchTab('map');
   };
   document.getElementById('btn-intro-start-tour').onclick = function () {
     closeIntroModal();
@@ -3220,8 +3468,8 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
 
   document.getElementById('global-search').oninput = function (e) {
     state.searchQuery = e.target.value.trim().toLowerCase();
-    if (state.searchQuery && state.activeTab === '1') {
-      switchTab('2');
+    if (state.searchQuery && state.activeTab !== 'map') {
+      switchTab('map');
     } else {
       refreshAll();
     }
@@ -3350,28 +3598,24 @@ pub const EMBEDDED_STUDIO_HTML: str = r######"<!doctype html>
     const inInput = tag === 'input' || tag === 'textarea' || tag === 'select';
     if (e.key === 'Escape') {
       closeIntroModal();
+      closeTuiModal();
       showTourStep(-1);
       if (inInput) e.target.blur();
       return;
     }
     if (inInput) return;
+    const keyTabs = { '1': 'map', '2': 'inbox', '3': 'templates', '4': 'setup' };
     if (e.key === '/') {
       e.preventDefault();
       document.getElementById('global-search').focus();
-    } else if (['1', '2', '3', '4'].indexOf(e.key) !== -1 && !e.metaKey && !e.ctrlKey) {
-      switchTab(e.key);
+    } else if (keyTabs[e.key] && !e.metaKey && !e.ctrlKey) {
+      switchTab(keyTabs[e.key]);
     }
   });
 
   hydrateBundle(state.bundle, false);
+  requestAnimationFrame(fitMapToViewport);
   tryConnectLiveServer();
-  try {
-    if (!localStorage.getItem('florque_intro_seen_v2')) {
-      openIntroModal();
-    }
-  } catch (_e) {
-    openIntroModal();
-  }
 })();
 </script>
 </body>

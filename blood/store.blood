@@ -397,13 +397,11 @@ pub fn parse_graph_text(
 /// - Line 1: `meta` header
 /// - Next N lines: `node` records sorted by `(class, id)`
 /// - Next M lines: `edge` records sorted by `(src, rel, dst)`
-pub fn serialize_graph_jsonl(store: GraphStore) -> str {
-    let out_lines: Vec<str> = Vec.with_capacity(1u64 + store.nodes.len() + store.edges.len())
-
+pub fn serialize_meta_shard(store: GraphStore, fmt_ver: u64) -> str {
     let mw = std.json.Writer.new()
     mw.begin_object()
     mw.field_str("_type", "meta")
-    mw.field_u64("format", 2u64)
+    mw.field_u64("format", fmt_ver)
     if store.identity is .Some(st) {
         mw.key("identity")
         write_identity_json(mut mw, st)
@@ -412,13 +410,17 @@ pub fn serialize_graph_jsonl(store: GraphStore) -> str {
     mw.field_str("schema_hash", store.schema_hash)
     mw.field_str("version", store.schema_version)
     mw.end_object()
-    out_lines.push(std.json.Writer.finish(move mw))
+    "${std.json.Writer.finish(move mw)}\n"
+}
 
-    let sorted_nodes = store.nodes.clone()
+pub fn serialize_nodes_shard(nodes: Vec<StoredNode>) -> str {
+    if nodes.is_empty() { return "" }
+    let sorted_nodes = nodes.clone()
     sorted_nodes.sort_by({ (a: StoredNode, b: StoredNode) -> Ordering =>
         let c = std.text.cmp(a.cls, b.cls)
         if c is .Equal { std.text.cmp(a.id, b.id) } else { c }
     })
+    let out_lines: Vec<str> = Vec.with_capacity(sorted_nodes.len())
     for n in sorted_nodes {
         let nw = std.json.Writer.new()
         nw.begin_object()
@@ -438,8 +440,12 @@ pub fn serialize_graph_jsonl(store: GraphStore) -> str {
         nw.end_object()
         out_lines.push(std.json.Writer.finish(move nw))
     }
+    "${std.text.join(out_lines, "\n")}\n"
+}
 
-    let sorted_edges = store.edges.clone()
+pub fn serialize_edges_shard(edges: Vec<StoredEdge>) -> str {
+    if edges.is_empty() { return "" }
+    let sorted_edges = edges.clone()
     sorted_edges.sort_by({ (a: StoredEdge, b: StoredEdge) -> Ordering =>
         let c1 = std.text.cmp(a.src, b.src)
         if !(c1 is .Equal) { return c1 }
@@ -447,6 +453,7 @@ pub fn serialize_graph_jsonl(store: GraphStore) -> str {
         if !(c2 is .Equal) { return c2 }
         std.text.cmp(a.dst, b.dst)
     })
+    let out_lines: Vec<str> = Vec.with_capacity(sorted_edges.len())
     for e in sorted_edges {
         let ew = std.json.Writer.new()
         ew.begin_object()
@@ -459,8 +466,96 @@ pub fn serialize_graph_jsonl(store: GraphStore) -> str {
         ew.end_object()
         out_lines.push(std.json.Writer.finish(move ew))
     }
-
     "${std.text.join(out_lines, "\n")}\n"
+}
+
+/// True when `path` refers to a sharded Git JSONL directory (e.g. `.agents/memory/shards`).
+pub fn is_sharded_store_path(path: str) -> bool needs { std.sys.Fs } {
+    if path == ":memory:" || path.is_empty() { return false }
+    if path.ends_with(".jsonl") || path.ends_with(".json") || path.ends_with(".lbdb") { return false }
+    if path == "shards" || path.ends_with("/shards") || path.ends_with(".shards") { return true }
+    let st_opt: Option<std.sys.Stat> = try std.sys.Fs.lstat(path)
+    if st_opt is .Some(st) {
+        return st.kind == .Dir
+    }
+    false
+}
+
+/// Fast `lstat`-based fingerprint over `graph.jsonl` or `shards/*.jsonl` for out-of-repo `.fidx` validation.
+pub fn store_disk_fingerprint(store_path: str, schema_hash: str) -> str needs { std.sys.Fs } {
+    let parts: Vec<str> = [schema_hash.clone()]
+    if is_sharded_store_path(store_path) {
+        let entries_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(store_path)
+        if entries_opt is .Some(entries) {
+            let names: Vec<str> = []
+            for de in entries {
+                if de.name == "_meta.json" || de.name.ends_with(".jsonl") {
+                    names.push(de.name.clone())
+                }
+            }
+            names.sort()
+            for nm in names {
+                let fp = std.path.join(store_path, nm)
+                let st_opt: Option<std.sys.Stat> = try std.sys.Fs.lstat(fp)
+                if st_opt is .Some(st) {
+                    parts.push("${nm}:${st.len}:${st.modified.ns}")
+                }
+            }
+        }
+    } else {
+        let st_opt: Option<std.sys.Stat> = try std.sys.Fs.lstat(store_path)
+        if st_opt is .Some(st) {
+            parts.push("${st.len}:${st.modified.ns}")
+        }
+    }
+    xxh64_hex16(std.text.join(parts, "|"))
+}
+
+pub fn serialize_graph_jsonl(store: GraphStore) -> str {
+    let meta = serialize_meta_shard(store, 2u64)
+    let nodes = serialize_nodes_shard(store.nodes)
+    let edges = serialize_edges_shard(store.edges)
+    "${meta}${nodes}${edges}"
+}
+
+priv fn read_sharded_store_dir(
+    dir_path: str,
+    id_key: str,
+) -> (Option<IdentityStamp>, str, u64, Vec<StoredNode>, Vec<StoredEdge>) needs { std.sys.Fs } fails { EngineError } {
+    let entries = std.sys.Fs.list(dir_path) catch {
+        std.sys.IoError { .. } => fail db_unavail_err("Cannot read sharded store directory at ${dir_path}"),
+    }
+    let names: Vec<str> = []
+    for de in entries {
+        if de.name == "_meta.json" || (de.name.ends_with(".jsonl") && !de.name.ends_with(".bak")) {
+            names.push(de.name.clone())
+        }
+    }
+    names.sort()
+
+    let stored_id: Option<IdentityStamp> = .None
+    let shash = ""
+    let seq: u64 = 1u64
+    let nodes: Vec<StoredNode> = []
+    let edges: Vec<StoredEdge> = []
+
+    for nm in names {
+        let fpath = std.path.join(dir_path, nm)
+        let raw = std.sys.Fs.read_text(fpath) catch {
+            std.sys.IoError { .. } => fail db_unavail_err("Cannot read shard ${fpath}"),
+            std.Malformed { .. } => fail db_err("Shard ${fpath} is not valid UTF-8"),
+        }
+        let (sid, sh, sq, fnodes, fedges) = parse_graph_text(raw, id_key, fpath)?
+        if sid.is_some() { stored_id = sid }
+        if !sh.is_empty() { shash = sh }
+        if sq > seq { seq = sq }
+        for fn_item in move fnodes { nodes.push(fn_item) }
+        for fe_item in move fedges { edges.push(fe_item) }
+    }
+    if seq <= nodes.len() {
+        seq = nodes.len() + 1u64
+    }
+    (stored_id, shash, seq, nodes, edges)
 }
 
 pub fn GraphStore.open(
@@ -480,7 +575,12 @@ pub fn GraphStore.open(
         }
     }
 
-    let exists = std.sys.Fs.exists(path) ?? false
+    let sharded = is_sharded_store_path(path)
+    let exists = if sharded {
+        (std.sys.Fs.exists(path) ?? false) && (std.sys.Fs.exists(std.path.join(path, "_meta.json")) ?? false)
+    } else {
+        std.sys.Fs.exists(path) ?? false
+    }
     if !exists {
         if read_only {
             fail db_unavail_err("No graph exists at ${path} yet; create items first")
@@ -497,26 +597,29 @@ pub fn GraphStore.open(
         return fresh
     }
 
-    let raw = std.sys.Fs.read_text(path) catch {
-        std.sys.IoError { .. } => fail db_unavail_err("Cannot open graph database at ${path}"),
-        std.Malformed { .. } => fail db_err("Graph database at ${path} is not valid UTF-8"),
-    }
-
-    let parsed_try = try parse_graph_text(raw, ont.identifier, path)
-    let (stored_identity, stored_hash, seq, raw_nodes, raw_edges) = match move parsed_try {
-        .Ok(tuple_ok) => tuple_ok,
-        .Err(parse_err) => {
-            // Self-healing fallback: try `<path>.bak` if main file was torn
-            let bak_path = "${path}.bak"
-            if (std.sys.Fs.exists(bak_path) ?? false) {
-                let bak_raw = std.sys.Fs.read_text(bak_path) catch {
-                    std.sys.IoError { .. } | std.Malformed { .. } => fail parse_err,
+    let (stored_identity, stored_hash, seq, raw_nodes, raw_edges) = if sharded {
+        read_sharded_store_dir(path, ont.identifier)?
+    } else {
+        let raw = std.sys.Fs.read_text(path) catch {
+            std.sys.IoError { .. } => fail db_unavail_err("Cannot open graph database at ${path}"),
+            std.Malformed { .. } => fail db_err("Graph database at ${path} is not valid UTF-8"),
+        }
+        let parsed_try = try parse_graph_text(raw, ont.identifier, path)
+        match move parsed_try {
+            .Ok(tuple_ok) => tuple_ok,
+            .Err(parse_err) => {
+                // Self-healing fallback: try `<path>.bak` if main file was torn
+                let bak_path = "${path}.bak"
+                if (std.sys.Fs.exists(bak_path) ?? false) {
+                    let bak_raw = std.sys.Fs.read_text(bak_path) catch {
+                        std.sys.IoError { .. } | std.Malformed { .. } => fail parse_err,
+                    }
+                    parse_graph_text(bak_raw, ont.identifier, bak_path)?
+                } else {
+                    fail parse_err
                 }
-                parse_graph_text(bak_raw, ont.identifier, bak_path)?
-            } else {
-                fail parse_err
-            }
-        },
+            },
+        }
     }
 
     let identity_dirty = false
@@ -592,6 +695,79 @@ pub fn GraphStore.open(
 
 pub fn GraphStore.flush(store: GraphStore) needs { std.sys.Fs } fails { EngineError } {
     if store.path == ":memory:" || store.read_only { return }
+
+    if is_sharded_store_path(store.path) {
+        std.sys.Fs.make_dir_all(store.path) catch {
+            std.sys.IoError { .. } => fail db_unavail_err("Cannot create sharded store directory ${store.path}"),
+        }
+        let lock_path = std.path.join(store.path, "_meta.lock")
+        let lock_try = try std.sys.Fs.try_lock_path(lock_path, .Exclusive)
+        let lock_opt: Option<std.sys.Fs.Lock> = match move lock_try {
+            .Ok(.Some(lck)) => .Some(lck),
+            .Ok(.None) => fail db_busy_err("Database at ${store.path} is currently locked by another writer"),
+            .Err(_) => .None,
+        }
+
+        let by_class: Map<str, Vec<StoredNode>> = Map.new()
+        let active_shard_files: Vec<str> = ["_meta.json", "_edges.jsonl"]
+        for n in store.nodes {
+            let bucket = by_class.get_cloned(n.cls) ?? []
+            bucket.push(n.clone())
+            by_class.insert(n.cls.clone(), move bucket)
+        }
+
+        let write_err_msg = ""
+        for cls_name in by_class.keys_view() {
+            let group = by_class.get_cloned(cls_name) ?? []
+            if !group.is_empty() {
+                let fname = "${cls_name}.jsonl"
+                active_shard_files.push(fname.clone())
+                let fpath = std.path.join(store.path, fname)
+                let text = serialize_nodes_shard(group)
+                let b: [u8] = text
+                if (try std.sys.Fs.write_atomic(fpath, b)).is_err() && write_err_msg.is_empty() {
+                    write_err_msg = "Failed writing shard ${fpath}"
+                }
+            }
+        }
+
+        let edges_path = std.path.join(store.path, "_edges.jsonl")
+        let edges_text = serialize_edges_shard(store.edges)
+        let eb: [u8] = edges_text
+        if (try std.sys.Fs.write_atomic(edges_path, eb)).is_err() && write_err_msg.is_empty() {
+            write_err_msg = "Failed writing ${edges_path}"
+        }
+
+        let meta_path = std.path.join(store.path, "_meta.json")
+        let meta_text = serialize_meta_shard(store, 3u64)
+        let mb: [u8] = meta_text
+        if (try std.sys.Fs.write_atomic(meta_path, mb)).is_err() && write_err_msg.is_empty() {
+            write_err_msg = "Failed writing ${meta_path}"
+        }
+
+        // Remove any obsolete class shard file whose nodes were all removed
+        let existing_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(store.path)
+        if existing_opt is .Some(entries) {
+            for de in entries {
+                if de.name.ends_with(".jsonl") && !vec_contains_str(active_shard_files, de.name) {
+                    std.sys.Fs.remove(std.path.join(store.path, de.name)) ?? ()
+                }
+            }
+        }
+
+        match move lock_opt {
+            .Some(lck) => {
+                std.sys.Fs.Lock.release(move lck)
+                std.sys.Fs.remove(lock_path) ?? ()
+            },
+            .None => (),
+        }
+        if !write_err_msg.is_empty() {
+            fail db_err(write_err_msg)
+        }
+        return
+    }
+
     let parent_dir: str = std.path.parent(store.path) ?? ""
     if !parent_dir.is_empty() && parent_dir != "." {
         std.sys.Fs.make_dir_all(parent_dir) catch {

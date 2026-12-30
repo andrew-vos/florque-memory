@@ -2,7 +2,7 @@
 
 When the `florque-memory` MCP server or `<project>/.agents/skills/*-memory/scripts/mem` CLI is available:
 
-1. Look up existing context before planning architectural changes, answering continuity questions, or creating new items by calling `search_memory` or `get_context`.
-2. Save agent-suggested plans, hypotheses, and unverified claims with `status: "proposed"` so a human can review and approve them.
-3. Link a `Deliverable` carrying a commit SHA, pull request URL, or document URI via `produces` before setting any `WorkItem` to `status: "done"`.
-4. Call `configure_memory_space` directly whenever a user asks in plain English to track a new subject (such as stories, marketing claims, genealogy, or compliance controls) instead of asking the user to write YAML.
+1. During open-ended research or Q&A, run one `brief_context` (`mem brief "<topic>"`) call to check existing decisions, risks, and `stale_docs` drift warnings in under 350 tokens, and write zero nodes until a decision is agreed or code ships.
+2. Save agent-suggested tasks and hypotheses with `status: "proposed"`, and complete shipped tasks in one call with `complete_work_item` (`mem done <id> --head`) or an explicit pull request or document `Deliverable` URI.
+3. For existing repositories with Markdown ADRs, specs, or `GLOSSARY.md`, use `mem migrate` (`mem infer-domain --apply` and `mem import`) instead of hand-copying notes; keep `.agents/memory/` strictly plain text JSONL and YAML without binary cache files.
+4. Render or operate the terminal board non-blockingly with `tui_render` / `tui_act` (`mem tui --render` and `mem tui --act <op>`), or call `configure_memory_space` when the user asks in plain English to track custom types and rules.

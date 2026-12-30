@@ -629,6 +629,14 @@ pub fn OntologyEngine.remember_with_mode_json(
             }
         }
     }
+    if existing.is_none() && cls.name == "WorkItem" && !patch.contains("kind") {
+        if cls.find_slot("kind") is .Some(k_slot) {
+            let k_try = try cast_slot_json(k_slot, .Str { value: "task" }, eng.ontology)
+            if k_try is .Ok(k_pv) {
+                patch.insert("kind", move k_pv)
+            }
+        }
+    }
 
     let before_props: Map<str, PropVal> = match existing {
         .Some(ex) => ex.props.clone(),
@@ -852,6 +860,15 @@ pub fn OntologyEngine.remember_batch_json(
                 let def_try = try cast_slot_json(st_slot, .Str { value: DEFAULT_STATUS.clone() }, eng.ontology)
                 if def_try is .Ok(def_pv) {
                     patch.insert(STATUS_SLOT.clone(), move def_pv)
+                }
+            }
+        }
+        // Low-ceremony default: new `WorkItem` nodes default `kind` to `"task"` when omitted
+        if existing.is_none() && cls.name == "WorkItem" && !patch.contains("kind") {
+            if cls.find_slot("kind") is .Some(k_slot) {
+                let k_try = try cast_slot_json(k_slot, .Str { value: "task" }, eng.ontology)
+                if k_try is .Ok(k_pv) {
+                    patch.insert("kind", move k_pv)
                 }
             }
         }
@@ -1206,7 +1223,7 @@ pub fn OntologyEngine.search_with_options_json(
     class_name: Option<str>,
     mode: str,
     opts: SearchQueryOptions,
-) -> str fails { EngineError } {
+) -> str needs { std.sys.Fs, std.sys.Env } fails { EngineError } {
     let hits = run_hybrid_search(eng, text, class_name, mode, opts.limit, opts.include_archived)?
     let w = std.json.Writer.new()
     w.begin_object()
@@ -1240,7 +1257,7 @@ pub fn OntologyEngine.search_json(
     class_name: Option<str>,
     limit: u64,
     include_archived: bool,
-) -> str fails { EngineError } {
+) -> str needs { std.sys.Fs, std.sys.Env } fails { EngineError } {
     eng.search_with_options_json(
         text,
         class_name,
@@ -1330,7 +1347,7 @@ pub fn OntologyEngine.context_json(
     eng: OntologyEngine,
     node_id: str,
     include_archived: bool,
-) -> str fails { EngineError } {
+) -> str needs { std.sys.Fs } fails { EngineError } {
     let node = eng.require_node(node_id)?
     let chain = eng.ancestors(node_id)
     let chain_ids: Vec<str> = [node_id.clone()]
@@ -1453,6 +1470,17 @@ pub fn OntologyEngine.context_json(
         }
     }
     w.end_array()
+
+    let involved_ids: Vec<str> = [node_id.clone()]
+    for a in chain { push_unique_str(mut involved_ids, a.id) }
+    for e in outgoing { push_unique_str(mut involved_ids, e.dst) }
+    for e in incoming { push_unique_str(mut involved_ids, e.src) }
+    let stale = check_stale_docs_for_ids(eng, ".", .Some(involved_ids))
+    if !stale.is_empty() {
+        w.key("stale_docs")
+        write_stale_docs_array(mut w, stale)
+    }
+
     w.end_object()
     let raw = std.json.Writer.finish(move w)
     pretty_json(raw)
@@ -1864,4 +1892,463 @@ pub fn render_describe_json(ont: Ontology, class_name: Option<str>) -> str fails
     w.end_object()
     let raw = std.json.Writer.finish(move w)
     pretty_json(raw)
+}
+
+// ── Invisible Developer Mode & Zero-GUI CLI Lifecycle (`brief`, `done`, `pending`, `approve`, `shard`) ─
+
+priv fn compact_node_summary(n: StoredNode) -> str {
+    let raw = if n.props.get_view("summary") is .Some(sv) {
+        sv.as_text()
+    } else if n.props.get_view("description") is .Some(dv) {
+        dv.as_text()
+    } else if n.props.get_view("rationale") is .Some(rv) {
+        rv.as_text()
+    } else {
+        ""
+    }
+    let clean = collapse_ws(raw)
+    if clean.len() > 140u64 {
+        let cut = clean.floor_char_boundary(137u64)
+        "${clean[0..cut]}..."
+    } else {
+        clean
+    }
+}
+
+/// Compact `<350`-token briefing (`mem brief "<topic>"` / `brief_context`) combining top hybrid
+/// search matches, 1-hop linked decisions/risks/targets, active rules, and `stale_docs` drift warnings.
+pub fn OntologyEngine.brief_json(
+    eng: OntologyEngine,
+    topic: str,
+    limit: u64,
+    repo_dir: str,
+) -> str needs { std.sys.Fs, std.sys.Env } fails { EngineError } {
+    let capped = std.num.clamp<u64>(limit, 1u64, 12u64)
+    let hits = run_hybrid_search(eng, topic, .None, "hybrid", capped, false)?
+    let involved_ids: Vec<str> = []
+    let rules_seen: Vec<str> = []
+
+    let pending_cnt: u64 = 0u64
+    for sn in eng.store.nodes {
+        if sn.props.get_view(STATUS_SLOT) is .Some(sv) {
+            if sv.as_text() == "proposed" { pending_cnt += 1u64 }
+        }
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("topic", topic)
+    w.field_u64("pending_review", pending_cnt)
+    w.key("matches")
+    w.begin_array()
+
+    for h in hits {
+        let nd = h.node.clone()
+        push_unique_str(mut involved_ids, nd.id)
+        let title_s = if nd.props.get_view("title") is .Some(tv) {
+            tv.as_text()
+        } else if nd.props.get_view("name") is .Some(nv) {
+            nv.as_text()
+        } else {
+            nd.id.clone()
+        }
+        let st_s = if nd.props.get_view(STATUS_SLOT) is .Some(sv) { sv.as_text() } else { "active" }
+
+        if eng.ontology.find_class_exact(nd.cls) is .Some(cdef) {
+            for r in cdef.rules {
+                if !r.description.is_empty() {
+                    push_unique_str(mut rules_seen, "${cdef.name}: ${r.description}")
+                }
+            }
+        }
+
+        let neighbors: Vec<str> = []
+        for e in eng.store.edges {
+            if e.src == nd.id && neighbors.len() < 4u64 {
+                let sname = eng.ontology.slot_for_rel(e.rel) ?? e.rel.clone()
+                push_unique_str(mut involved_ids, e.dst)
+                neighbors.push("${sname}->${e.dst}")
+            } else if e.dst == nd.id && neighbors.len() < 4u64 {
+                let sname = eng.ontology.slot_for_rel(e.rel) ?? e.rel.clone()
+                push_unique_str(mut involved_ids, e.src)
+                neighbors.push("${e.src}->${sname}")
+            }
+        }
+
+        w.begin_object()
+        w.field_str("id", nd.id)
+        w.field_str("type", nd.cls)
+        w.field_str("status", st_s)
+        w.field_str("title", title_s)
+        w.field_str("summary", compact_node_summary(nd))
+        if !neighbors.is_empty() {
+            w.key("connections")
+            w.begin_array()
+            for nb in neighbors { w.str(nb) }
+            w.end_array()
+        }
+        w.end_object()
+    }
+    w.end_array()
+
+    if !rules_seen.is_empty() {
+        w.key("rules")
+        w.begin_array()
+        for rs in rules_seen { w.str(rs) }
+        w.end_array()
+    }
+
+    let stale = check_stale_docs_for_ids(eng, repo_dir, .Some(involved_ids))
+    if !stale.is_empty() {
+        w.key("stale_docs")
+        write_stale_docs_array(mut w, stale)
+    }
+
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
+}
+
+/// Pure-Blood Git HEAD commit SHA + subject resolver supporting both standard `.git/` directories
+/// and linked `.git` worktree files (`gitdir: ...`), with zero external subprocesses.
+pub fn resolve_git_head_commit(start_dir: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    let cur = if start_dir.is_empty() { "." } else { start_dir.clone() }
+    let git_entry = ""
+    for _ in 0..8u64 {
+        let cand = std.path.join(cur, ".git")
+        if std.sys.Fs.exists(cand) ?? false {
+            git_entry = cand
+            break
+        }
+        let par = std.path.parent(cur) ?? ""
+        if par.is_empty() || par == cur { break }
+        cur = par
+    }
+    if git_entry.is_empty() { return .None }
+
+    let st_opt: Option<std.sys.Stat> = try std.sys.Fs.lstat(git_entry)
+    let (git_dir, common_dir): (str, str) = match st_opt {
+        .Some(st) if st.kind == .File => {
+            let gtxt = std.sys.Fs.read_text(git_entry) ?? ""
+            let gline = gtxt.trim()
+            if !gline.starts_with("gitdir:") { return .None }
+            let raw_gd = gline[7..gline.len()].trim()
+            let base_parent = std.path.parent(git_entry) ?? "."
+            let gd = if raw_gd.starts_with("/") { raw_gd } else { std.path.normalize(std.path.join(base_parent, raw_gd)) }
+            let cdir_file = std.path.join(gd, "commondir")
+            let cd = if std.sys.Fs.exists(cdir_file) ?? false {
+                let rel_cd = (std.sys.Fs.read_text(cdir_file) ?? "").trim()
+                if rel_cd.is_empty() { gd.clone() }
+                else if rel_cd.starts_with("/") { rel_cd }
+                else { std.path.normalize(std.path.join(gd, rel_cd)) }
+            } else {
+                gd.clone()
+            }
+            (gd, cd)
+        },
+        _ => (git_entry.clone(), git_entry),
+    }
+
+    let head_raw = (std.sys.Fs.read_text(std.path.join(git_dir, "HEAD")) ?? "").trim()
+    if head_raw.is_empty() { return .None }
+
+    let sha_full = if head_raw.starts_with("ref:") {
+        let ref_rel = head_raw[4..head_raw.len()].trim()
+        let direct_a = std.path.join(git_dir, ref_rel)
+        let direct_b = std.path.join(common_dir, ref_rel)
+        if std.sys.Fs.exists(direct_a) ?? false {
+            (std.sys.Fs.read_text(direct_a) ?? "").trim()
+        } else if std.sys.Fs.exists(direct_b) ?? false {
+            (std.sys.Fs.read_text(direct_b) ?? "").trim()
+        } else {
+            let packed = std.sys.Fs.read_text(std.path.join(common_dir, "packed-refs")) ?? ""
+            let found = ""
+            for pln in packed.lines() {
+                let t = pln.trim()
+                if !t.is_empty() && !t.starts_with("#") && !t.starts_with("^") {
+                    let parts = std.text.split_whitespace(t)
+                    if parts.len() >= 2u64 && parts[1] == ref_rel {
+                        found = parts[0].clone()
+                    }
+                }
+            }
+            found
+        }
+    } else {
+        head_raw
+    }
+
+    if sha_full.len() < 7u64 { return .None }
+
+    // Extract last commit subject from `logs/HEAD` when available
+    let subject = "Git HEAD commit"
+    let log_txt = std.sys.Fs.read_text(std.path.join(git_dir, "logs/HEAD")) ?? ""
+    if !log_txt.trim().is_empty() {
+        let log_lines = log_txt.trim().lines()
+        if !log_lines.is_empty() {
+            let last_ln = log_lines[log_lines.len() - 1u64]
+            let tab_opt: Option<u64> = try { .Some(last_ln.find("\t")?) } catch { NotFound { .. } => .None }
+            if tab_opt is .Some(tp) {
+                let msg = last_ln[tp + 1u64..last_ln.len()].trim()
+                if msg.starts_with("commit:") || msg.starts_with("commit (initial):") {
+                    let cpos_opt: Option<u64> = try { .Some(msg.find(":")?) } catch { NotFound { .. } => .None }
+                    if cpos_opt is .Some(cp) {
+                        let clean_sub = msg[cp + 1u64..msg.len()].trim()
+                        if !clean_sub.is_empty() { subject = clean_sub }
+                    }
+                } else if !msg.is_empty() {
+                    subject = msg
+                }
+            }
+        }
+    }
+    .Some((sha_full, subject))
+}
+
+/// Completes a work item in one call (`mem done <id> [--head | --uri <uri>]`), auto-creating and linking
+/// a `Deliverable` proof-of-work card from Git `HEAD` or an explicit artifact URI.
+pub fn OntologyEngine.done_work_item_json(
+    mut eng: OntologyEngine,
+    node_id: str,
+    uri_opt: Option<str>,
+    use_head: bool,
+    repo_dir: str,
+) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+    let existing = eng.require_node(node_id)?
+    let (proof_id, proof_kind, proof_uri, proof_title): (str, str, str, str) = match uri_opt {
+        .Some(u) if !u.trim().is_empty() => {
+            let clean_u = u.trim()
+            let kind = if clean_u.contains("/pull/") || clean_u.starts_with("pr:") {
+                "pull_request"
+            } else if clean_u.starts_with("commit:") {
+                "commit"
+            } else if clean_u.ends_with(".md") {
+                "document"
+            } else {
+                "other"
+            }
+            ("deliv-${xxh64_hex16(clean_u)[0..8]}", kind, clean_u, "Proof for ${node_id}")
+        },
+        _ => {
+            if !use_head {
+                fail val_err("done requires --head or --uri <URI> when outside a Git repository")
+            }
+            let .Some((sha, subj)) = resolve_git_head_commit(repo_dir) else {
+                fail val_err("Could not resolve Git HEAD in `${repo_dir}`; pass --uri <URI> explicitly")
+            }
+            let short_sha = if sha.len() > 12u64 { sha[0..12].clone() } else { sha.clone() }
+            let id_sha = if sha.len() > 8u64 { sha[0..8].clone() } else { sha }
+            ("commit-${id_sha}", "commit", "commit:${short_sha}", "Commit ${id_sha}: ${subj}")
+        },
+    }
+
+    // Find root Project node if Deliverable requires `part_of`
+    let root_proj_id: Option<str> = match eng.ontology.root.clone() {
+        .Some(rcls) => {
+            let found: Option<str> = .None
+            for sn in eng.store.nodes {
+                if found.is_none() && sn.cls == rcls {
+                    found = .Some(sn.id.clone())
+                }
+            }
+            found
+        },
+        .None => .None,
+    }
+
+    if eng.ontology.find_class_exact("Deliverable").is_some() {
+        let dw = std.json.Writer.new()
+        dw.begin_object()
+        dw.field_str(eng.ontology.identifier, proof_id)
+        dw.field_str("title", proof_title)
+        dw.field_str("summary", "Auto-recorded proof deliverable for ${node_id}.")
+        dw.field_str("kind", proof_kind)
+        dw.field_str("uri", proof_uri)
+        dw.field_str("status", "done")
+        if root_proj_id is .Some(rpid) {
+            dw.field_str("part_of", rpid)
+        }
+        dw.end_object()
+        let dval = std.json.Value.parse(std.json.Writer.finish(move dw)) ?? .Null
+        let _ = eng.remember_with_mode_json("Deliverable", dval, false)?
+    }
+
+    // Preserve any existing `produces` targets on `node_id` and append `proof_id`
+    let cur_edges = eng.out_edge_map(node_id)
+    let prod_ids: Vec<str> = []
+    if cur_edges.get_cloned("produces") is .Some(existing_prods) {
+        for ep in move existing_prods { push_unique_str(mut prod_ids, ep.0) }
+    }
+    if eng.ontology.find_class_exact("Deliverable").is_some() {
+        push_unique_str(mut prod_ids, proof_id)
+    }
+
+    let pw = std.json.Writer.new()
+    pw.begin_object()
+    pw.field_str(eng.ontology.identifier, node_id)
+    pw.field_str("status", "done")
+    if !prod_ids.is_empty() {
+        if eng.ontology.find_class_exact(existing.cls) is .Some(ecls) {
+            if ecls.find_slot("produces").is_some() {
+                pw.key("produces")
+                pw.begin_array()
+                for pid in prod_ids { pw.str(pid) }
+                pw.end_array()
+            }
+        }
+    }
+    pw.end_object()
+    let pval = std.json.Value.parse(std.json.Writer.finish(move pw)) ?? .Null
+    let updated_raw = eng.remember_with_mode_json(existing.cls, pval, false)?
+
+    let upd_parsed = std.json.Value.parse(updated_raw) ?? .Null
+    let out_w = std.json.Writer.new()
+    out_w.begin_object()
+    out_w.field_str("status", "success")
+    out_w.field_str("completed_id", node_id)
+    out_w.field_str("deliverable_id", proof_id)
+    out_w.field_str("deliverable_uri", proof_uri)
+    out_w.key("result")
+    out_w.value(upd_parsed)
+    out_w.end_object()
+    pretty_json(std.json.Writer.finish(move out_w))
+}
+
+/// Lists all `status=proposed` drafts waiting in the review queue (`mem pending`).
+pub fn OntologyEngine.pending_json(eng: OntologyEngine) -> str {
+    let proposed: Vec<StoredNode> = []
+    for n in eng.store.nodes {
+        if n.props.get_view(STATUS_SLOT) is .Some(sv) {
+            if sv.as_text() == "proposed" {
+                proposed.push(n.clone())
+            }
+        }
+    }
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_u64("pending_count", proposed.len())
+    w.key("pending")
+    w.begin_array()
+    for pn in proposed {
+        write_node_json(mut w, eng.ontology, pn)
+    }
+    w.end_array()
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
+}
+
+/// Promotes one (`mem approve <id>`) or all ready (`mem approve --all`) `proposed` cards to `active`.
+pub fn OntologyEngine.approve_json(
+    mut eng: OntologyEngine,
+    id_opt: Option<str>,
+    approve_all: bool,
+) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+    if !approve_all {
+        let .Some(nid) = id_opt else {
+            fail val_err("approve requires an <id> or --all")
+        }
+        let existing = eng.require_node(nid)?
+        let pw = std.json.Writer.new()
+        pw.begin_object()
+        pw.field_str(eng.ontology.identifier, nid)
+        pw.field_str("status", "active")
+        pw.end_object()
+        let pval = std.json.Value.parse(std.json.Writer.finish(move pw)) ?? .Null
+        return eng.remember_with_mode_json(existing.cls, pval, false)?
+    }
+
+    let candidate_ids: Vec<(str, str)> = []
+    for n in eng.store.nodes {
+        if n.props.get_view(STATUS_SLOT) is .Some(sv) {
+            if sv.as_text() == "proposed" {
+                candidate_ids.push((n.id.clone(), n.cls.clone()))
+            }
+        }
+    }
+
+    let approved: Vec<str> = []
+    let blocked: Vec<(str, str)> = []
+    for pair in move candidate_ids {
+        let pw = std.json.Writer.new()
+        pw.begin_object()
+        pw.field_str(eng.ontology.identifier, pair.0)
+        pw.field_str("status", "active")
+        pw.end_object()
+        let pval = std.json.Value.parse(std.json.Writer.finish(move pw)) ?? .Null
+        match try eng.remember_with_mode_json(pair.1, pval, false) {
+            .Ok(_) => approved.push(pair.0),
+            .Err(e) => blocked.push((pair.0, e.message)),
+        }
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_u64("approved_count", approved.len())
+    w.key("approved")
+    w.begin_array()
+    for aid in approved { w.str(aid) }
+    w.end_array()
+    w.key("blocked")
+    w.begin_array()
+    for bl in blocked {
+        w.begin_object()
+        w.field_str("id", bl.0)
+        w.field_str("reason", bl.1)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
+}
+
+/// Archives a rejected `proposed` draft (`mem reject <id>`).
+pub fn OntologyEngine.reject_json(
+    mut eng: OntologyEngine,
+    node_id: str,
+) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+    let existing = eng.require_node(node_id)?
+    let pw = std.json.Writer.new()
+    pw.begin_object()
+    pw.field_str(eng.ontology.identifier, node_id)
+    pw.field_str("status", "archived")
+    pw.end_object()
+    let pval = std.json.Value.parse(std.json.Writer.finish(move pw)) ?? .Null
+    eng.remember_with_mode_json(existing.cls, pval, true)?
+}
+
+/// Migrates a single-file `graph.jsonl` store into a sharded `.agents/memory/shards/` directory (`mem shard`).
+pub fn migrate_store_to_shards_json(
+    mut eng: OntologyEngine,
+    shards_dir: str,
+) -> str needs { std.sys.Fs } fails { EngineError } {
+    let prev_path = eng.store.path.clone()
+    eng.store.path = shards_dir.clone()
+    eng.store.read_only = false
+    eng.store.flush()?
+
+    // Update `.agents/memory/project.yaml` `store:` line if present next to `shards_dir`
+    let parent_mem = std.path.parent(shards_dir) ?? ""
+    let proj_yaml = std.path.join(parent_mem, "project.yaml")
+    if std.sys.Fs.exists(proj_yaml) ?? false {
+        let ptxt_opt: Option<str> = try std.sys.Fs.read_text(proj_yaml)
+        if ptxt_opt is .Some(ptxt) {
+            let replaced = ptxt.replace("store: ./graph.jsonl", "store: ./shards")
+            if replaced != ptxt {
+                let pb: [u8] = replaced
+                std.sys.Fs.write_atomic(proj_yaml, pb) ?? ()
+            }
+        }
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("from_store", prev_path)
+    w.field_str("shards_dir", shards_dir)
+    w.field_u64("nodes", eng.store.nodes.len())
+    w.field_u64("edges", eng.store.edges.len())
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
 }

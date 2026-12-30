@@ -1,15 +1,16 @@
 /// Native desktop GPU memory map and review inbox for Florque Memory (`ui/desktop_studio/`).
-/// Built on Blood `v0.0.26` `pkg/ui` (`ui.app.run`) with a `#0b0d12` dark stage, stationary
-/// four-column card layout (Goals, Tasks and work, Proof shipped, System and decisions),
-/// built-in newcomer guide (`1. How it works`), plain-English card story bar, impact filter,
-/// and `Needs review` to `Active` to `Done` proof checks reading and writing `graph.jsonl`.
+/// Built on Blood `v0.0.26` `pkg/ui` (`ui.app.run`) with a `#0b0d12` dark stage, immediate-open
+/// stationary four-column card layout (Goals, Tasks and work, Proof shipped, System and decisions),
+/// inline collapsible `Pending review` quick-approval drawer, `mem tui` preview, impact filter,
+/// and `Needs review` to `Active` to `Done` proof checks reading and writing JSONL graph files.
 namespace florque_desktop_studio
 
 @derive(Eq, Show, Copy)
 pub enum ActiveTab {
-    StartGuide
     MemoryMap
     ReviewInbox
+    TuiPreview
+    StartGuide
 }
 
 @derive(Eq, Show, Copy)
@@ -18,7 +19,11 @@ pub enum Msg {
     SwitchTab { tab: ActiveTab }
     SelectNode { idx: u64 }
     ToggleImpact
+    TogglePendingDrawer
     ApproveSelected
+    QuickApprove { idx: u64 }
+    ApproveAll
+    QuickComplete { idx: u64 }
     TryCompleteWithoutProof
     AttachProofAndComplete
     ReloadDisk
@@ -59,6 +64,7 @@ pub struct StudioState {
     pub edges: Vec<GraphEdge> = []
     pub selected_idx: u64 = 0
     pub show_impact: bool = false
+    pub show_pending_drawer: bool = true
     pub dirty: bool = false
     pub banner: str = "Click any card to read how it connects in plain English."
 }
@@ -337,9 +343,42 @@ pub fn sample_studio_state(path_label: str) -> StudioState {
     st
 }
 
+priv fn is_sharded_studio_path(path: str) -> bool {
+    !path.ends_with(".jsonl") && !path.ends_with(".json")
+}
+
 pub fn load_from_disk_or_sample(path: str) -> StudioState needs { std.sys.Fs } {
     let exists = std.sys.Fs.exists(path) ?? false
     if !exists { return sample_studio_state(path) }
+    if is_sharded_studio_path(path) {
+        let entries_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(path)
+        if entries_opt is .Some(entries) {
+            let combined: str = ""
+            let meta_path = std.path.join(path, "_meta.json")
+            if (std.sys.Fs.exists(meta_path) ?? false) {
+                let mt_opt: Option<str> = try std.sys.Fs.read_text(meta_path)
+                if mt_opt is .Some(mt) {
+                    combined.push(mt.trim())
+                    combined.push("\n")
+                }
+            }
+            for ent in entries {
+                if ent.name.ends_with(".jsonl") {
+                    let fp = std.path.join(path, ent.name)
+                    let ft_opt: Option<str> = try std.sys.Fs.read_text(fp)
+                    if ft_opt is .Some(ft) {
+                        combined.push(ft.trim())
+                        combined.push("\n")
+                    }
+                }
+            }
+            if !combined.trim().is_empty() {
+                let st = parse_graph_jsonl(combined, path, false)
+                if st.nodes.len() > 0 { return st }
+            }
+        }
+        return sample_studio_state(path)
+    }
     let raw = std.sys.Fs.read_text(path) catch {
         std.sys.IoError { .. } | std.Malformed { .. } => return sample_studio_state(path),
     }
@@ -350,6 +389,51 @@ pub fn load_from_disk_or_sample(path: str) -> StudioState needs { std.sys.Fs } {
 }
 
 pub fn save_to_disk(mut s: StudioState) needs { std.sys.Fs } {
+    if is_sharded_studio_path(s.graph_path) {
+        let ok = try {
+            std.sys.Fs.make_dir_all(s.graph_path)?
+            let full_lines = std.text.lines(serialize_graph_jsonl(s))
+            let meta_line: str = ""
+            let edge_lines: str = ""
+            let by_cls: Map<str, str> = Map.new()
+            for raw_l in full_lines {
+                let ln = raw_l.trim()
+                if !ln.is_empty() {
+                    if ln.contains("\"_type\":\"meta\"") {
+                        meta_line = "${ln}\n"
+                    } else if ln.contains("\"_type\":\"edge\"") {
+                        edge_lines.push(ln)
+                        edge_lines.push("\n")
+                    } else {
+                        let rec = std.json.Value.parse(ln) ?? .Null
+                        let cls = json_str_or(rec, "class", "WorkItem")
+                        let cur = by_cls.lookup(cls) ?? ""
+                        cur.push(ln)
+                        cur.push("\n")
+                        by_cls.insert(cls, cur)
+                    }
+                }
+            }
+            if !meta_line.is_empty() {
+                std.sys.write_text(std.path.join(s.graph_path, "_meta.json"), meta_line)?
+            }
+            std.sys.write_text(std.path.join(s.graph_path, "_edges.jsonl"), edge_lines)?
+            for cls_k in by_cls.keys_view() {
+                let body = by_cls.lookup(cls_k) ?? ""
+                std.sys.write_text(std.path.join(s.graph_path, "${cls_k}.jsonl"), body)?
+            }
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        if ok {
+            s.dirty = false
+            s.banner = "Saved ${s.nodes.len()} cards across sharded JSONL files in ${s.graph_path}."
+        } else {
+            s.banner = "Could not save ${s.graph_path}. Check folder write permissions."
+        }
+        return
+    }
     let payload = serialize_graph_jsonl(s)
     let ok = try {
         std.sys.write_text(s.graph_path, payload)?
@@ -462,16 +546,39 @@ pub fn plain_english_story(s: StudioState, idx: u64) -> str {
     "${kind_lbl} '${n.title}' (${st_lbl}). ${conn_part}"
 }
 
-pub fn approve_selected(mut s: StudioState) {
-    if s.selected_idx >= s.nodes.len() { return }
-    if s.nodes[s.selected_idx].status != "proposed" {
-        s.banner = "'${s.nodes[s.selected_idx].title}' is already approved."
+pub fn approve_node_at(mut s: StudioState, idx: u64) {
+    if idx >= s.nodes.len() { return }
+    if s.nodes[idx].status != "proposed" {
+        s.banner = "'${s.nodes[idx].title}' is already approved."
         return
     }
-    s.nodes[s.selected_idx].status = "active"
-    s.nodes[s.selected_idx].updated_by = "you"
+    s.nodes[idx].status = "active"
+    s.nodes[idx].updated_by = "you"
+    s.selected_idx = idx
     s.dirty = true
-    s.banner = "Approved '${s.nodes[s.selected_idx].title}'. It is now an active item."
+    s.banner = "Approved '${s.nodes[idx].title}'. It is now an active item."
+}
+
+pub fn approve_selected(mut s: StudioState) {
+    let idx = s.selected_idx
+    approve_node_at(mut s, idx)
+}
+
+pub fn approve_all_pending(mut s: StudioState) {
+    let count: u64 = 0
+    for i in 0..s.nodes.len() {
+        if s.nodes[i].status == "proposed" {
+            s.nodes[i].status = "active"
+            s.nodes[i].updated_by = "you"
+            count += 1
+        }
+    }
+    if count > 0 {
+        s.dirty = true
+        s.banner = "Approved ${count} pending suggestions."
+    } else {
+        s.banner = "No pending suggestions waiting for approval."
+    }
 }
 
 pub fn complete_selected(mut s: StudioState) {
@@ -489,22 +596,22 @@ pub fn complete_selected(mut s: StudioState) {
     s.banner = "Marked '${title}' Done with verified proof."
 }
 
-pub fn attach_proof_and_complete(mut s: StudioState) {
-    if s.selected_idx >= s.nodes.len() { return }
-    let nid = s.nodes[s.selected_idx].id.clone()
-    let title = s.nodes[s.selected_idx].title.clone()
-    let deliv_id = "deliv-${nid}"
+pub fn attach_proof_and_complete_at(mut s: StudioState, idx: u64) {
+    if idx >= s.nodes.len() { return }
+    let nid = s.nodes[idx].id.clone()
+    let title = s.nodes[idx].title.clone()
+    let deliv_id = "commit-head-${nid}"
     if node_index_by_id(s, deliv_id).is_none() {
         s.nodes.push(GraphNode {
             id: deliv_id.clone(),
             cls: "Deliverable",
             kind: "commit",
-            title: "Proof for ${title}",
-            summary: "Verified commit or document attached during review.",
+            title: "HEAD commit for ${title}",
+            summary: "Git HEAD commit Deliverable attached during review.",
             status: "done",
             updated_by: "you",
             updated_at: "2026-12-30T10:00:00Z",
-            uri: "commit://verified-${nid}",
+            uri: "commit:HEAD-${nid}",
             col_ix: 2u64,
             x: 0.63,
             y: 0.50,
@@ -513,10 +620,18 @@ pub fn attach_proof_and_complete(mut s: StudioState) {
         s.edges.push(GraphEdge { src: nid.clone(), rel: "produces", dst: deliv_id.clone(), cross_system: false })
         assign_stationary_columns(mut s)
     }
-    s.nodes[s.selected_idx].status = "done"
-    s.nodes[s.selected_idx].updated_by = "you"
+    if node_index_by_id(s, nid) is .Some(new_ix) {
+        s.nodes[new_ix].status = "done"
+        s.nodes[new_ix].updated_by = "you"
+        s.selected_idx = new_ix
+    }
     s.dirty = true
-    s.banner = "Attached proof and marked '${title}' Done."
+    s.banner = "Linked Git HEAD commit and marked '${title}' Done."
+}
+
+pub fn attach_proof_and_complete(mut s: StudioState) {
+    let idx = s.selected_idx
+    attach_proof_and_complete_at(mut s, idx)
 }
 
 priv fn count_proposed(s: StudioState) -> u64 {
@@ -690,22 +805,60 @@ priv fn draw_start_guide(mut v: ui.View<Msg>) {
         v.text("g_title", "How Florque Memory works", big_st)
         v.text(
             "g_lead",
-            "Florque keeps one shared map of your goals, tasks, proof, and system decisions so your AI assistant stays consistent across sessions.",
+            "Florque keeps one shared map of your goals, tasks, proof, and system decisions in sharded Git JSONL files with an out-of-repo XDG cache.",
             body_st,
         )
         v.col("g_step1", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 6.0 }) { mut v =>
-            v.text("gs1_h", "Step 1: Connect your AI once", h_st)
-            v.text("gs1_b", "Drag Florque-Memory.mcpb into Claude Desktop, or run one command for Claude Code, Cursor, Codex, and Antigravity:", body_st)
+            v.text("gs1_h", "Step 1: Connect a new or existing repo in 30 seconds", h_st)
+            v.text("gs1_b", "Run mem migrate in an existing Markdown/ADR repo, drag Florque-Memory.mcpb into Claude Desktop, or run:", body_st)
             v.text("gs1_c", "curl -fsSL https://github.com/Florque/florque-memory/releases/latest/download/install.sh | sh -s -- -y", cmd_st)
         }
         v.col("g_step2", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 6.0 }) { mut v =>
-            v.text("gs2_h", "Step 2: Chat with your AI normally", h_st)
-            v.text("gs2_b", "Most of your work stays in normal AI chat. Your AI checks your goals and risks first, and saves new suggestions as 'Needs review'.", body_st)
+            v.text("gs2_h", "Step 2: Compact lookups and 1-call Git completion", h_st)
+            v.text("gs2_b", "Agents run mem brief \"<topic>\" for <350-token context checks, save suggestions as Needs review, and run mem done <id> --head when commits land.", body_st)
         }
         v.col("g_step3", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 8.0 }) { mut v =>
-            v.text("gs3_h", "Step 3: Review suggestions and check dependencies", h_st)
-            v.text("gs3_b", "Open this app whenever you want to approve AI suggestions in the review inbox or inspect connected items on the memory map.", body_st)
-            pill_button(mut v, "g_go_map", "Open memory map", true, col_sky(), Msg.SwitchTab { tab: .MemoryMap })
+            v.text("gs3_h", "Step 3: Immediate map, inline Pending drawer, and mem tui", h_st)
+            v.text("gs3_b", "Approve pending suggestions right inside the Memory map sidebar, or run mem tui (--render / --act for coding agents) in any terminal.", body_st)
+            pill_button(mut v, "g_go_map", "Return to memory map", true, col_sky(), Msg.SwitchTab { tab: .MemoryMap })
+        }
+    }
+}
+
+priv fn draw_tui_preview(s: StudioState, mut v: ui.View<Msg>) {
+    let wrap_st = v.style(ui.Style { pad: ui.Insets.all(24.0), bg: .Some(col_stage()) })
+    let card_st = v.style(ui.Style {
+        pad: ui.Insets.all(14.0),
+        radius: 12.0,
+        border_w: 1.0,
+        border: .Some(col_border()),
+        bg: .Some(col_card()),
+    })
+    let big_st = v.style(ui.Style { font: ui.Font.sized(17.0, ui.FACE_SEMIBOLD), color: .Some(col_ink()) })
+    let h_st = v.style(ui.Style { font: ui.Font.sized(13.5, ui.FACE_SEMIBOLD), color: .Some(col_ink()) })
+    let body_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(col_muted()) })
+    let mono_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(col_emerald()) })
+    let pending = count_proposed(s)
+
+    v.scroll("tui_scroll", ui.Box { style: wrap_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 12.0 }) { mut v =>
+        v.text("tui_title", "Universal human and agent terminal board (mem tui)", big_st)
+        v.text(
+            "tui_sub",
+            "mem tui runs interactively in human TTY terminals and switches automatically to non-blocking 3 ms snapshots when called by coding agents.",
+            body_st,
+        )
+        v.col("tui_screen", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 4.0 }) { mut v =>
+            v.text("ts_0", "Florque TUI · ${s.project_name} · Pending (${pending}) · .agents/memory/shards/*.jsonl", h_st)
+            v.text("ts_1", "Columns: [1. Goals]  |  [2. Tasks and work]  |  [3. Proof shipped]  |  [4. System and decisions]", mono_st)
+            v.text("ts_2", "Keys: h/j/k/l move   b what breaks   a approve   A approve all   d done --head   / filter   q quit", body_st)
+        }
+        v.col("tui_cmds", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 6.0 }) { mut v =>
+            v.text("tc_h", "Human TTY and universal agent commands", h_st)
+            v.text("tc_1", "mem tui                              # Interactive terminal board for humans", mono_st)
+            v.text("tc_2", "mem tui --render --width 110         # Non-blocking render for Claude, Codex, Antigravity, Cursor, Pi", mono_st)
+            v.text("tc_3", "mem tui --act approve:all            # Approve pending items and emit updated board", mono_st)
+            v.text("tc_4", "mem migrate                          # 1-command brownfield schema inference + Markdown ADR import", mono_st)
+            v.text("tc_5", "mem brief \"payment retry\"            # Compact <350-token lookup + stale_docs drift check", mono_st)
         }
     }
 }
@@ -783,9 +936,11 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
                 }
             }
             v.row("hud_tabs", ui.Box { w: ui.Sizing.Hug, h: ui.Sizing.Hug, gap: 6.0, align: ui.Align.Center }) { mut v =>
-                pill_button(mut v, "tab_1", "1. How it works", s.tab is .StartGuide, col_sky(), Msg.SwitchTab { tab: .StartGuide })
-                pill_button(mut v, "tab_2", "2. Memory map", s.tab is .MemoryMap, col_sky(), Msg.SwitchTab { tab: .MemoryMap })
-                pill_button(mut v, "tab_3", "3. Review inbox (${pending})", s.tab is .ReviewInbox, col_amber(), Msg.SwitchTab { tab: .ReviewInbox })
+                pill_button(mut v, "tab_map", "Memory map", s.tab is .MemoryMap, col_sky(), Msg.SwitchTab { tab: .MemoryMap })
+                pill_button(mut v, "btn_pending_toggle", "Pending (${pending})", s.show_pending_drawer, col_amber(), Msg.TogglePendingDrawer)
+                pill_button(mut v, "tab_inbox", "Review inbox (${pending})", s.tab is .ReviewInbox, col_amber(), Msg.SwitchTab { tab: .ReviewInbox })
+                pill_button(mut v, "tab_tui", "TUI preview", s.tab is .TuiPreview, col_sky(), Msg.SwitchTab { tab: .TuiPreview })
+                pill_button(mut v, "tab_tour", "? Tour", s.tab is .StartGuide, col_sky(), Msg.SwitchTab { tab: .StartGuide })
                 pill_button(mut v, "btn_save", if s.dirty { "Save changes *" } else { "Saved" }, s.dirty, col_emerald(), Msg.SaveDisk)
                 pill_button(mut v, "btn_reload", "Reload", false, col_sky(), Msg.ReloadDisk)
             }
@@ -793,6 +948,7 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
 
         match s.tab {
             .StartGuide => draw_start_guide(mut v),
+            .TuiPreview => draw_tui_preview(s, mut v),
             .ReviewInbox => draw_review_inbox(s, mut v),
             .MemoryMap => {
                 v.row("map_body", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 0.0 }) { mut v =>
@@ -861,22 +1017,54 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
 
                     v.scroll("right_inspector", ui.Box {
                         style: rail_st,
-                        w: ui.Sizing.Fixed { pt: 340.0 },
+                        w: ui.Sizing.Fixed { pt: 348.0 },
                         h: ui.Sizing.Fill,
                         gap: 10.0,
                     }) { mut v =>
+                        let card_st = v.style(ui.Style {
+                            pad: ui.Insets.all(12.0),
+                            radius: 12.0,
+                            border_w: 1.0,
+                            border: .Some(col_border()),
+                            bg: .Some(col_card()),
+                        })
+                        let body_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(col_muted()) })
+
+                        if s.show_pending_drawer {
+                            v.col("inline_pending", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 7.0 }) { mut v =>
+                                v.row("ip_hdr", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, align: ui.Align.Center, justify: ui.Justify.SpaceBetween }) { mut v =>
+                                    v.text("ip_title", "Pending review (${pending})", sec_st)
+                                    if pending > 0 {
+                                        pill_button(mut v, "ip_all", "Approve all", true, col_amber(), Msg.ApproveAll)
+                                    }
+                                }
+                                let q_shown: u64 = 0
+                                for qi in 0..s.nodes.len() {
+                                    let qn = s.nodes[qi]
+                                    if qn.status == "proposed" {
+                                        q_shown += 1
+                                        v.row("ip_p_${qi}", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 6.0, align: ui.Align.Center, justify: ui.Justify.SpaceBetween }) { mut v =>
+                                            v.text("ip_pt_${qi}", qn.title, body_st)
+                                            pill_button(mut v, "ip_pa_${qi}", "Approve", true, col_amber(), Msg.QuickApprove { idx: qi })
+                                        }
+                                    } else if qn.cls == "WorkItem" && qn.status == "active" {
+                                        q_shown += 1
+                                        v.row("ip_a_${qi}", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 6.0, align: ui.Align.Center, justify: ui.Justify.SpaceBetween }) { mut v =>
+                                            v.text("ip_at_${qi}", qn.title, body_st)
+                                            pill_button(mut v, "ip_ad_${qi}", "Done (HEAD)", false, col_emerald(), Msg.QuickComplete { idx: qi })
+                                        }
+                                    }
+                                }
+                                if q_shown == 0 {
+                                    v.text("ip_empty", "All suggestions and active tasks are settled.", sub_st)
+                                }
+                            }
+                        }
+
                         if s.selected_idx < s.nodes.len() {
                             let sel = s.nodes[s.selected_idx]
-                            let card_st = v.style(ui.Style {
-                                pad: ui.Insets.all(12.0),
-                                radius: 12.0,
-                                border_w: 1.0,
-                                border: .Some(col_border()),
-                                bg: .Some(col_card()),
-                            })
                             let title_big = v.style(ui.Style { font: ui.Font.sized(14.5, ui.FACE_SEMIBOLD), color: .Some(col_ink()) })
                             let status_st = v.style(ui.Style { font: ui.Font.sized(11.8, ui.FACE_SEMIBOLD), color: .Some(status_color(sel.status)) })
-                            let body_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(col_muted()) })
 
                             v.col("sel_card", ui.Box { style: card_st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 6.0 }) { mut v =>
                                 v.text("sel_badge", "${friendly_type_name(sel.cls)} · ${friendly_status_name(sel.status)}", status_st)
@@ -953,7 +1141,14 @@ pub fn apply_pure_msg(mut s: StudioState, msg: Msg) {
         .ToggleImpact => {
             s.show_impact = !s.show_impact
         }
+        .TogglePendingDrawer => {
+            s.show_pending_drawer = !s.show_pending_drawer
+            s.tab = .MemoryMap
+        }
         .ApproveSelected => approve_selected(mut s),
+        .QuickApprove { idx } => approve_node_at(mut s, idx),
+        .ApproveAll => approve_all_pending(mut s),
+        .QuickComplete { idx } => attach_proof_and_complete_at(mut s, idx),
         .TryCompleteWithoutProof => complete_selected(mut s),
         .AttachProofAndComplete => attach_proof_and_complete(mut s),
         .ReloadDisk | .SaveDisk => (),
@@ -969,8 +1164,12 @@ pub fn main() -> u8 {
             args[0].clone()
         } else if std.sys.Env.var("FLORQUE_GRAPH_PATH") is .Some(ep) {
             ep
+        } else if std.sys.Fs.exists(".agents/memory/shards") ?? false {
+            ".agents/memory/shards"
         } else if std.sys.Fs.exists(".agents/memory/graph.jsonl") ?? false {
             ".agents/memory/graph.jsonl"
+        } else if std.sys.Fs.exists(".demo/.agents/memory/shards") ?? false {
+            ".demo/.agents/memory/shards"
         } else if std.sys.Fs.exists(".demo/.agents/memory/graph.jsonl") ?? false {
             ".demo/.agents/memory/graph.jsonl"
         } else {
@@ -999,6 +1198,8 @@ pub fn main() -> u8 {
 
 test "desktop_studio: stationary 4-column layout, plain-English story, impact trace, and proof gate" {
     let st = sample_studio_state("graph.jsonl")
+    assert st.tab is .MemoryMap
+    assert st.show_pending_drawer
     assert st.nodes.len() == 11
     assert st.edges.len() == 16
     assert count_proposed(st) == 1

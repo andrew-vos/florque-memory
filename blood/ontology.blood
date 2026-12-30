@@ -1434,8 +1434,9 @@ pub fn load_ontology_spec(spec: str, base_dir: str) -> Ontology needs { std.sys.
         return load_ontology_file(spec)?
     }
     let candidates: Vec<str> = [
-        std.path.join(base_dir, "${spec}_linkml.yaml"),
-        std.path.join(base_dir, "${spec}.yaml"),
+        std.path.normalize(std.path.join(base_dir, spec)),
+        std.path.normalize(std.path.join(base_dir, "${spec}_linkml.yaml")),
+        std.path.normalize(std.path.join(base_dir, "${spec}.yaml")),
         "ontologies/${spec}_linkml.yaml",
         "ontologies/${spec}.yaml",
         "../ontologies/${spec}_linkml.yaml",
@@ -1898,15 +1899,15 @@ pub fn load_project_file(manifest_path: str) -> (Ontology, Option<str>) needs { 
 
     let db_override: Option<str> = if y_find_key(entries, "store") is .Some(st_id) {
         let sts = y_scalar_str(doc, st_id).trim()
-        if sts.is_empty() { .None } else { .Some(std.path.join(mdir, sts)) }
+        if sts.is_empty() { .None } else { .Some(std.path.normalize(std.path.join(mdir, sts))) }
     } else if y_find_key(entries, "db") is .Some(db_id) {
         let dbs = y_scalar_str(doc, db_id).trim()
         if dbs.is_empty() {
             .None
         } else if dbs.ends_with(".lbdb") {
-            .Some(std.path.join(mdir, "${dbs[0..dbs.len() - 5u64]}.jsonl"))
+            .Some(std.path.normalize(std.path.join(mdir, "${dbs[0..dbs.len() - 5u64]}.jsonl")))
         } else {
-            .Some(std.path.join(mdir, dbs))
+            .Some(std.path.normalize(std.path.join(mdir, dbs)))
         }
     } else {
         .None
@@ -1947,8 +1948,8 @@ pub fn load_project_file(manifest_path: str) -> (Ontology, Option<str>) needs { 
             []
         } else {
             let bpath_cands: Vec<str> = [
+                std.path.normalize(std.path.join(mdir, bspec)),
                 bspec.clone(),
-                std.path.join(mdir, bspec),
                 "ontologies/bridges/${bspec}.yaml",
                 "../ontologies/bridges/${bspec}.yaml",
             ]

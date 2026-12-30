@@ -196,7 +196,7 @@ classes:
 "#
 
 test "hermetic MemFs workflow: remember, rules, edge props, link, context, search, validate" {
-    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty } {
         let ont = parse_ontology_yaml(MINI_WORKGRAPH_YAML)?
         let store = GraphStore.open("/mem/workgraph.json", ont, false)?
         let eng = OntologyEngine { ontology: ont, store, actor: .Some("agent-blood") }
@@ -365,7 +365,7 @@ test "friendly zero-LinkML schema syntax, embedded presets, and schema_diff_json
         assert lite.name == "workgraph_lite"
         assert lite.root == .Some("Project")
         assert lite.containment == .Some("part_of")
-        assert lite.concrete_classes().len() == 4u64
+        assert lite.concrete_classes().len() == 5u64
         assert !lite.schema_hash.is_empty()
 
         // Verify all embedded single-binary starter presets parse with zero external files
@@ -550,14 +550,14 @@ types:
 }
 
 test "progressive draft validation, out-of-order remember-batch, and hybrid search RRF" {
-    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty } {
         let ont = parse_ontology_yaml(MINI_WORKGRAPH_YAML)?
         let store = GraphStore.open(":memory:", ont, false)?
         let eng = OntologyEngine { ontology: ont, store, actor: .Some("agent-x") }
 
         let _ = eng.remember_json(
             "Project",
-            std.json.Value.parse(r#"{"id":"proj-1","title":"Resilient Storage","summary":"SQLite failover architecture"}"#)?,
+            std.json.Value.parse(r#"{"id":"proj-1","title":"Resilient Storage","summary":"Postgres failover architecture"}"#)?,
         )?
 
         // 1. Progressive `--draft`: initiative missing `serves` is accepted as `proposed` with warnings!
@@ -587,7 +587,7 @@ test "progressive draft validation, out-of-order remember-batch, and hybrid sear
         )?
         let batch_ok = eng.remember_batch_json(
             std.json.Value.parse(r#"[
-                {"class":"WorkItem","id":"task-b1","title":"Implement retry jitter","summary":"Handles transient SQLite busy locks","kind":"task","status":"done","part_of":"init-draft","produces":["deliv-b1"]},
+                {"class":"WorkItem","id":"task-b1","title":"Implement retry jitter","summary":"Handles transient Postgres busy locks","kind":"task","status":"done","part_of":"init-draft","produces":["deliv-b1"]},
                 {"class":"Deliverable","id":"deliv-b1","title":"PR #42","summary":"Retry implementation","kind":"commit","uri":"pr://42","part_of":"proj-1"}
             ]"#)?,
             false,
@@ -605,7 +605,7 @@ test "progressive draft validation, out-of-order remember-batch, and hybrid sear
         assert bad_batch.is_err()
         assert eng.store.get_node("deliv-ghost").is_none()
 
-        // 3. Hybrid search: stemmed "retries" -> "retry", concept "database" -> "SQLite", and `--explain`
+        // 3. Hybrid search: stemmed "retries" -> "retry", concept "database" -> "Postgres", and `--explain`
         let explained = eng.search_with_options_json(
             "database retries",
             .None,
@@ -620,7 +620,7 @@ test "progressive draft validation, out-of-order remember-batch, and hybrid sear
 }
 
 test "installer, doctor --fix, MCP configure_memory_space, and HTTP OpenAPI / Studio routes" {
-    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty } {
         // 1. Zero-Python workspace installer + doctor (standalone domain preset + bridged work+domain preset)
         let inst_out = run_install_workspace("/mem/ws", .Some("story_worldbuilding"), .None)?
         assert inst_out.contains("\"status\": \"success\"")
@@ -670,10 +670,9 @@ test "installer, doctor --fix, MCP configure_memory_space, and HTTP OpenAPI / St
         // 3. HTTP Studio + ChatGPT Custom GPT OpenAPI 3.1 + Bearer auth
         let studio_resp = route_http_request(mut eng, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", "http://127.0.0.1:8420", .Some("secret-tok"))
         assert studio_resp.starts_with("HTTP/1.1 200 OK")
-        assert studio_resp.contains("1. Start and install")
-        assert studio_resp.contains("2. Memory map")
-        assert studio_resp.contains("3. Review inbox")
-        assert studio_resp.contains("How it works")
+        assert studio_resp.contains("Memory map")
+        assert studio_resp.contains("Review inbox")
+        assert studio_resp.contains("TUI preview")
 
         let oa_resp = route_http_request(mut eng, "GET /openapi.json HTTP/1.1\r\nHost: localhost\r\n\r\n", "http://127.0.0.1:8420", .Some("secret-tok"))
         assert oa_resp.starts_with("HTTP/1.1 200 OK")
@@ -696,5 +695,171 @@ test "installer, doctor --fix, MCP configure_memory_space, and HTTP OpenAPI / St
         )
         assert authed_create.starts_with("HTTP/1.1 200 OK")
         assert authed_create.contains("\"show-1\"")
+    }
+}
+
+test "sharded Git JSONL store, out-of-repo XDG .fidx cache, and per-shard 3-way merge driver" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty } {
+        let ont = parse_ontology_yaml(EMBEDDED_WORKGRAPH_LITE_YAML)?
+        let store = GraphStore.open("/mem/repo/.agents/memory/shards", ont, false)?
+        let eng = OntologyEngine { ontology: ont.clone(), store, actor: .Some("dev-a") }
+
+        let _ = eng.remember_batch_json(
+            std.json.Value.parse(r#"[
+                {"class":"Project","id":"proj-1","title":"Sharded Project","summary":"Git-sharded JSONL test","status":"active"},
+                {"class":"Goal","id":"goal-1","title":"Zero Merge Conflicts","summary":"Per-class JSONL files","part_of":"proj-1","status":"active"},
+                {"class":"WorkItem","id":"task-1","title":"Shard flush","summary":"Writes separate class files and out-of-repo fidx","part_of":"proj-1","serves":["goal-1"],"status":"active"}
+            ]"#)?,
+            false,
+        )?
+
+        // Verify separate per-class shard files exist and ZERO cache files exist inside `.agents/memory`!
+        assert std.sys.Fs.exists("/mem/repo/.agents/memory/shards/_meta.json")?
+        assert std.sys.Fs.exists("/mem/repo/.agents/memory/shards/Project.jsonl")?
+        assert std.sys.Fs.exists("/mem/repo/.agents/memory/shards/Goal.jsonl")?
+        assert std.sys.Fs.exists("/mem/repo/.agents/memory/shards/WorkItem.jsonl")?
+        assert std.sys.Fs.exists("/mem/repo/.agents/memory/shards/_edges.jsonl")?
+
+        let shard_entries = std.sys.Fs.list("/mem/repo/.agents/memory/shards")?
+        for de in shard_entries {
+            assert !de.name.contains("fidx")
+            assert !de.name.contains("cache")
+        }
+
+        // First search builds out-of-repo `/tmp/florque-memory-cache/<xxh64>.fidx`, second search hits it!
+        let s1 = eng.search_json("sharded merge", .None, 5u64, false)?
+        assert s1.contains("\"task-1\"")
+        let expected_fidx = xdg_cache_path_for_store("/mem/repo/.agents/memory/shards", ".fidx")
+        assert std.sys.Fs.exists(expected_fidx)?
+        let s2 = eng.search_json("sharded merge", .None, 5u64, false)?
+        assert s2.contains("\"task-1\"")
+
+        // Reopen sharded store from disk and verify round-trip parity
+        let reopened = GraphStore.open("/mem/repo/.agents/memory/shards", ont, true)?
+        assert reopened.nodes.len() == 3u64
+        assert reopened.edges.len() == 3u64
+
+        // Per-shard 3-way merge driver on `WorkItem.jsonl` directly
+        std.sys.Fs.make_dir_all("/mem/m")?
+        let base_wi = std.sys.Fs.read_text("/mem/repo/.agents/memory/shards/WorkItem.jsonl")?
+        std.sys.Fs.write_atomic("/mem/m/base_WorkItem.jsonl", base_wi)?
+        std.sys.Fs.write_atomic("/mem/m/ours_WorkItem.jsonl", "${base_wi}{\"_type\":\"node\",\"class\":\"WorkItem\",\"id\":\"task-2\",\"props\":{\"id\":\"task-2\",\"kind\":\"task\",\"status\":\"proposed\",\"summary\":\"Branch A\",\"title\":\"Task Two\"}}\n")?
+        std.sys.Fs.write_atomic("/mem/m/theirs_WorkItem.jsonl", "${base_wi}{\"_type\":\"node\",\"class\":\"WorkItem\",\"id\":\"task-3\",\"props\":{\"id\":\"task-3\",\"kind\":\"bug\",\"status\":\"proposed\",\"summary\":\"Branch B\",\"title\":\"Task Three\"}}\n")?
+
+        let sm_out = run_merge_driver_files(ont, "/mem/m/base_WorkItem.jsonl", "/mem/m/ours_WorkItem.jsonl", "/mem/m/theirs_WorkItem.jsonl")?
+        assert sm_out.contains("\"nodes\": 3")
+        let merged_wi = std.sys.Fs.read_text("/mem/m/ours_WorkItem.jsonl")?
+        assert !merged_wi.contains("\"_type\":\"meta\"")
+        assert merged_wi.contains("\"task-2\"")
+        assert merged_wi.contains("\"task-3\"")
+    }
+}
+
+test "brownfield Defold game infer-domain, 1-command migrate, Markdown link import, and stale_docs drift" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty } {
+        std.sys.Fs.make_dir_all("/mem/hushwood/docs/adr")?
+        std.sys.Fs.write_atomic("/mem/hushwood/game.project", "[project]\ntitle = Hushwood\n")?
+        std.sys.Fs.write_atomic("/mem/hushwood/main.collection", "name: \"main\"\n")?
+        std.sys.Fs.write_atomic(
+            "/mem/hushwood/GLOSSARY.md",
+            "# Glossary\n\n## Save Store\nPersists player slots and serialized world state tables.\n\n## Inventory\nManages 32 backpack item slots and crafting stacks.\n",
+        )?
+        std.sys.Fs.write_atomic(
+            "/mem/hushwood/docs/adr/007-save-version.md",
+            "# ADR-007: Bump save_version on inventory changes\n\nStatus: Accepted\n\nWhenever Inventory layout changes, bump `save_version` in Save Store before shipping. See [Glossary](../../GLOSSARY.md).\n",
+        )?
+        std.sys.Fs.write_atomic(
+            "/mem/hushwood/PLAN.md",
+            "# Milestone Plan\n\nExpand [[Inventory]] capacity safely under [ADR-007](docs/adr/007-save-version.md).\n",
+        )?
+
+        let mig_out = run_migrate_brownfield_json("/mem/hushwood")?
+        assert mig_out.contains("\"profile\": \"game_architecture\"")
+        assert mig_out.contains("\"term-save-store\"")
+        assert mig_out.contains("\"term-inventory\"")
+        assert mig_out.contains("\"adr-007-save-version\"")
+        assert std.sys.Fs.exists("/mem/hushwood/.agents/memory/shards/_meta.json")?
+
+        let (ont, _) = load_project_file("/mem/hushwood/.agents/memory/project.yaml")?
+        let st = GraphStore.open("/mem/hushwood/.agents/memory/shards", ont, true)?
+        let eng = OntologyEngine { ontology: ont, store: st }
+
+        // Compact `<350`-token `brief` finds Save Store & ADR-007 with zero stale docs initially
+        let brief1 = eng.brief_json("inventory save version", 5u64, "/mem/hushwood")?
+        assert brief1.contains("\"adr-007-save-version\"")
+        assert !brief1.contains("\"stale_docs\"")
+
+        // Edit `007-save-version.md` on disk -> `brief` and `doctor` immediately surface `stale_docs`!
+        std.sys.Fs.write_atomic(
+            "/mem/hushwood/docs/adr/007-save-version.md",
+            "# ADR-007: Updated save format v3\n\nStatus: Accepted\n\nChanged on disk after import.\n",
+        )?
+        let brief2 = eng.brief_json("inventory save version", 5u64, "/mem/hushwood")?
+        assert brief2.contains("\"stale_docs\"")
+        assert brief2.contains("\"modified_since_import\"")
+
+        let doc_chk = run_doctor_json("/mem/hushwood", false)?
+        assert doc_chk.contains("\"stale_docs\"")
+    }
+}
+
+test "zero-GUI lifecycle (pending, approve, done --head) and universal non-blocking TUI (--render, --act, MCP)" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty } {
+        // Seed a fake `.git` directory so pure-Blood `resolve_git_head_commit` resolves HEAD without subprocesses
+        std.sys.Fs.make_dir_all("/mem/app/.git/refs/heads")?
+        std.sys.Fs.make_dir_all("/mem/app/.git/logs")?
+        std.sys.Fs.write_atomic("/mem/app/.git/HEAD", "ref: refs/heads/develop\n")?
+        std.sys.Fs.write_atomic("/mem/app/.git/refs/heads/develop", "0ae7e1989f87396760d2e187f88f9140465a63f1\n")?
+        std.sys.Fs.write_atomic("/mem/app/.git/logs/HEAD", "0000 0ae7e198 dev <d@x> 1700000000 +0000\tcommit: Add retry circuit breaker\n")?
+
+        let ont = parse_ontology_yaml(EMBEDDED_WORKGRAPH_LITE_YAML)?
+        let store = GraphStore.open("/mem/app/.agents/memory/shards", ont, false)?
+        let eng = OntologyEngine { ontology: ont, store, actor: .Some("claude-code") }
+
+        let _ = eng.remember_json(
+            "Project",
+            std.json.Value.parse(r#"{"id":"proj-app","title":"App Core","summary":"Core service","status":"active"}"#)?,
+        )?
+        // Notice `kind` omitted on `WorkItem`: low-ceremony default `kind="task"` applies automatically!
+        let _ = eng.remember_with_mode_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"wi-1","title":"Add retry circuit breaker","summary":"Protect webhook worker","part_of":"proj-app"}"#)?,
+            true,
+        )?
+
+        let pend1 = eng.pending_json()
+        assert pend1.contains("\"pending_count\": 1")
+        assert pend1.contains("\"wi-1\"")
+
+        // Render non-blocking TUI board and drive it via `--act` + MCP `tui_act`!
+        let screen1 = run_tui_nonblocking(
+            mut eng,
+            ["select:wi-1", "blast"],
+            TuiRenderOpts { width: 108u64, use_ansi: false, as_json: false },
+            "/mem/app",
+        )
+        assert screen1.contains("Florque TUI")
+        assert screen1.contains("1. Goals")
+        assert screen1.contains("2. Tasks & work")
+        assert screen1.contains("Pending: 1")
+        assert screen1.contains("Impact: ON")
+
+        // Approve `wi-1` right through MCP `tui_act`!
+        let mcp_tui = handle_mcp_jsonrpc_line(
+            mut eng,
+            r#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"tui_act","arguments":{"action":"approve:wi-1","width":100}}}"#,
+        )
+        assert mcp_tui.is_some()
+        if mcp_tui is .Some(mt) {
+            assert mt.contains("\"isError\":false")
+            assert mt.contains("pending_count")
+        }
+        assert eng.pending_json().contains("\"pending_count\": 0")
+
+        // Complete `wi-1` in one call using Git HEAD commit (`mem done wi-1 --head`)!
+        let done_out = eng.done_work_item_json("wi-1", .None, true, "/mem/app")?
+        assert done_out.contains("\"commit-0ae7e198\"")
+        assert done_out.contains("\"commit:0ae7e1989f87\"")
+        assert eng.validate_json().contains("\"valid\": true")
     }
 }

@@ -1,0 +1,669 @@
+/// Universal Human + Agent Terminal UI (`mem tui`, `tui_render`, `tui_act`).
+/// - Interactive TTY Mode (real human terminal with no `--render`/`--act`/`--keys`/`--json` flags):
+///   raw `/dev/tty` keypress loop (`h/j/k/l`, arrows, `b` impact, `a` approve, `A` approve all,
+///   `d` mark done from Git HEAD, `/` filter, `1/2/3` views, `r` reload, `q` quit).
+/// - Agent-Safe Non-Blocking Mode (auto-engaged whenever `!Stdio.is_tty(0) || !Stdio.is_tty(1)` or when
+///   `--render` / `--act` / `--keys` / `--json` / `--plain` is passed): persists cursor/filter/impact
+///   state in out-of-repo XDG cache (`<xxh64>.tui.json`), renders the 4-column Unicode board in ~2 ms,
+///   and exits `0` immediately so Claude Code, Codex, Antigravity, Cursor, Pi, and OpenCode never hang.
+namespace florque_memory
+
+pub struct TuiSessionState {
+    pub selected_id: str = ""
+    pub col_idx: u64 = 0u64
+    pub row_idx: u64 = 0u64
+    pub blast_on: bool = false
+    pub filter_query: str = ""
+    pub tab: str = "map"
+    pub last_notice: str = ""
+}
+
+priv fn tui_node_column(ont: Ontology, n: StoredNode) -> u64 {
+    if n.cls == "Goal" { return 0u64 }
+    if n.cls == "Deliverable" { return 2u64 }
+    if n.cls == "WorkItem" || n.cls == "Project" { return 1u64 }
+    if ont.find_class_exact(n.cls) is .Some(cdef) {
+        if cdef.branch == "goals" { return 0u64 }
+        if cdef.branch == "execution" { return 1u64 }
+    }
+    3u64
+}
+
+priv fn tui_node_title(n: StoredNode) -> str {
+    if n.props.get_view("title") is .Some(tv) { return tv.as_text() }
+    if n.props.get_view("name") is .Some(nv) { return nv.as_text() }
+    n.id.clone()
+}
+
+priv fn tui_node_status(n: StoredNode) -> str {
+    if n.props.get_view("status") is .Some(sv) { return sv.as_text() }
+    "active"
+}
+
+priv fn tui_status_badge(n: StoredNode) -> str {
+    let st = tui_node_status(n)
+    if st == "proposed" { return "[?]" }
+    if st == "done" || st == "accepted" || st == "resolved" { return "[v]" }
+    if n.cls.contains("Finding") { return "[!]" }
+    "[*]"
+}
+
+priv fn tui_short_type(cls_name: str) -> str {
+    if cls_name.starts_with("dom_") {
+        return cls_name[4..cls_name.len()].clone()
+    }
+    cls_name.clone()
+}
+
+priv fn pad_or_trunc_ascii(s: str, width: u64) -> str {
+    if width == 0u64 { return "" }
+    let clean = collapse_ws(s)
+    // Count Unicode scalar chars so multi-byte characters align cleanly
+    let char_cnt: u64 = 0u64
+    for _ in clean.chars() { char_cnt += 1u64 }
+    if char_cnt > width {
+        if width <= 2u64 {
+            let bcut = clean.floor_char_boundary(width)
+            return clean[0..bcut].clone()
+        }
+        let out = ""
+        let keep = width - 2u64
+        let idx: u64 = 0u64
+        for byte_pos in 0..clean.len() {
+            if clean.is_char_boundary(byte_pos) {
+                if idx == keep {
+                    out.push(clean[0..byte_pos])
+                    out.push("..")
+                    return out
+                }
+                idx += 1u64
+            }
+        }
+        return clean
+    }
+    let out = clean
+    let pad_n = width - char_cnt
+    for _ in 0..pad_n { out.push(" ") }
+    out
+}
+
+priv fn repeat_str(piece: str, count: u64) -> str {
+    let out = ""
+    for _ in 0..count { out.push(piece) }
+    out
+}
+
+priv fn load_tui_session(store_path: str) -> TuiSessionState needs { std.sys.Fs, std.sys.Env } {
+    if store_path == ":memory:" { return TuiSessionState {} }
+    let p = xdg_cache_path_for_store(store_path, ".tui.json")
+    if !(std.sys.Fs.exists(p) ?? false) { return TuiSessionState {} }
+    let raw_opt: Option<str> = try std.sys.Fs.read_text(p)
+    let .Some(raw) = raw_opt else { return TuiSessionState {} }
+    let val = std.json.Value.parse(raw) ?? .Null
+    if !val.is_object() { return TuiSessionState {} }
+    TuiSessionState {
+        selected_id: if val.get_view("selected_id") is .Some(v) { v.as_str() ?? "" } else { "" },
+        col_idx: if val.get_view("col_idx") is .Some(v) { v.as_u64() ?? 0u64 } else { 0u64 },
+        row_idx: if val.get_view("row_idx") is .Some(v) { v.as_u64() ?? 0u64 } else { 0u64 },
+        blast_on: if val.get_view("blast_on") is .Some(v) { v.as_bool() ?? false } else { false },
+        filter_query: if val.get_view("filter_query") is .Some(v) { v.as_str() ?? "" } else { "" },
+        tab: if val.get_view("tab") is .Some(v) { v.as_str() ?? "map" } else { "map" },
+        last_notice: "",
+    }
+}
+
+priv fn save_tui_session(store_path: str, st: TuiSessionState) needs { std.sys.Fs, std.sys.Env } {
+    if store_path == ":memory:" { return }
+    let cdir = xdg_cache_dir()
+    std.sys.Fs.make_dir_all(cdir) ?? ()
+    let p = xdg_cache_path_for_store(store_path, ".tui.json")
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("selected_id", st.selected_id)
+    w.field_u64("col_idx", st.col_idx)
+    w.field_u64("row_idx", st.row_idx)
+    w.field_bool("blast_on", st.blast_on)
+    w.field_str("filter_query", st.filter_query)
+    w.field_str("tab", st.tab)
+    w.end_object()
+    let bytes: [u8] = std.json.Writer.finish(move w)
+    std.sys.Fs.write_atomic(p, bytes) ?? ()
+}
+
+priv fn build_tui_columns(eng: OntologyEngine, filter_q: str) -> Vec<Vec<StoredNode>> {
+    let cols: Vec<Vec<StoredNode>> = [[], [], [], []]
+    let qlow = ascii_lower(filter_q.trim())
+    for n in eng.store.nodes {
+        if tui_node_status(n) != "archived" {
+            let matches = if qlow.is_empty() {
+                true
+            } else {
+                let hay = ascii_lower("${n.id} ${n.cls} ${tui_node_title(n)} ${tui_node_status(n)}")
+                hay.contains(qlow)
+            }
+            if matches {
+                let ci = tui_node_column(eng.ontology, n)
+                cols[ci].push(n.clone())
+            }
+        }
+    }
+    cols
+}
+
+priv fn sync_tui_cursor(cols: Vec<Vec<StoredNode>>, mut st: TuiSessionState) {
+    if !st.selected_id.is_empty() {
+        for ci in 0..4u64 {
+            for ri in 0..cols[ci].len() {
+                if cols[ci][ri].id == st.selected_id {
+                    st.col_idx = ci
+                    st.row_idx = ri
+                    return
+                }
+            }
+        }
+    }
+    for offset in 0..4u64 {
+        let ci = (st.col_idx + offset) % 4u64
+        if !cols[ci].is_empty() {
+            st.col_idx = ci
+            if st.row_idx >= cols[ci].len() {
+                st.row_idx = cols[ci].len() - 1u64
+            }
+            st.selected_id = cols[ci][st.row_idx].id.clone()
+            return
+        }
+    }
+    st.selected_id = ""
+    st.col_idx = 0u64
+    st.row_idx = 0u64
+}
+
+pub fn compute_blast_ids(eng: OntologyEngine, root_id: str) -> Vec<str> {
+    if root_id.is_empty() { return [] }
+    let cont_rel = eng.containment_rel() ?? "PART_OF"
+    let impacted: Vec<str> = [root_id.clone()]
+    let frontier: Vec<str> = [root_id.clone()]
+    for _ in 0..4u64 {
+        if frontier.is_empty() { break }
+        let next_f: Vec<str> = []
+        for e in eng.store.edges {
+            if e.rel != cont_rel {
+                if vec_contains_str(frontier, e.src) && !vec_contains_str(impacted, e.dst) {
+                    impacted.push(e.dst.clone())
+                    next_f.push(e.dst.clone())
+                } else if vec_contains_str(frontier, e.dst) && !vec_contains_str(impacted, e.src) {
+                    impacted.push(e.src.clone())
+                    next_f.push(e.src.clone())
+                }
+            }
+        }
+        frontier = next_f
+    }
+    impacted
+}
+
+/// Applies one `--act <op>` command (navigation, blast toggle, filter, approve, or Git-HEAD done)
+/// to `eng` and `st`.
+pub fn apply_tui_action(
+    mut eng: OntologyEngine,
+    mut st: TuiSessionState,
+    action_raw: str,
+    repo_dir: str,
+) needs { std.sys.Fs, std.sys.Clock } {
+    let act = action_raw.trim()
+    if act.is_empty() { return }
+
+    let cols = build_tui_columns(eng, st.filter_query)
+    sync_tui_cursor(cols, mut st)
+
+    if act == "blast" {
+        st.blast_on = !st.blast_on
+        st.last_notice = if st.blast_on { "Impact highlight enabled." } else { "Impact highlight turned off." }
+    } else if act == "blast:on" {
+        st.blast_on = true
+        st.last_notice = "Impact highlight enabled."
+    } else if act == "blast:off" {
+        st.blast_on = false
+        st.last_notice = "Impact highlight turned off."
+    } else if act == "clear" {
+        st.filter_query = ""
+        st.last_notice = "Cleared search filter."
+    } else if act.starts_with("filter:") {
+        st.filter_query = act[7..act.len()].trim()
+        st.selected_id = ""
+        st.last_notice = "Filter set to '${st.filter_query}'."
+    } else if act.starts_with("tab:") {
+        let t = ascii_lower(act[4..act.len()].trim())
+        if t == "map" || t == "pending" || t == "context" {
+            st.tab = t.clone()
+            st.last_notice = "Switched view to ${t}."
+        }
+    } else if act.starts_with("select:") {
+        let wanted = act[7..act.len()].trim()
+        for ci in 0..4u64 {
+            for ri in 0..cols[ci].len() {
+                if cols[ci][ri].id == wanted {
+                    st.col_idx = ci
+                    st.row_idx = ri
+                    st.selected_id = wanted.clone()
+                    st.last_notice = "Selected ${wanted}."
+                    return
+                }
+            }
+        }
+        st.last_notice = "Card '${wanted}' not found in current view."
+    } else if act == "move:down" || act == "j" {
+        if !cols[st.col_idx].is_empty() && st.row_idx + 1u64 < cols[st.col_idx].len() {
+            st.row_idx += 1u64
+            st.selected_id = cols[st.col_idx][st.row_idx].id.clone()
+        }
+    } else if act == "move:up" || act == "k" {
+        if !cols[st.col_idx].is_empty() && st.row_idx > 0u64 {
+            st.row_idx -= 1u64
+            st.selected_id = cols[st.col_idx][st.row_idx].id.clone()
+        }
+    } else if act == "move:right" || act == "l" {
+        for step in 1..=3u64 {
+            let nci = (st.col_idx + step) % 4u64
+            if !cols[nci].is_empty() {
+                st.col_idx = nci
+                if st.row_idx >= cols[nci].len() { st.row_idx = cols[nci].len() - 1u64 }
+                st.selected_id = cols[nci][st.row_idx].id.clone()
+                return
+            }
+        }
+    } else if act == "move:left" || act == "h" {
+        for step in 1..=3u64 {
+            let nci = (st.col_idx + 4u64 - step) % 4u64
+            if !cols[nci].is_empty() {
+                st.col_idx = nci
+                if st.row_idx >= cols[nci].len() { st.row_idx = cols[nci].len() - 1u64 }
+                st.selected_id = cols[nci][st.row_idx].id.clone()
+                return
+            }
+        }
+    } else if act == "approve:all" || act == "A" {
+        match try eng.approve_json(.None, true) {
+            .Ok(_) => st.last_notice = "Approved all ready proposed cards.",
+            .Err(e) => st.last_notice = e.message,
+        }
+    } else if act == "approve" || act == "a" || act.starts_with("approve:") {
+        let target_id = if act.starts_with("approve:") {
+            act[8..act.len()].trim()
+        } else {
+            st.selected_id.clone()
+        }
+        if target_id.is_empty() {
+            st.last_notice = "No card selected to approve."
+        } else {
+            match try eng.approve_json(.Some(target_id.clone()), false) {
+                .Ok(_) => st.last_notice = "Approved ${target_id} (proposed -> active).",
+                .Err(e) => st.last_notice = e.message,
+            }
+        }
+    } else if act == "done" || act == "d" || act.starts_with("done:") {
+        let target_id = if act.starts_with("done:") {
+            act[5..act.len()].trim()
+        } else {
+            st.selected_id.clone()
+        }
+        if target_id.is_empty() {
+            st.last_notice = "No card selected to complete."
+        } else {
+            match try eng.done_work_item_json(target_id, .None, true, repo_dir) {
+                .Ok(_) => st.last_notice = "Marked ${target_id} done with Git HEAD proof.",
+                .Err(e) => st.last_notice = e.message,
+            }
+        }
+    }
+}
+
+/// Renders the 4-column Unicode box-drawing TUI board (`Goals | Tasks & Work | Proof | System & Decisions`),
+/// pending review queue, or selected card context inspector.
+pub fn render_tui_screen(
+    eng: OntologyEngine,
+    mut st: TuiSessionState,
+    total_width: u64,
+    use_ansi: bool,
+    repo_dir: str,
+) -> (str, u64, Vec<str>) needs { std.sys.Fs } {
+    let w_clamped = std.num.clamp<u64>(total_width, 76u64, 180u64)
+    let cols = build_tui_columns(eng, st.filter_query)
+    sync_tui_cursor(cols, mut st)
+
+    let pending_cnt: u64 = 0u64
+    for n in eng.store.nodes {
+        if tui_node_status(n) == "proposed" { pending_cnt += 1u64 }
+    }
+    let blast_ids = if st.blast_on && !st.selected_id.is_empty() {
+        compute_blast_ids(eng, st.selected_id)
+    } else {
+        []
+    }
+
+    let c_bold = if use_ansi { "\x1b[1m" } else { "" }
+    let c_cyan = if use_ansi { "\x1b[36m" } else { "" }
+    let c_yel = if use_ansi { "\x1b[33m" } else { "" }
+    let c_grn = if use_ansi { "\x1b[32m" } else { "" }
+    let c_dim = if use_ansi { "\x1b[2m" } else { "" }
+    let c_rst = if use_ansi { "\x1b[0m" } else { "" }
+
+    let inner_total = w_clamped - 2u64
+    let lines: Vec<str> = []
+
+    let filter_disp = if st.filter_query.is_empty() { "none" } else { st.filter_query.clone() }
+    let impact_disp = if st.blast_on { "ON (${blast_ids.len()})" } else { "off" }
+    let hdr_txt = " Florque TUI [${st.tab}] | ${eng.ontology.name} (${eng.store.nodes.len()} cards) | Pending: ${pending_cnt} | Impact: ${impact_disp} | Filter: ${filter_disp}"
+    lines.push("╭${repeat_str("─", inner_total)}╮")
+    lines.push("│${c_bold}${pad_or_trunc_ascii(hdr_txt, inner_total)}${c_rst}│")
+    lines.push("├${repeat_str("─", inner_total)}┤")
+
+    if st.tab == "pending" {
+        let p_hdr = " Pending review inbox (? = proposed draft waiting for approval)"
+        lines.push("│${c_yel}${pad_or_trunc_ascii(p_hdr, inner_total)}${c_rst}│")
+        let shown: u64 = 0u64
+        for n in eng.store.nodes {
+            if tui_node_status(n) == "proposed" {
+                let mark = if n.id == st.selected_id { ">" } else { " " }
+                let row = " ${mark} [?] ${n.id} (${tui_short_type(n.cls)}) : ${tui_node_title(n)}"
+                lines.push("│${pad_or_trunc_ascii(row, inner_total)}│")
+                shown += 1u64
+            }
+        }
+        if shown == 0u64 {
+            lines.push("│${pad_or_trunc_ascii("   No proposed drafts waiting for approval.", inner_total)}│")
+        }
+    } else if st.tab == "context" && !st.selected_id.is_empty() {
+        let c_hdr = " Full context for ${st.selected_id}"
+        lines.push("│${c_cyan}${pad_or_trunc_ascii(c_hdr, inner_total)}${c_rst}│")
+        if eng.store.get_node(st.selected_id) is .Some(sel) {
+            let sum_txt = if sel.props.get_view("summary") is .Some(sv) {
+                sv.as_text()
+            } else if sel.props.get_view("description") is .Some(dv) {
+                dv.as_text()
+            } else {
+                ""
+            }
+            lines.push("│${pad_or_trunc_ascii("   Title:   ${tui_node_title(sel)}", inner_total)}│")
+            lines.push("│${pad_or_trunc_ascii("   Type:    ${sel.cls}   Status: ${tui_node_status(sel)}", inner_total)}│")
+            if !sum_txt.is_empty() {
+                lines.push("│${pad_or_trunc_ascii("   Summary: ${sum_txt}", inner_total)}│")
+            }
+            for e in eng.store.edges {
+                if e.src == sel.id {
+                    let sname = eng.ontology.slot_for_rel(e.rel) ?? e.rel.clone()
+                    lines.push("│${pad_or_trunc_ascii("   out: ${sname} -> ${e.dst}", inner_total)}│")
+                } else if e.dst == sel.id {
+                    let sname = eng.ontology.slot_for_rel(e.rel) ?? e.rel.clone()
+                    lines.push("│${pad_or_trunc_ascii("   in:  ${e.src} -> ${sname}", inner_total)}│")
+                }
+            }
+        }
+    } else {
+        // 4-Column Memory Map
+        let col_w = (w_clamped - 5u64) / 4u64
+        let rem = (w_clamped - 5u64) - (col_w * 4u64)
+        let w0 = col_w
+        let w1 = col_w
+        let w2 = col_w
+        let w3 = col_w + rem
+
+        let h0 = pad_or_trunc_ascii(" 1. Goals (${cols[0].len()})", w0)
+        let h1 = pad_or_trunc_ascii(" 2. Tasks & work (${cols[1].len()})", w1)
+        let h2 = pad_or_trunc_ascii(" 3. Proof (${cols[2].len()})", w2)
+        let h3 = pad_or_trunc_ascii(" 4. System & ADRs (${cols[3].len()})", w3)
+        lines.push("│${c_bold}${h0}${c_rst}│${c_bold}${h1}${c_rst}│${c_bold}${h2}${c_rst}│${c_bold}${h3}${c_rst}│")
+        lines.push("├${repeat_str("─", w0)}┼${repeat_str("─", w1)}┼${repeat_str("─", w2)}┼${repeat_str("─", w3)}┤")
+
+        let max_rows: u64 = 6u64
+        for ci in 0..4u64 {
+            if cols[ci].len() > max_rows {
+                max_rows = std.num.min<u64>(cols[ci].len(), 14u64)
+            }
+        }
+
+        let col_widths: Vec<u64> = [w0, w1, w2, w3]
+        for ri in 0..max_rows {
+            let cells: Vec<str> = []
+            for ci in 0..4u64 {
+                let cw = col_widths[ci]
+                if ri < cols[ci].len() {
+                    let nd = cols[ci][ri].clone()
+                    let is_sel = nd.id == st.selected_id
+                    let is_imp = st.blast_on && vec_contains_str(blast_ids, nd.id)
+                    let prefix = if is_sel { ">" } else if is_imp { "*" } else { " " }
+                    let badge = tui_status_badge(nd)
+                    let raw_cell = "${prefix}${badge} ${tui_node_title(nd)}"
+                    let padded = pad_or_trunc_ascii(raw_cell, cw)
+                    let colored = if is_sel {
+                        "${c_cyan}${c_bold}${padded}${c_rst}"
+                    } else if tui_node_status(nd) == "proposed" {
+                        "${c_yel}${padded}${c_rst}"
+                    } else if is_imp {
+                        "${c_grn}${padded}${c_rst}"
+                    } else if st.blast_on {
+                        "${c_dim}${padded}${c_rst}"
+                    } else {
+                        padded
+                    }
+                    cells.push(colored)
+                } else {
+                    cells.push(repeat_str(" ", cw))
+                }
+            }
+            lines.push("│${cells[0]}│${cells[1]}│${cells[2]}│${cells[3]}│")
+        }
+        lines.push("├${repeat_str("─", w0)}┴${repeat_str("─", w1)}┴${repeat_str("─", w2)}┴${repeat_str("─", w3)}┤")
+    }
+
+    // Selected card story & inspector footer
+    if !st.selected_id.is_empty() {
+        if eng.store.get_node(st.selected_id) is .Some(sel) {
+            let out_rels: Vec<str> = []
+            let in_rels: Vec<str> = []
+            for e in eng.store.edges {
+                let sname = eng.ontology.slot_for_rel(e.rel) ?? e.rel.clone()
+                if e.src == sel.id && out_rels.len() < 4u64 {
+                    out_rels.push("${sname}->${e.dst}")
+                } else if e.dst == sel.id && in_rels.len() < 4u64 {
+                    in_rels.push("${e.src}->${sname}")
+                }
+            }
+            let sel_line = " Selected: ${sel.id} (${tui_short_type(sel.cls)}, ${tui_node_status(sel)}) - ${tui_node_title(sel)}"
+            lines.push("│${c_cyan}${pad_or_trunc_ascii(sel_line, inner_total)}${c_rst}│")
+            let links_summary = " Links out: [${std.text.join(out_rels, ", ")}] | Links in: [${std.text.join(in_rels, ", ")}]"
+            lines.push("│${pad_or_trunc_ascii(links_summary, inner_total)}│")
+
+            let stale = check_stale_docs_for_ids(eng, repo_dir, .Some([sel.id.clone()]))
+            if !stale.is_empty() {
+                let sw_line = " Stale doc warning: ${stale[0].source_path} (${stale[0].reason})"
+                lines.push("│${c_yel}${pad_or_trunc_ascii(sw_line, inner_total)}${c_rst}│")
+            }
+        }
+    } else {
+        lines.push("│${pad_or_trunc_ascii(" Selected: none (memory store is empty)", inner_total)}│")
+    }
+
+    if !st.last_notice.is_empty() {
+        lines.push("│${c_grn}${pad_or_trunc_ascii(" Notice: ${st.last_notice}", inner_total)}${c_rst}│")
+    }
+
+    let keys_bar = " Keys: h/j/k/l move | b impact | a approve | A approve-all | d done(HEAD) | 1/2/3 view | q quit"
+    lines.push("├${repeat_str("─", inner_total)}┤")
+    lines.push("│${c_dim}${pad_or_trunc_ascii(keys_bar, inner_total)}${c_rst}│")
+    lines.push("╰${repeat_str("─", inner_total)}╯")
+
+    ("${std.text.join(lines, "\n")}\n", pending_cnt, blast_ids)
+}
+
+@derive(Copy)
+pub struct TuiRenderOpts {
+    pub width: u64 = 108u64
+    pub use_ansi: bool = false
+    pub as_json: bool = false
+}
+
+/// Non-blocking TUI snapshot & action executor for coding agents and `--render` / `--act` / MCP tools.
+pub fn run_tui_nonblocking(
+    mut eng: OntologyEngine,
+    actions: Vec<str>,
+    opts: TuiRenderOpts,
+    repo_dir: str,
+) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let st = load_tui_session(eng.store.path)
+    for act in actions {
+        apply_tui_action(mut eng, mut st, act, repo_dir)
+    }
+    let (screen, pending_cnt, blast_ids) = render_tui_screen(eng, mut st, opts.width, opts.use_ansi, repo_dir)
+    save_tui_session(eng.store.path, st)
+
+    if !opts.as_json {
+        return screen
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("mode", "non_blocking")
+    w.field_str("tab", st.tab)
+    w.field_str("selected_id", st.selected_id)
+    w.field_bool("blast_on", st.blast_on)
+    w.field_str("filter_query", st.filter_query)
+    w.field_u64("pending_count", pending_cnt)
+    if !st.last_notice.is_empty() {
+        w.field_str("notice", st.last_notice)
+    }
+    w.key("blast_ids")
+    w.begin_array()
+    for bid in blast_ids { w.str(bid) }
+    w.end_array()
+    w.field_str("screen", screen)
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
+}
+
+priv fn try_stty_tty(args_tail: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let flags: Vec<str> = ["-f", "-F"]
+    for fl in flags {
+        let cmd = std.sys.command("/bin/stty")
+        cmd.args.push(fl.clone())
+        cmd.args.push("/dev/tty")
+        for a in args_tail { cmd.args.push(a.clone()) }
+        let out_opt: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+        if out_opt is .Some(out) {
+            return .Some(out.stdout.trim())
+        }
+    }
+    .None
+}
+
+/// Interactive raw-TTY human loop (`mem tui` in a real terminal). Falls back automatically to
+/// non-blocking render if `/dev/tty` raw mode is unavailable (e.g. inside CI or pipes).
+pub fn run_tui_interactive_tty(
+    mut eng: OntologyEngine,
+    width: u64,
+    repo_dir: str,
+) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Process } {
+    let saved_stty = try_stty_tty(["-g"])
+    let raw_ok = try_stty_tty(["-echo", "-icanon", "min", "1", "time", "0"]).is_some()
+    if !raw_ok {
+        return run_tui_nonblocking(
+            mut eng,
+            [],
+            TuiRenderOpts { width, use_ansi: true, as_json: false },
+            repo_dir,
+        )
+    }
+
+    let st = load_tui_session(eng.store.path)
+    std.sys.Stdio.write_out("\x1b[?1049h\x1b[?25l") ?? ()
+    let buf = std.bytes.Bytes.with_capacity(16u64)
+    let filter_input_mode = false
+
+    loop (running: bool = true) {
+        if !running { break }
+        let (screen, _, _) = render_tui_screen(eng, mut st, width, true, repo_dir)
+        let frame = "\x1b[H\x1b[2J${screen}"
+        std.sys.Stdio.write_out(frame) ?? ()
+
+        buf.clear()
+        let n_read = std.sys.Stdio.read_in_max(mut buf, 8u64) ?? 0u64
+        if n_read == 0u64 { break }
+        let bv = buf.view_of()
+        let b0 = bv[0]
+
+        if filter_input_mode {
+            if b0 == '\n' || b0 == '\r' || b0 == 27u8 {
+                filter_input_mode = false
+                st.last_notice = "Filter active: '${st.filter_query}'"
+            } else if b0 == 127u8 || b0 == 8u8 {
+                if !st.filter_query.is_empty() {
+                    let cut = st.filter_query.floor_char_boundary(st.filter_query.len() - 1u64)
+                    st.filter_query = st.filter_query[0..cut].clone()
+                }
+            } else if b0 >= 32u8 && b0 < 127u8 {
+                let ch_s = std.text.from_utf8_lossy([b0])
+                st.filter_query.push(ch_s)
+            }
+            continue(true)
+        }
+
+        if b0 == 'q' || b0 == 3u8 {
+            break
+        } else if b0 == 27u8 {
+            if bv.len() >= 3u64 && bv[1] == '[' {
+                if bv[2] == 'A' { apply_tui_action(mut eng, mut st, "move:up", repo_dir) }
+                else if bv[2] == 'B' { apply_tui_action(mut eng, mut st, "move:down", repo_dir) }
+                else if bv[2] == 'C' { apply_tui_action(mut eng, mut st, "move:right", repo_dir) }
+                else if bv[2] == 'D' { apply_tui_action(mut eng, mut st, "move:left", repo_dir) }
+            } else {
+                break
+            }
+        } else if b0 == 'j' {
+            apply_tui_action(mut eng, mut st, "move:down", repo_dir)
+        } else if b0 == 'k' {
+            apply_tui_action(mut eng, mut st, "move:up", repo_dir)
+        } else if b0 == 'l' {
+            apply_tui_action(mut eng, mut st, "move:right", repo_dir)
+        } else if b0 == 'h' {
+            apply_tui_action(mut eng, mut st, "move:left", repo_dir)
+        } else if b0 == 'b' {
+            apply_tui_action(mut eng, mut st, "blast", repo_dir)
+        } else if b0 == 'a' {
+            apply_tui_action(mut eng, mut st, "approve", repo_dir)
+        } else if b0 == 'A' {
+            apply_tui_action(mut eng, mut st, "approve:all", repo_dir)
+        } else if b0 == 'd' {
+            apply_tui_action(mut eng, mut st, "done", repo_dir)
+        } else if b0 == 'c' {
+            apply_tui_action(mut eng, mut st, "clear", repo_dir)
+        } else if b0 == '/' {
+            filter_input_mode = true
+            st.filter_query = ""
+            st.last_notice = "Type filter query and press Enter..."
+        } else if b0 == '1' {
+            apply_tui_action(mut eng, mut st, "tab:map", repo_dir)
+        } else if b0 == '2' {
+            apply_tui_action(mut eng, mut st, "tab:pending", repo_dir)
+        } else if b0 == '3' {
+            apply_tui_action(mut eng, mut st, "tab:context", repo_dir)
+        } else if b0 == 'r' {
+            if eng.store.path != ":memory:" {
+                if (try GraphStore.open(eng.store.path, eng.ontology, false)) is .Ok(reloaded) {
+                    eng.store = reloaded
+                    st.last_notice = "Reloaded store from disk."
+                }
+            }
+        }
+        continue(true)
+    }
+
+    save_tui_session(eng.store.path, st)
+    std.sys.Stdio.write_out("\x1b[?25h\x1b[?1049l") ?? ()
+    if saved_stty is .Some(prev) {
+        let _ = try_stty_tty([prev])
+    } else {
+        let _ = try_stty_tty(["sane"])
+    }
+    ""
+}

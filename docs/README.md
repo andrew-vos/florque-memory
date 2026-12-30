@@ -1,14 +1,14 @@
 # Florque Memory documentation
 
-Florque Memory (`mem`) stores project plans, system architecture, and custom domain facts in a rule-checked graph. The engine compiles from Blood (`anomalyco/blood` `v0.0.26`) into one `<1.5 MB` native binary that embeds the bundled schemas, Git-friendly `graph.jsonl` storage, an MCP server (`mem mcp`), OpenAPI 3.1 Actions (`/openapi.json`), and a visual app (`mem ui` and `ui/desktop_studio/`).
+Florque Memory (`mem`) stores project plans, system architecture, and custom domain facts in a rule-checked graph. The engine compiles from Blood (`anomalyco/blood` `v0.0.26`) into one `<1.5 MB` native binary that embeds the bundled schemas, sharded Git JSONL storage (`.agents/memory/shards/*.jsonl` with an out-of-repo XDG `.fidx` index), brownfield Markdown migration (`mem migrate`), a universal human and agent terminal board (`mem tui`), an MCP server (`mem mcp`), OpenAPI 3.1 Actions (`/openapi.json`), and an immediate-open visual app (`mem ui` and `ui/desktop_studio/`).
 
 ## Guides
 
 | Guide | Who it is for | What it covers |
 |---|---|---|
-| [Build, run, and verification guide](./BUILD_AND_RUN_GUIDE.md) | Anyone running or testing this repo locally | Building `dist/mem` and `dist/Florque Studio.app`, launching the native Metal desktop app, running `make serve` or zero-server `ui/studio.html`, watching `video/florque-memory-demo.mp4`, and running `make check-all` |
-| [Quickstart for non-technical users](./QUICKSTART_NON_TECHNICAL.md) | Writers, marketers, researchers, product managers | Drag `Florque-Memory.mcpb` into Claude Desktop, enable the Antigravity plugin, or connect a ChatGPT Custom GPT with plain-English prompts and the visual app |
-| [Developer guide](./DEVELOPER_GUIDE.md) | Software engineers and multi-agent teams | `npx` and `curl` installation, pinned Blood `v0.0.26` builds with `mise` and `Makefile`, `graph.jsonl` 3-way Git merges, progressive drafts, hybrid search, and HTTP/SSE endpoints |
+| [Build, run, and verification guide](./BUILD_AND_RUN_GUIDE.md) | Anyone running or testing this repo locally | Building `dist/mem` and `dist/Florque Studio.app`, launching the immediate-map web app and Metal desktop app, driving `mem tui` and `mem migrate`, watching `video/florque-memory-demo.mp4`, and running `make check-all` |
+| [Quickstart for non-technical users](./QUICKSTART_NON_TECHNICAL.md) | Writers, marketers, researchers, product managers | Drag `Florque-Memory.mcpb` into Claude Desktop, enable the Antigravity plugin, or connect a ChatGPT Custom GPT with plain-English prompts and the immediate-open visual map |
+| [Developer guide](./DEVELOPER_GUIDE.md) | Software engineers and multi-agent teams | `npx`, `curl`, and `mem migrate` brownfield onboarding, sharded Git JSONL + out-of-repo XDG `.fidx` cache, 3-way Git merges, `<350`-token `mem brief`, `mem done --head`, `mem tui`, and HTTP/SSE endpoints |
 | [Schema cookbook](./SCHEMA_COOKBOOK.md) | Anyone modeling custom subjects | Custom types, fields, links, rules, and task bridges across five complete YAML recipes |
 | [Engineering blueprint (HTML)](./BLUEPRINT.html) and [Markdown](./BLUEPRINT.md) | Architects and reviewers | Self-contained offline architecture walkthrough, benchmark charts, embedded live visual app, and searchable `.blood` source browser |
 
@@ -24,8 +24,10 @@ Florque Memory (`mem`) stores project plans, system architecture, and custom dom
 
 `packaging/chatgpt-custom-gpt/` contains a four-line `FROM scratch` `Dockerfile` (~1 MB container image), `fly.toml`, and Custom GPT instructions wired to `GET /openapi.json`.
 
-## Visual apps (`../ui/`)
+## Visual and terminal apps (`../ui/` and `mem tui`)
 
-`ui/studio.html` is a standalone visual app compiled directly into `dist/mem` for `mem ui`, `mem serve`, and `mem export-ui`. You can also open it offline in any browser. It organizes work into four views: `1. Start and install` (setup cards, sample prompts, and a 30-second interactive tour), `2. Memory map` (a stationary four-column card map from Goals to Tasks, Proof, and System with an impact view), `3. Review inbox` (human approval for `Needs review` suggestions and proof-backed task completion), and `4. What to track` (five starter templates, a visual type and rule editor, and an optional developer export drawer for YAML, MCP JSON, history playback, and `anomalyco/bloodshot` `.blood` scenes).
+`ui/studio.html` is a standalone visual app compiled directly into `dist/mem` for `mem ui`, `mem serve`, and `mem export-ui`, and also playable offline as a local file. It opens directly at millisecond 0 onto `Memory map` (a stationary four-column card map from Goals to Tasks, Proof, and System with impact tracing and an inline collapsible `Pending review` quick-approval drawer), while `Review inbox`, `Templates`, `Setup`, `TUI preview`, and `? Tour` stay one click away in the top bar.
 
-`ui/desktop_studio/` is a native macOS and desktop GPU viewer written in Blood `pkg/ui` (`ui.app.run`) that reads and writes `graph.jsonl` directly.
+`ui/desktop_studio/` is a native macOS and desktop GPU viewer written in Blood `pkg/ui` (`ui.app.run`) that opens directly on the four-column `Memory map` with inline `Pending review` controls and reads and writes sharded or single-file JSONL stores directly.
+
+`mem tui` renders the same four-column memory map and `Pending (N)` queue directly in any terminal, running interactively in human TTY sessions and non-blockingly (`mem tui --render`, `mem tui --act <op>`, `tui_render`, `tui_act`) for any AI coding agent.

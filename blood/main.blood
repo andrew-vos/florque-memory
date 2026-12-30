@@ -20,23 +20,30 @@ pub fn usage_text() -> str {
     r#"mem (florque-memory v0.2.0-blood): shared project memory for AI assistants and humans.
 
 Quickstart (30 seconds):
-  1. Set up your folder:    mem install -y
-  2. Open the visual app:   mem ui              (opens http://127.0.0.1:8420 with a 30-second tour)
+  1. Set up your folder:    mem install -y       (or `mem migrate` to import existing Markdown/ADRs)
+  2. Open visual map / TUI: mem ui               (instant 4-column browser map) or `mem tui` (terminal)
   3. Chat with your AI:     Talk to Claude, Codex, Antigravity, Cursor, or ChatGPT normally.
-                            Your AI reads and suggests updates automatically; review them in `mem ui`.
+                            Your AI checks `mem brief` quietly and saves drafts for review.
 
-Setup, visual app, and AI connections:
-  install [-y] [--dir DIR] [--preset P]   Set up memory in a folder (presets: software_architecture,
-                                          projects_tasks, story_worldbuilding, marketing_claims,
-                                          genealogy_research, compliance_audit)
-  ui [--port 8420] [--host IP]            Open the visual memory map, guided tour, and review inbox
-  doctor [--fix] [--dir DIR]              Check and repair folder setup, locks, and AI skill links
+Setup, brownfield migration, and visual interfaces:
+  install [-y] [--dir DIR] [--preset P]   Set up sharded Git JSONL memory (.agents/memory/shards/)
+  migrate [DIR]                           One-command brownfield setup: infer domain + import Markdown
+  infer-domain [DIR] [--apply]            Infer a tailored domain schema from repo files and GLOSSARY.md
+  import [DIR]                            Import GLOSSARY.md, ADRs, DESIGN.md, PLAN.md, and AGENTS.md
+  ui [--port 8420] [--host IP]            Open the instant 4-column visual map and pending review drawer
+  tui [--render] [--act OP] [--json]      Interactive terminal UI (or non-blocking snapshot for AI agents)
+  doctor [--fix] [--dir DIR]              Check and repair folder setup, locks, stale docs, and symlinks
   mcp                                     Connect Claude Desktop, Antigravity, or Cursor (stdio MCP)
   serve [--port 8420] [--token T]         Serve the web app and ChatGPT Custom GPT Actions (/openapi.json)
 
-Everyday memory commands:
+Everyday zero-GUI developer and agent commands:
+  brief TOPIC [--limit 5]                 Compact <350-token lookup: top matches, rules, and stale docs
+  done ID [--head | --uri URI]            Mark task done and auto-attach Git HEAD commit deliverable
+  pending                                 List proposed AI drafts waiting for approval
+  approve [ID | --all]                    Approve one proposed card or all ready drafts
+  reject ID                               Archive a rejected draft
   search TEXT [--mode hybrid|lexical|semantic] [--limit N] [--explain]
-  context ID [--include-archived]         Show ancestors, goals, proof, and links for an item
+  context ID [--include-archived]         Show ancestors, goals, proof, links, and stale_docs for an item
   get ID [--depth 0..3]                   Inspect one item and its nearby connections
   describe [--class TYPE] [--format md|json]  List card types, fields, links, and rules
   remember TYPE [-j JSON] [-p k=v ...] [--draft]  Save or update an item (--draft saves for review)
@@ -44,12 +51,13 @@ Everyday memory commands:
   link FROM_ID LINK TO_ID [-p k=v ...]    Connect two existing items
   unlink FROM_ID LINK TO_ID               Remove a connection unless a rule requires it
   recall TYPE [-w k=v ...] [--limit N]    List items of a type matching exact filters
-  validate                                Check every saved item and rule in the memory file
+  validate                                Check every saved item and rule in the memory store
 
-Git and export commands:
-  init                                    Create an empty graph.jsonl memory file
-  git-init [--dir DIR]                    Enable automatic 3-way Git merging for graph.jsonl
-  merge-driver BASE OURS THEIRS           Git 3-way merge driver for concurrent branch edits
+Git, sharding, and export commands:
+  shard [--dir SHARDS_DIR]                Migrate a single graph.jsonl file into .agents/memory/shards/
+  init                                    Create an empty sharded or JSONL memory store
+  git-init [--dir DIR]                    Enable automatic 3-way Git merging for JSONL and shards
+  merge-driver BASE OURS THEIRS           Git 3-way merge driver for graph.jsonl and shards/*.jsonl
   schema-diff OLD_SCHEMA NEW_SCHEMA       Preview differences between two memory templates
   openapi [--server-url URL]              Print OpenAPI 3.1.0 JSON for ChatGPT Custom GPT Actions
   export-ui [--out FILE]                  Save a standalone offline HTML snapshot of the visual app
@@ -58,7 +66,7 @@ Git and export commands:
   call TOOL [JSON] / tools / db-path      Invoke an agent tool directly or show storage path info
 
 Global options (place before <command>):
-  [--ontology NAME|FILE | --project MANIFEST] [--db FILE] [--actor NAME] [--progressive]
+  [--ontology NAME|FILE | --project MANIFEST] [--db PATH] [--actor NAME] [--progressive]
 "#
 }
 
@@ -243,8 +251,15 @@ pub fn tools_catalog_json() -> str {
         ("unlink_entities", "Remove an edge, unless the source node requires it."),
         ("recall_context", "List nodes of a class matching exact filters (property values, or edge slot -> target id)."),
         ("search_memory", "Hybrid BM25 + semantic cosine + 1-hop graph search over ids, text, enums, and neighbor titles."),
+        ("brief_context", "Compact <350-token research lookup returning top matches, 1-hop decisions and risks, rules, and stale_docs warnings."),
         ("get_entity", "A node with its neighbours up to `depth` hops."),
-        ("get_context", "Everything to know before working on a node: ancestors, children, goals, owners, documents, signals."),
+        ("get_context", "Everything to know before working on a node: ancestors, children, goals, owners, documents, signals, and stale_docs."),
+        ("complete_work_item", "Mark a work item done and auto-attach a Deliverable from Git HEAD or an explicit URI in one call."),
+        ("list_pending", "List all proposed drafts waiting in the review queue."),
+        ("approve_pending", "Approve one or all ready proposed drafts, or archive a rejected draft."),
+        ("import_markdown", "Import GLOSSARY.md, ADRs, DESIGN.md, ARCHITECTURE.md, PLAN.md, and AGENTS.md with SHA-256 stale_doc tracking."),
+        ("tui_render", "Render the non-blocking 4-column Unicode TUI board for agents and chat display."),
+        ("tui_act", "Execute a non-blocking TUI action (select, move, blast, filter, approve, done) and return the updated board."),
         ("validate_memory", "Check the whole graph against the ontology."),
         ("configure_memory_space", "Zero-YAML starter preset or custom JSON domain configurator for non-technical users."),
     ]
@@ -271,7 +286,7 @@ pub fn dispatch_tool_call(
     mut eng: OntologyEngine,
     tool_name: str,
     args_obj: std.json.Value,
-) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Env } fails { EngineError } {
     if tool_name == "remember_entity" {
         let .Some(et_v) = args_obj.get_view("entity_type") else { fail val_err("Missing argument `entity_type`") }
         let et = et_v.as_str() ?? ""
@@ -328,6 +343,45 @@ pub fn dispatch_tool_call(
         let .Some(id_v) = args_obj.get_view("id") else { fail val_err("Missing argument `id`") }
         let inc: bool = if args_obj.get_view("include_archived") is .Some(iv) { iv.as_bool() ?? false } else { false }
         eng.context_json(id_v.as_str() ?? "", inc)?
+    } else if tool_name == "brief_context" {
+        let topic: str = if args_obj.get_view("topic") is .Some(tv) {
+            tv.as_str() ?? ""
+        } else if args_obj.get_view("text") is .Some(xv) {
+            xv.as_str() ?? ""
+        } else {
+            fail val_err("Missing argument `topic`")
+        }
+        let lim: u64 = if args_obj.get_view("limit") is .Some(lv) { lv.as_u64() ?? 5u64 } else { 5u64 }
+        eng.brief_json(topic, lim, ".")?
+    } else if tool_name == "complete_work_item" {
+        let .Some(id_v) = args_obj.get_view("id") else { fail val_err("Missing argument `id`") }
+        let uri_opt: Option<str> = if args_obj.get_view("uri") is .Some(uv) { uv.as_str() } else { .None }
+        let use_head: bool = if args_obj.get_view("use_git_head") is .Some(hv) { hv.as_bool() ?? true } else { true }
+        eng.done_work_item_json(id_v.as_str() ?? "", uri_opt, use_head, ".")?
+    } else if tool_name == "list_pending" {
+        eng.pending_json()
+    } else if tool_name == "approve_pending" {
+        let id_opt: Option<str> = if args_obj.get_view("id") is .Some(iv) { iv.as_str() } else { .None }
+        let all_flag: bool = if args_obj.get_view("approve_all") is .Some(av) { av.as_bool() ?? false } else { false }
+        let rej_flag: bool = if args_obj.get_view("reject") is .Some(rv) { rv.as_bool() ?? false } else { false }
+        if rej_flag {
+            let .Some(rid) = id_opt else { fail val_err("Missing `id` for reject=true") }
+            eng.reject_json(rid)?
+        } else {
+            eng.approve_json(id_opt, all_flag)?
+        }
+    } else if tool_name == "import_markdown" {
+        let dir_s: str = if args_obj.get_view("dir") is .Some(dv) { dv.as_str() ?? "." } else { "." }
+        run_import_markdown_json(mut eng, dir_s)?
+    } else if tool_name == "tui_render" {
+        let w: u64 = if args_obj.get_view("width") is .Some(wv) { wv.as_u64() ?? 108u64 } else { 108u64 }
+        let ansi: bool = if args_obj.get_view("ansi") is .Some(av) { av.as_bool() ?? false } else { false }
+        run_tui_nonblocking(mut eng, [], TuiRenderOpts { width: w, use_ansi: ansi, as_json: true }, ".")
+    } else if tool_name == "tui_act" {
+        let .Some(act_v) = args_obj.get_view("action") else { fail val_err("Missing argument `action`") }
+        let w: u64 = if args_obj.get_view("width") is .Some(wv) { wv.as_u64() ?? 108u64 } else { 108u64 }
+        let ansi: bool = if args_obj.get_view("ansi") is .Some(av) { av.as_bool() ?? false } else { false }
+        run_tui_nonblocking(mut eng, [act_v.as_str() ?? ""], TuiRenderOpts { width: w, use_ansi: ansi, as_json: true }, ".")
     } else if tool_name == "validate_memory" {
         eng.validate_json()
     } else if tool_name == "configure_memory_space" {
@@ -383,7 +437,13 @@ priv fn load_configured_ontology(cfg: CliConfig) -> (Ontology, str, Option<str>,
             .Some(ed) => ed,
             .None => match manifest_db {
                 .Some(mdb) => mdb,
-                .None => ".agents/memory/${ont.name}.jsonl",
+                .None => if std.sys.Fs.exists(".agents/memory/shards/_meta.json") ?? false {
+                    ".agents/memory/shards"
+                } else if std.sys.Fs.exists(".agents/memory/graph.jsonl") ?? false {
+                    ".agents/memory/graph.jsonl"
+                } else {
+                    ".agents/memory/shards"
+                },
             },
         },
     }
@@ -391,19 +451,19 @@ priv fn load_configured_ontology(cfg: CliConfig) -> (Ontology, str, Option<str>,
 }
 
 priv fn is_read_only_cli_cmd(cmd: str, rest: Vec<str>) -> bool {
-    if cmd == "recall" || cmd == "search" || cmd == "get" || cmd == "context"
-        || cmd == "validate" || cmd == "export-ui" || cmd == "export-bloodshot" || cmd == "openapi" {
+    if cmd == "recall" || cmd == "search" || cmd == "get" || cmd == "context" || cmd == "brief"
+        || cmd == "pending" || cmd == "validate" || cmd == "export-ui" || cmd == "export-bloodshot" || cmd == "openapi" {
         return true
     }
     if cmd == "call" && !rest.is_empty() {
         let t = rest[0]
-        return t == "recall_context" || t == "search_memory" || t == "get_entity"
-            || t == "get_context" || t == "validate_memory"
+        return t == "recall_context" || t == "search_memory" || t == "brief_context" || t == "list_pending"
+            || t == "get_entity" || t == "get_context" || t == "validate_memory" || t == "tui_render"
     }
     false
 }
 
-priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net } fails { EngineError } {
+priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Process } fails { EngineError } {
     let cfg = parse_global_cli(args)?
     if cfg.version {
         return "mem ${VERSION} (Blood 0.0.26 native single binary)"
@@ -475,6 +535,40 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         return ensure_gitattributes_merge_rule(dir)?
     }
 
+    if cfg.cmd == "infer-domain" {
+        let dir: str = "."
+        let apply_flag = false
+        let i: u64 = 0
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--apply" {
+                apply_flag = true
+                i += 1
+            } else if a == "--dir" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--dir requires a directory") }
+                dir = cfg.rest[i + 1u64].clone()
+                i += 2
+            } else if !a.starts_with("-") && dir == "." {
+                dir = a
+                i += 1
+            } else {
+                fail val_err("Unexpected argument `${a}` for infer-domain")
+            }
+        }
+        return run_infer_domain_json(dir, apply_flag)?
+    }
+
+    if cfg.cmd == "migrate" {
+        let dir: str = if !cfg.rest.is_empty() && !cfg.rest[0].starts_with("-") {
+            cfg.rest[0].clone()
+        } else if cfg.rest.len() >= 2u64 && cfg.rest[0] == "--dir" {
+            cfg.rest[1].clone()
+        } else {
+            "."
+        }
+        return run_migrate_brownfield_json(dir)?
+    }
+
     if cfg.cmd == "schema-diff" {
         if cfg.rest.len() != 2u64 {
             fail val_err("schema-diff requires OLD_ONT NEW_ONT")
@@ -540,9 +634,14 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
     }
 
     let read_only = is_read_only_cli_cmd(cfg.cmd, cfg.rest)
-    // Allow read-only `openapi` and `export-ui` / `export-bloodshot` to work even before `graph.jsonl` exists on disk!
-    let store = if read_only && db_path != ":memory:" && !(std.sys.Fs.exists(db_path) ?? false)
-        && (cfg.cmd == "openapi" || cfg.cmd == "export-ui" || cfg.cmd == "export-bloodshot") {
+    // Allow read-only `openapi`, `export-ui`, `export-bloodshot`, `pending`, and `tui` to open cleanly even before a store exists
+    let store_exists_on_disk = if is_sharded_store_path(db_path) {
+        std.sys.Fs.exists(std.path.join(db_path, "_meta.json")) ?? false
+    } else {
+        std.sys.Fs.exists(db_path) ?? false
+    }
+    let store = if db_path != ":memory:" && !store_exists_on_disk
+        && (cfg.cmd == "openapi" || cfg.cmd == "export-ui" || cfg.cmd == "export-bloodshot" || cfg.cmd == "pending" || cfg.cmd == "tui") {
         GraphStore.open(":memory:", ont, true)?
     } else {
         GraphStore.open(db_path, ont, read_only)?
@@ -839,6 +938,167 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
             }
         }
         return eng.context_json(nid, inc_arch)?
+    }
+
+    if cfg.cmd == "brief" {
+        if cfg.rest.is_empty() { fail val_err("brief requires TOPIC") }
+        let topic = cfg.rest[0].clone()
+        let limit: u64 = 5u64
+        let dir: str = "."
+        let i: u64 = 1
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--limit" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--limit requires an integer") }
+                limit = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("--limit must be a positive integer"),
+                }
+                i += 2
+            } else if a == "--dir" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--dir requires a directory") }
+                dir = cfg.rest[i + 1u64].clone()
+                i += 2
+            } else {
+                fail val_err("Unexpected argument `${a}` for brief")
+            }
+        }
+        return eng.brief_json(topic, limit, dir)?
+    }
+
+    if cfg.cmd == "done" {
+        if cfg.rest.is_empty() { fail val_err("done requires ID [--head | --uri URI]") }
+        let nid = cfg.rest[0].clone()
+        let uri_opt: Option<str> = .None
+        let use_head = true
+        let dir: str = "."
+        let i: u64 = 1
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--head" {
+                use_head = true
+                i += 1
+            } else if a == "--uri" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--uri requires a proof URI") }
+                uri_opt = .Some(cfg.rest[i + 1u64].clone())
+                i += 2
+            } else if a == "--dir" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--dir requires a directory") }
+                dir = cfg.rest[i + 1u64].clone()
+                i += 2
+            } else {
+                fail val_err("Unexpected argument `${a}` for done")
+            }
+        }
+        return eng.done_work_item_json(nid, uri_opt, use_head, dir)?
+    }
+
+    if cfg.cmd == "pending" {
+        return eng.pending_json()
+    }
+
+    if cfg.cmd == "approve" {
+        let id_opt: Option<str> = .None
+        let all_flag = false
+        for a in cfg.rest {
+            if a == "--all" || a == "-a" {
+                all_flag = true
+            } else if !a.starts_with("-") && id_opt.is_none() {
+                id_opt = .Some(a.clone())
+            } else {
+                fail val_err("Unexpected argument `${a}` for approve")
+            }
+        }
+        return eng.approve_json(id_opt, all_flag)?
+    }
+
+    if cfg.cmd == "reject" {
+        if cfg.rest.is_empty() { fail val_err("reject requires ID") }
+        return eng.reject_json(cfg.rest[0])?
+    }
+
+    if cfg.cmd == "import" {
+        let dir: str = if !cfg.rest.is_empty() && !cfg.rest[0].starts_with("-") {
+            cfg.rest[0].clone()
+        } else if cfg.rest.len() >= 2u64 && cfg.rest[0] == "--dir" {
+            cfg.rest[1].clone()
+        } else {
+            "."
+        }
+        return run_import_markdown_json(mut eng, dir)?
+    }
+
+    if cfg.cmd == "shard" {
+        let target_shards: str = if cfg.rest.len() >= 2u64 && cfg.rest[0] == "--dir" {
+            cfg.rest[1].clone()
+        } else if !cfg.rest.is_empty() && !cfg.rest[0].starts_with("-") {
+            cfg.rest[0].clone()
+        } else {
+            let par = std.path.parent(eng.store.path) ?? ".agents/memory"
+            std.path.join(par, "shards")
+        }
+        return migrate_store_to_shards_json(mut eng, target_shards)?
+    }
+
+    if cfg.cmd == "tui" {
+        let force_nonblock = false
+        let width: u64 = 108u64
+        let force_plain = false
+        let force_ansi = false
+        let as_json = false
+        let actions: Vec<str> = []
+        let dir: str = "."
+        let i: u64 = 0
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--render" {
+                force_nonblock = true
+                i += 1
+            } else if a == "--plain" {
+                force_nonblock = true
+                force_plain = true
+                i += 1
+            } else if a == "--ansi" {
+                force_ansi = true
+                i += 1
+            } else if a == "--json" {
+                force_nonblock = true
+                as_json = true
+                i += 1
+            } else if a == "--width" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--width requires column count") }
+                width = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("--width must be an integer"),
+                }
+                i += 2
+            } else if a == "--act" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--act requires an operation") }
+                force_nonblock = true
+                actions.push(cfg.rest[i + 1u64].clone())
+                i += 2
+            } else if a == "--keys" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--keys requires comma-separated keys") }
+                force_nonblock = true
+                for k in move split_csv(cfg.rest[i + 1u64]) { actions.push(k) }
+                i += 2
+            } else if a == "--dir" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--dir requires a directory") }
+                dir = cfg.rest[i + 1u64].clone()
+                i += 2
+            } else {
+                fail val_err("Unexpected argument `${a}` for tui")
+            }
+        }
+        let is_real_tty = std.sys.Stdio.is_tty(0i32) && std.sys.Stdio.is_tty(1i32)
+        if !force_nonblock && is_real_tty {
+            return run_tui_interactive_tty(mut eng, width, dir)
+        }
+        let use_ansi = if force_plain || as_json { false } else { force_ansi }
+        return run_tui_nonblocking(
+            mut eng,
+            actions,
+            TuiRenderOpts { width, use_ansi, as_json },
+            dir,
+        )
     }
 
     if cfg.cmd == "call" {

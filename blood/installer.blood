@@ -73,7 +73,7 @@ priv fn render_skill_md(ont: Ontology, skill_name: str) -> str {
         for b in ont.bridges { bnames.push("`${b.name}` (${b.source} to ${std.text.join(b.targets, "|")})") }
         " Cross-domain links: ${std.text.join(bnames, ", ")}."
     }
-    "---\nname: ${skill_name}\ndescription: Structured, rule-checked project memory for ${ont.title} (${ont.name}). Look up existing context before starting work and record decisions, tasks, findings, and proof deliverables.\n---\n\n# ${ont.title} memory (`${skill_name}`)\n\nThis folder stores project memory in Git-tracked `graph.jsonl` (schema hash `${ont.schema_hash}`) through the native `mem` binary. Available types: ${std.text.join(classes, ", ")}.${bridges_line}\n\n## Daily workflow\n\n1. Run `scripts/mem search \"<topic>\"` or `scripts/mem context <id>` before making changes.\n2. Run `scripts/mem remember-batch --draft -j '[...]'` when sketching multi-step plans so proposed drafts can be reviewed.\n3. Run `scripts/mem remember WorkItem -p id=<id> -p status=done -p produces=<deliverable-id>` when finishing a task (active and done items enforce full schema rules).\n4. Read `references/ontology.md` or run `scripts/mem describe` for exact field names and rules.\n"
+    "---\nname: ${skill_name}\ndescription: Structured, rule-checked project memory for ${ont.title} (${ont.name}). Look up compact context with brief before editing code, record agreed decisions and tasks, and complete finished work with Git HEAD proof.\n---\n\n# ${ont.title} memory (`${skill_name}`)\n\nThis folder stores project memory in Git-tracked sharded JSONL files under `.agents/memory/shards/` (schema hash `${ont.schema_hash}`) through the native `mem` binary, with out-of-repo search indexes in your OS user cache. Available types: ${std.text.join(classes, ", ")}.${bridges_line}\n\n## Operating rules\n\n1. Invisible research rule. During open-ended research, codebase exploration, or question answering, run at most one `scripts/mem brief \"<topic>\"` read call (under 350 tokens) and write zero memory cards until a decision is agreed or code ships.\n2. One-call completion and brownfield sync. When code commits land, mark the task complete in one call with `scripts/mem done <id>` (auto-attaches the Git HEAD commit deliverable). Use `scripts/mem migrate` or `scripts/mem import` to sync existing `GLOSSARY.md`, ADR, and design Markdown files, and check any `stale_docs` drift warnings.\n3. Universal terminal UI for humans and agents. Humans can run `scripts/mem tui` interactively in a terminal. Coding agents (Claude Code, Codex, Antigravity, Cursor, Pi, OpenCode) must call `scripts/mem tui --render` or `scripts/mem tui --act <op>` (such as `select:<id>`, `blast`, `approve:<id>`, `done:<id>`, `filter:<query>`) or the MCP `tui_render` and `tui_act` tools so execution returns immediately without waiting on terminal input.\n4. Schema reference. Run `scripts/mem pending` and `scripts/mem approve --all` to manage proposed drafts, or read `references/ontology.md` (`scripts/mem describe`) when creating custom types.\n"
 }
 
 priv fn render_self_healing_launcher(manifest_flag: str, manifest_rel: str) -> str {
@@ -187,9 +187,9 @@ pub fn run_install_workspace(
         std.sys.IoError { .. } => fail db_unavail_err("Cannot create ${mem_dir}"),
     }
 
-    // Write Git-friendly `.agents/.gitignore` (commits `memory/project.yaml` and `memory/graph.jsonl`, ignores caches/locks)
+    // Write Git-friendly `.agents/.gitignore` (commits `memory/project.yaml` and `memory/shards/*.jsonl`, ignores locks)
     let agents_gitignore = std.path.join(target_dir, ".agents/.gitignore")
-    let gi_text = "# Keep memory/project.yaml and memory/graph.jsonl tracked in Git; ignore local caches & locks.\nvenv/\nmemory/.cache/\n*.lbdb\n*.lbdb.wal\n*.lock\n*.bak\n"
+    let gi_text = "# Keep memory/project.yaml and memory/shards/*.jsonl tracked in Git; ignore local locks.\nvenv/\n*.lbdb\n*.lbdb.wal\n*.lock\n*.bak\n"
     let gi_bytes: [u8] = gi_text
     std.sys.Fs.write_atomic(agents_gitignore, gi_bytes) catch {
         std.sys.IoError { .. } => fail db_err("Cannot write ${agents_gitignore}"),
@@ -210,11 +210,11 @@ pub fn run_install_workspace(
         },
     }
 
-    let store_path = std.path.join(mem_dir, "graph.jsonl")
+    let store_path = std.path.join(mem_dir, "shards")
     let manifest_path = std.path.join(mem_dir, "project.yaml")
 
     let (ont, mflag, mrel): (Ontology, str, str) = if preset == "software_architecture" || preset == "architecture" {
-        let mtext = "name: ${proj_slug}\nwork: workgraph\ndomain: architecture\nbridges: workgraph-architecture\nstore: ./graph.jsonl\n"
+        let mtext = "name: ${proj_slug}\nwork: workgraph\ndomain: architecture\nbridges: workgraph-architecture\nstore: ./shards\n"
         let mb: [u8] = mtext
         std.sys.Fs.write_atomic(manifest_path, mb) catch {
             std.sys.IoError { .. } => fail db_err("Cannot write ${manifest_path}"),
@@ -223,7 +223,7 @@ pub fn run_install_workspace(
         (loaded_ont, "--project", ".agents/memory/project.yaml")
     } else if preset == "projects_tasks" || preset == "workgraph_lite" || preset == "workgraph" {
         let work_name = if preset == "workgraph" { "workgraph" } else { "workgraph_lite" }
-        let mtext = "name: ${proj_slug}\nwork: ${work_name}\nstore: ./graph.jsonl\n"
+        let mtext = "name: ${proj_slug}\nwork: ${work_name}\nstore: ./shards\n"
         let mb: [u8] = mtext
         std.sys.Fs.write_atomic(manifest_path, mb) catch {
             std.sys.IoError { .. } => fail db_err("Cannot write ${manifest_path}"),
@@ -287,24 +287,32 @@ pub fn run_doctor_json(target_dir: str, fix_mode: bool) -> str needs { std.sys.F
     let custom_schema = std.path.join(target_dir, ".agents/memory/schema.yaml")
     let root_manifest = std.path.join(target_dir, "projects/florque/project.yaml")
 
+    let default_store_for_dir = if std.sys.Fs.exists(std.path.join(target_dir, ".agents/memory/shards/_meta.json")) ?? false {
+        std.path.join(target_dir, ".agents/memory/shards")
+    } else if std.sys.Fs.exists(std.path.join(target_dir, ".agents/memory/graph.jsonl")) ?? false {
+        std.path.join(target_dir, ".agents/memory/graph.jsonl")
+    } else {
+        std.path.join(target_dir, ".agents/memory/shards")
+    }
+
     let (ont, store_path, mflag, mrel): (Ontology, str, str, str) = if std.sys.Fs.exists(proj_manifest) ?? false {
         let (o, db_ov) = load_project_file(proj_manifest)?
-        (o, db_ov ?? std.path.join(target_dir, ".agents/memory/graph.jsonl"), "--project", ".agents/memory/project.yaml")
+        (o, db_ov ?? default_store_for_dir, "--project", ".agents/memory/project.yaml")
     } else if std.sys.Fs.exists(custom_schema) ?? false {
         let o = load_ontology_file(custom_schema)?
-        (o, std.path.join(target_dir, ".agents/memory/graph.jsonl"), "--ontology", ".agents/memory/schema.yaml")
+        (o, default_store_for_dir, "--ontology", ".agents/memory/schema.yaml")
     } else if std.sys.Fs.exists(root_manifest) ?? false {
         let (o, db_ov) = load_project_file(root_manifest)?
-        (o, db_ov ?? std.path.join(target_dir, ".agents/memory/graph.jsonl"), "--project", "projects/florque/project.yaml")
+        (o, db_ov ?? default_store_for_dir, "--project", "projects/florque/project.yaml")
     } else {
         if fix_mode {
             let _ = run_install_workspace(target_dir, .None, .None)?
             healed.push("initialized missing .agents/memory workspace")
             let (o, db_ov) = load_project_file(proj_manifest)?
-            (o, db_ov ?? std.path.join(target_dir, ".agents/memory/graph.jsonl"), "--project", ".agents/memory/project.yaml")
+            (o, db_ov ?? std.path.join(target_dir, ".agents/memory/shards"), "--project", ".agents/memory/project.yaml")
         } else {
             let o = parse_ontology_yaml(EMBEDDED_WORKGRAPH_YAML)?
-            (o, std.path.join(target_dir, ".agents/memory/graph.jsonl"), "--ontology", "workgraph")
+            (o, default_store_for_dir, "--ontology", "workgraph")
         }
     }
     checks_names.push("schema_loaded")
@@ -312,14 +320,19 @@ pub fn run_doctor_json(target_dir: str, fix_mode: bool) -> str needs { std.sys.F
     checks_details.push("loaded `${ont.name}` (v${ont.version}, hash ${ont.schema_hash})")
 
     // 3. Stale lock & torn-store backup recovery
-    let lock_file = "${store_path}.lock"
+    let is_sharded_st = is_sharded_store_path(store_path)
+    let lock_file = if is_sharded_st { std.path.join(store_path, "_meta.lock") } else { "${store_path}.lock" }
     let has_stale_lock = std.sys.Fs.exists(lock_file) ?? false
     if has_stale_lock && fix_mode {
         std.sys.Fs.remove(lock_file) ?? ()
         healed.push("removed stale lock file ${lock_file}")
         has_stale_lock = false
     }
-    let store_exists = std.sys.Fs.exists(store_path) ?? false
+    let store_exists = if is_sharded_st {
+        std.sys.Fs.exists(std.path.join(store_path, "_meta.json")) ?? false
+    } else {
+        std.sys.Fs.exists(store_path) ?? false
+    }
     let store_res = if store_exists {
         try GraphStore.open(store_path, ont, !fix_mode)
     } else if fix_mode {
@@ -381,12 +394,14 @@ pub fn run_doctor_json(target_dir: str, fix_mode: bool) -> str needs { std.sys.F
     checks_ok.push(merge_rule_ok)
     checks_details.push(if merge_rule_ok { "`.gitattributes` configured for semantic 3-way graph merge" } else { "missing `merge=florque-memory` in `.gitattributes`" })
 
-    // 6. Graph ontology audit
+    // 6. Graph ontology audit & Markdown `stale_docs` drift check
     let graph_valid = true
+    let stale_warnings: Vec<StaleDocWarning> = []
     if store_res is .Ok(st) {
         let eng = OntologyEngine { ontology: ont, store: st }
         let vjson = eng.validate_json()
         graph_valid = vjson.contains("\"valid\": true")
+        stale_warnings = check_stale_docs_for_ids(eng, target_dir, .None)
     }
     checks_names.push("graph_validation")
     checks_ok.push(graph_valid)
@@ -411,6 +426,10 @@ pub fn run_doctor_json(target_dir: str, fix_mode: bool) -> str needs { std.sys.F
         w.end_object()
     }
     w.end_array()
+    if !stale_warnings.is_empty() {
+        w.key("stale_docs")
+        write_stale_docs_array(mut w, stale_warnings)
+    }
     w.key("healed")
     w.begin_array()
     for h in healed { w.str(h) }

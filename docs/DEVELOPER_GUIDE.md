@@ -1,14 +1,15 @@
 # Developer guide
 
-Florque Memory (`mem`) is a schema-validated graph memory engine for AI coding agents. It compiles from Blood (`anomalyco/blood` `v0.0.26`) into a single `<1.5 MB` native executable that links only `/usr/lib/libSystem.B.dylib` on macOS (or static `musl` on Linux) and runs without Python, Node native compilation, or Docker.
+Florque Memory (`mem`) is a schema-validated graph memory engine for AI coding agents. It compiles from Blood (`anomalyco/blood` `v0.0.26`) into a single `<1.5 MB` native executable that links only `/usr/lib/libSystem.B.dylib` on macOS (or static `musl` on Linux) and runs without Python, embedded database engines, Node native compilation, or Docker.
 
-The binary packs four subsystems into one file:
+The binary packs five subsystems into one file:
 1. Pre-write schema and lifecycle validation (`proposed` to `active` to `done` requiring a linked `Deliverable` URI, plus load-time fixpoint checks for circular required links, with zero internal LLM calls).
-2. Git-tracked canonical `graph.jsonl` storage paired with a 3-way semantic Git merge driver (`mem merge-driver`).
-3. Lock-free hybrid search combining BM25 with a Porter stemmer, subword cosine similarity, Reciprocal Rank Fusion ($k=60$), and a degree-damped ($1/\sqrt{\deg(v)}$) 1-hop graph boost.
-4. A stdio MCP server (`mem mcp`), an OpenAPI 3.1 Actions server (`/openapi.json`), and a live HTTP/SSE visual app (`mem ui`, plus `ui/desktop_studio/` on native `pkg/ui`).
+2. Sharded Git JSONL storage (`.agents/memory/shards/*.jsonl`, with single-file `graph.jsonl` compatibility) paired with a 3-way semantic Git merge driver (`mem merge-driver`) and an out-of-repo XDG binary offset cache (`*.fidx`).
+3. Sub-3ms hybrid search and compact context lookup (`mem brief`) combining BM25 with a Porter stemmer, 256-dim subword cosine similarity, Reciprocal Rank Fusion ($k=60$), a degree-damped ($1/\sqrt{\deg(v)}$) 1-hop graph boost, and SHA-256 `stale_docs` drift checks against imported Markdown files.
+4. Brownfield repository migration (`mem migrate`, `mem infer-domain`, and `mem import`) that infers domain schemas from source markers and imports `GLOSSARY.md`, ADR files, and architecture specs into typed cards and edges.
+5. A universal human and agent terminal board (`mem tui`), a stdio MCP server (`mem mcp`), an OpenAPI 3.1 Actions server (`/openapi.json`), and an immediate-open HTTP/SSE visual app (`mem ui`, plus `ui/desktop_studio/` on native `pkg/ui`).
 
-## 1. Install in 60 seconds
+## 1. Install or migrate an existing repository in 60 seconds
 
 ### Option A: `npx` (macOS, Linux, Windows prebuilt binaries)
 ```sh
@@ -20,11 +21,19 @@ npx @florque/memory@latest install -y
 curl -fsSL https://github.com/Florque/florque-memory/releases/latest/download/install.sh | sh -s -- -y
 ```
 
-Running `mem install -y` performs four setup steps without interactive prompts:
-1. Places the SHA-256-verified `mem` binary at `~/.local/share/memory-engine/bin/<version>/mem` and updates the `current` symlink atomically.
-2. Walks up to the nearest `.git` root, derives the project slug, and checks project markers (`Cargo.toml`, `package.json`, `pyproject.toml`, `go.mod`, `package.blood`) to enable `workgraph`, `architecture`, and `workgraph-architecture` bridges automatically.
-3. Writes one canonical skill folder at `.agents/skills/<slug>-memory/` (read directly by Codex, Antigravity, Cursor, Gemini CLI, Copilot, OpenCode, Pi, and Devin) and creates one relative symlink `.claude/skills/<slug>-memory -> ../../.agents/skills/<slug>-memory` for Claude Code.
-4. Generates a self-healing POSIX `.agents/skills/<slug>-memory/scripts/mem` wrapper so teammates who pull the repository auto-download the pinned binary on first tool use.
+### Option C: One-command brownfield onboarding (`mem migrate`)
+If your repository already has `GLOSSARY.md`, `docs/adr/*.md`, `DESIGN.md`, `ARCHITECTURE.md`, `PLAN.md`, `CLAUDE.md`, or `AGENTS.md`, run one command from the repository root:
+
+```sh
+mem migrate
+```
+
+Running `mem migrate` performs three deterministic steps:
+1. Runs `mem install -y` if `.agents/memory/project.yaml` does not exist yet (placing the SHA-256-verified binary at `~/.local/share/memory-engine/bin/<version>/mem`, writing `.agents/skills/<slug>-memory/`, and linking `.claude/skills/<slug>-memory`).
+2. Runs `mem infer-domain --apply`, scanning repository extensions and `GLOSSARY.md` headings (recognizing game engines such as Defold `game.project`/`.collection`/`.script`, Godot `project.godot`, Unity, Phaser, and Three.js, as well as backend, frontend, and research projects) to write tailored 30-line `domain.yaml` and `bridges.yaml` schemas.
+3. Runs `mem import`, parsing YAML frontmatter, Markdown headings, and ADR `Status:` lines into domain components, `Decision` cards, and `Document` cards, resolving `[label](./path.md)` and `[[wikilink]]` references into typed edges (`affects`, `about`, `depends_on`), and stamping each card with its relative `uri` and SHA-256 file hash for `stale_docs` drift detection.
+
+You can also run `mem infer-domain [dir]` on its own to preview the inferred YAML before applying `--apply`, or re-run `mem import [dir]` whenever new Markdown ADRs land.
 
 ## 2. Build from source (pinned Blood `v0.0.26`)
 
@@ -44,38 +53,43 @@ make test
 # 4. Compile size-optimized LTO single binary -> dist/mem (<1.5 MB)
 make build
 
-# 5. Typecheck and test the native desktop GPU viewer (pkg/ui)
-cd ui/desktop_studio && ../../.toolchain/blood pkg lock && ../../.toolchain/blood check --all-errors
+# 5. Build the native macOS Metal desktop viewer -> dist/Florque Studio.app
+make build-desktop
 ```
 
-## 3. Architecture and repository layout
+## 3. Storage architecture: sharded Git JSONL and out-of-repo XDG cache
+
+Florque keeps zero binary database or cache files inside your repository. `.agents/memory/` contains only human-readable, Git-tracked text files, while the binary token, 256-dim vector, and adjacency index lives outside the repository in the operating system user cache (`$XDG_CACHE_HOME/florque-memory/<xxh64>.fidx`, or `~/Library/Caches/florque-memory/<xxh64>.fidx` on macOS).
 
 ```mermaid
 flowchart LR
-  Agent["Coding Agent (Claude / Codex / Antigravity / OpenCode)"]
-  MCP["mem mcp (Stdio JSON-RPC) or scripts/mem CLI"]
+  Agent["Coding Agent (Claude / Codex / Antigravity / Cursor / Pi / OpenCode)"]
+  Surface["mem brief / mem tui --act / mem mcp"]
   Engine["Blood OntologyEngine (<1.5 MB native binary)"]
-  JSONL["graph.jsonl (Committed Sorted Git Store)"]
-  Cache[".cache/index.sqlite (Gitignored Search Cache)"]
-  Studio["mem ui (127.0.0.1:8420 HTTP + SSE Visual App)"]
+  Shards[".agents/memory/shards/*.jsonl (Git-Tracked Per-Class Shards)"]
+  XdgCache["$XDG_CACHE_HOME/florque-memory/*.fidx (Out-of-Repo Offset & Vector Cache)"]
+  Studio["mem ui (127.0.0.1:8420 Immediate Map + SSE)"]
 
-  Agent --> MCP --> Engine
-  Engine <-->|"Atomic sorted write / 3-way merge"| JSONL
-  Engine <-->|"Lock-free read & RRF search"| Cache
-  JSONL -.->|"mtime_ns watch -> SSE push"| Studio
+  Agent --> Surface --> Engine
+  Engine <-->|"Atomic sorted write & 3-way merge"| Shards
+  Engine <-->|"Per-shard mtime_ns + size check"| XdgCache
+  Shards -.->|"mtime_ns watch -> SSE push"| Studio
 ```
 
-An initialized repository uses relative paths so worktrees and moved folders keep working:
+An initialized repository uses relative paths so Git worktrees and moved folders keep working:
 
 ```text
 <repo>/
 ├── .agents/
-│   ├── .gitignore                         # Ignores memory/.cache/ (tracks project.yaml and graph.jsonl)
 │   ├── memory/
-│   │   ├── project.yaml                   # Relative manifest (`store: ./graph.jsonl`)
-│   │   ├── graph.jsonl                    # Committed deterministic sorted graph state
-│   │   ├── .gitattributes                 # `graph.jsonl merge=florque-memory`
-│   │   └── .cache/                        # Gitignored local search/query cache
+│   │   ├── project.yaml                   # Relative manifest (`store: ./shards` or `./graph.jsonl`)
+│   │   ├── .gitattributes                 # `shards/*.jsonl merge=florque-memory` and `graph.jsonl merge=florque-memory`
+│   │   └── shards/                        # Committed deterministic per-class JSONL shards (zero binary files)
+│   │       ├── _meta.json                 # Schema version, schema_hash, and project identity
+│   │       ├── WorkItem.jsonl             # Sorted by `id` (task edits stay isolated from architecture edits)
+│   │       ├── Decision.jsonl             # Sorted by `id`
+│   │       ├── Component.jsonl            # Sorted by `id`
+│   │       └── _edges.jsonl               # Sorted by `(src, rel, dst)`
 │   └── skills/
 │       └── <slug>-memory/                 # Canonical Agent Skill
 │           ├── SKILL.md
@@ -86,64 +100,86 @@ An initialized repository uses relative paths so worktrees and moved folders kee
         └── <slug>-memory -> ../../.agents/skills/<slug>-memory
 ```
 
-## 4. Git-native `graph.jsonl` and 3-way semantic merges
+Existing single-file `graph.jsonl` stores remain readable and writable directly, and running `mem shard` converts a single `graph.jsonl` file into `.agents/memory/shards/` in place. Because the out-of-repo `.fidx` cache records `(mtime_ns, size)` per shard file, unchanged shards skip re-tokenizing and re-embedding on startup, keeping `mem brief`, `mem context`, and `mem search` under 3 ms even on multi-thousand-node repositories.
 
-`graph.jsonl` writes one UTF-8 JSON object per line in deterministic order:
-1. Line 1 (`_type: "meta"`) records `schema: 2`, `schema_hash`, and project identity. Work-only projects upgrade in place to `work + domain` without `ontology_mismatch` errors, and removed or retyped fields stay preserved under `_unmigrated`.
-2. `_type: "node"` lines sort lexicographically by `(class, id)` with sorted property keys, so editing one task produces a single-line Git diff.
-3. `_type: "edge"` lines sort lexicographically by `(src, rel, dst)`.
+## 4. Semantic 3-way Git merges
 
-Register the semantic 3-way Git merge driver once per clone:
+Sharding isolates edits across classes (`WorkItem.jsonl` vs `Decision.jsonl` vs `Component.jsonl`), and `mem merge-driver` handles concurrent edits within the same shard or single-file `graph.jsonl`. Register the driver once per clone:
 
 ```sh
 mem git-init
 ```
 
-When Git merges two branches that both modified `graph.jsonl`, `mem merge-driver %O %A %B` merges multivalued lists by 3-way set union `(ours U theirs) \ removed_from_base`, resolves scalar properties per slot by RFC 3339 `updated_at` timestamp, merges edges with Observed-Remove Set (OR-Set) rules plus a `part_of` cycle check, and downgrades any node whose combined edits violate a schema rule to `status: "proposed"` with structured warnings so `git merge` stays clean.
+When Git merges two branches, `mem merge-driver %O %A %B` merges multivalued lists by 3-way set union `(ours U theirs) \ removed_from_base`, resolves scalar properties per slot by RFC 3339 `updated_at` timestamp, merges `_edges.jsonl` with Observed-Remove Set (OR-Set) rules plus a `part_of` cycle check, and downgrades any node whose combined edits violate a schema rule to `status: "proposed"` with structured warnings so `git merge` finishes cleanly.
 
-## 5. Progressive validation and batch writes
+## 5. Invisible developer lifecycle (`mem brief`, `mem done`, `mem pending`, `mem approve`)
 
-Agents can record incomplete early leads immediately with `--draft` (`status=proposed`) while `active` and `done` transitions enforce every required link and proof rule:
+Day-to-day agent and terminal usage stays compact so exploration never pollutes the graph and shipping code takes one call:
 
 ```sh
-# 1. Progressive draft (`status=proposed` or `--draft`): saves immediately and returns non-blocking warnings
+# 1. Single-call <350-token research lookup (top RRF hits + 1-hop rules/risks + stale_docs drift warnings)
+mem brief "payment retry idempotency" --limit 5
+
+# 2. Record a proposed draft (`status=proposed` or `--draft` accepts incomplete leads with non-blocking hints)
 mem remember WorkItem -j '{"id":"wi-retry","kind":"task","title":"Harden webhook retries","summary":"Add jittered backoff","status":"proposed"}' --draft
 
-# 2. Atomic multi-node batch write (`remember-batch`): creates task, Deliverable proof, and links in one call
-mem remember-batch -j '[
-  {"type":"Deliverable","id":"deliv-pr-88","kind":"pull_request","title":"PR #88: Webhook backoff","summary":"Exponential backoff and retry tests","status":"done","uri":"https://github.com/org/repo/pull/88","part_of":"proj-core"},
-  {"type":"WorkItem","id":"wi-retry","kind":"task","title":"Harden webhook retries","summary":"Add jittered backoff","status":"done","part_of":"proj-core","produces":["deliv-pr-88"],"targets":["comp-webhooks"]}
-]'
+# 3. Inspect and approve pending proposals from the terminal (or pass `--all`)
+mem pending
+mem approve wi-retry
+mem approve --all
+mem reject wi-obsolete-idea
 
-# 3. Hybrid lexical + subword + 1-hop graph search
-mem search "webhook retry backoff" --mode hybrid --explain
+# 4. Complete an active task in one call using the current Git HEAD commit as proof
+mem done wi-retry --head
+# (Auto-creates Deliverable `commit-<sha>` with `uri="commit:<sha>"`, links `produces`, and sets `status="done"`; or pass `--uri https://github.com/org/repo/pull/88`)
 
-# 4. Health check and skill/symlink repair
+# 5. Check for drifted imported Markdown files (`stale_docs`) and verify workspace health
 mem doctor --fix
 ```
 
-## 6. Live `mem ui` and `mem serve` HTTP, SSE, and OpenAPI endpoints
+During open-ended questions or code exploration, the generated `SKILL.md` instructs agents to run at most one `mem brief "<topic>"` lookup and write zero nodes until a decision is agreed or code ships.
 
-Start the embedded web app or export a static HTML snapshot for pull requests:
+## 6. Universal human and agent TUI (`mem tui`)
+
+`mem tui` renders a zero-C four-column terminal board (`Goals | Tasks | Proof | System & Decisions`) with a top `Pending (N)` counter and a bottom selected-card context and blast-radius bar. It operates in two modes from the same binary:
+
+1. Interactive human TTY mode (engaged automatically when `stdin` and `stdout` are a real terminal and no `--render` or `--act` flag is passed): navigate columns and cards with `h/j/k/l` or arrow keys, press `b` to trace downstream blast radius, `a` to approve the selected `proposed` card, `A` to approve all pending cards, `d` to mark the selected task `done` from Git `HEAD`, `/` to filter by search query, `r` to reload from disk, and `q` to quit.
+2. Agent-safe non-blocking mode (engaged automatically when `!isatty` or when `--render`, `--act`, or `--keys` is passed): persists cursor, filter, and blast-radius state in the out-of-repo XDG cache (`<repo-hash>.tui.json`), prints the Unicode box-drawing board (or `{screen, selected, pending_count, blast_ids}` with `--json`), and exits `0` in ~3 ms so Claude Code, Codex, Antigravity, Cursor, Pi, and OpenCode never hang waiting on terminal input.
 
 ```sh
-# Start live lock-free HTTP + SSE server on http://127.0.0.1:8420
+# Interactive terminal session for humans
+mem tui
+
+# Non-blocking snapshot and actions for any AI coding agent (also exposed via MCP `tui_render` and `tui_act`)
+mem tui --render --width 110
+mem tui --act select:comp-payment-svc
+mem tui --act blast
+mem tui --act approve:all
+mem tui --act done:wi-retry --json
+```
+
+## 7. Immediate-open `mem ui` and OpenAPI endpoints
+
+Opening `mem ui` (or `ui/studio.html` offline) renders the interactive four-column `Memory map` alongside an inline collapsible `Pending review (N)` sidebar at millisecond 0 without a startup modal blocking the view. `Review inbox`, `Templates`, `Setup`, `TUI preview`, and `? Tour` stay one click away in the top bar:
+
+```sh
+# Start live HTTP + SSE server on http://127.0.0.1:8420
 mem ui --port 8420
 
-# Export standalone offline HTML snapshot
+# Export standalone offline HTML snapshot for a pull request
 mem export-ui --out studio-snapshot.html
 ```
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/` | `GET` | Serves embedded `ui/studio.html` with zero external network requests |
+| `/` | `GET` | Serves embedded `ui/studio.html` opening directly on `Memory map` + inline `Pending review` drawer (`0` external requests) |
 | `/api/ontology` | `GET` | Active types, fields, links, conditional rules, enums, and bridges |
-| `/api/graph` | `GET` | Current nodes, edges, revision hash, and per-node rule checks |
+| `/api/graph` | `GET` | Current nodes, edges, revision hash, `stale_docs` drift flags, and per-node rule checks |
 | `/api/context?id=<id>` | `GET` | Containment chain to root, children, inherited `serves` goals, and connected edges |
 | `/api/remember` | `POST` | Validated node and link upsert (`proposed` drafts, `active` approvals, `Deliverable` completions) |
 | `/api/approve` | `POST` | Status transition helper accepting `{ id, status, deliverable? }` |
-| `/api/events` | `GET` | `text/event-stream` emitting `graph_updated` whenever `graph.jsonl` changes |
+| `/api/events` | `GET` | `text/event-stream` emitting `graph_updated` whenever `.agents/memory/shards/*.jsonl` or `graph.jsonl` changes |
 | `/openapi.json` | `GET` | Dynamic OpenAPI 3.1.0 specification for ChatGPT Custom GPT Actions |
-| `/v1/tools/<tool>` | `POST` | Bearer-authenticated (`Authorization: Bearer <token>`) JSON execution for all graph and `configure_memory_space` tools |
+| `/v1/tools/<tool>` | `POST` | Bearer-authenticated (`Authorization: Bearer <token>`) JSON execution for all graph, `brief_context`, `tui_render`, `tui_act`, and `configure_memory_space` tools |
 
-All bundled schemas (`workgraph`, `workgraph_lite`, `architecture`, `family_tree`, `workgraph-architecture`, and the five starter templates) and `ui/studio.html` are compiled directly into `dist/mem`. Copying `dist/mem` alone into an empty directory or a four-line `FROM scratch` container (`packaging/chatgpt-custom-gpt/Dockerfile`) supports `mem init`, `mem install -y`, `mem mcp`, `mem ui`, and `mem serve` without sidecar files.
+All bundled schemas (`workgraph`, `workgraph_lite`, `architecture`, `family_tree`, `workgraph-architecture`, and the five starter templates) and `ui/studio.html` are compiled directly into `dist/mem`.

@@ -1,0 +1,1006 @@
+/// Brownfield Markdown / ADR / Glossary auto-migration (`mem import`), SHA-256 `stale_doc` drift
+/// detection, auto-tailored domain schema inference (`mem infer-domain [--apply]`), and 1-command
+/// brownfield repository onboarding (`mem migrate`).
+namespace florque_memory
+
+pub struct StaleDocWarning {
+    pub node_id: str
+    pub source_path: str
+    pub reason: str
+}
+
+/// Checks imported Markdown-backed nodes in `eng` (filtered to `filter_ids` when `.Some`) against disk
+/// SHA-256 digests and returns any missing or modified files.
+pub fn check_stale_docs_for_ids(
+    eng: OntologyEngine,
+    root_dir: str,
+    filter_ids: Option<Vec<str>>,
+) -> Vec<StaleDocWarning> needs { std.sys.Fs } {
+    let out: Vec<StaleDocWarning> = []
+    for n in eng.store.nodes {
+        let should_check = match filter_ids {
+            .None => true,
+            .Some(ids) => vec_contains_str(ids, n.id),
+        }
+        if should_check {
+            if n.extra.get_view("doc_sha256") is .Some(sha_pv) {
+                let expected_sha = sha_pv.as_text()
+                let rel_path: str = if n.extra.get_view("source_path") is .Some(sp_pv) {
+                    sp_pv.as_text()
+                } else if n.props.get_view("uri") is .Some(uri_pv) {
+                    uri_pv.as_text()
+                } else {
+                    ""
+                }
+                if !rel_path.is_empty() && !expected_sha.is_empty() {
+                    let full_path: str = if rel_path.starts_with("/") {
+                        rel_path.clone()
+                    } else if root_dir.is_empty() || root_dir == "." {
+                        rel_path.clone()
+                    } else {
+                        std.path.join(root_dir, rel_path)
+                    }
+                    if !(std.sys.Fs.exists(full_path) ?? false) {
+                        out.push(StaleDocWarning {
+                            node_id: n.id.clone(),
+                            source_path: rel_path,
+                            reason: "missing_on_disk",
+                        })
+                    } else {
+                        let txt_opt: Option<str> = try std.sys.Fs.read_text(full_path)
+                        if txt_opt is .Some(cur_txt) {
+                            let cur_sha = sha256_hex64(cur_txt)
+                            if cur_sha != expected_sha {
+                                out.push(StaleDocWarning {
+                                    node_id: n.id.clone(),
+                                    source_path: rel_path,
+                                    reason: "modified_since_import",
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn write_stale_docs_array(mut w: std.json.Writer, warnings: Vec<StaleDocWarning>) {
+    w.begin_array()
+    for sw in warnings {
+        w.begin_object()
+        w.field_str("id", sw.node_id)
+        w.field_str("path", sw.source_path)
+        w.field_str("reason", sw.reason)
+        w.end_object()
+    }
+    w.end_array()
+}
+
+priv fn should_skip_scan_dir(name: str) -> bool {
+    name.starts_with(".")
+        || name == "dist"
+        || name == "build"
+        || name == "target"
+        || name == "node_modules"
+        || name == "vendor"
+        || name == "__pycache__"
+}
+
+priv fn collect_repo_files_rec(
+    base_dir: str,
+    rel_prefix: str,
+    depth: u64,
+    mut md_files: Vec<str>,
+    mut all_names: Vec<str>,
+) needs { std.sys.Fs } {
+    if depth > 4u64 { return }
+    let cur_dir = if rel_prefix.is_empty() { base_dir.clone() } else { std.path.join(base_dir, rel_prefix) }
+    let entries_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(cur_dir)
+    let .Some(entries) = entries_opt else { return }
+    let sorted_names: Vec<str> = []
+    let dir_names: Vec<str> = []
+    for de in entries {
+        if de.kind == .Dir {
+            if !should_skip_scan_dir(de.name) {
+                dir_names.push(de.name.clone())
+            }
+        } else if de.kind == .File {
+            sorted_names.push(de.name.clone())
+        }
+    }
+    sorted_names.sort()
+    dir_names.sort()
+
+    for fnm in sorted_names {
+        let rel = if rel_prefix.is_empty() { fnm.clone() } else { "${rel_prefix}/${fnm}" }
+        all_names.push(rel.clone())
+        if ascii_lower(fnm).ends_with(".md") && fnm != "BLUEPRINT.md" && fnm != "BLOOD_COMPARISON.md" {
+            md_files.push(rel)
+        }
+    }
+    for dnm in dir_names {
+        let next_rel = if rel_prefix.is_empty() { dnm } else { "${rel_prefix}/${dnm}" }
+        collect_repo_files_rec(base_dir, next_rel, depth + 1u64, mut md_files, mut all_names)
+    }
+}
+
+/// Strips optional YAML frontmatter (`---\n...\n---`), returning `(frontmatter_map, body_text)`.
+priv fn split_frontmatter(raw: str) -> (Map<str, str>, str) {
+    let fm: Map<str, str> = Map.new()
+    let lines = raw.lines()
+    if lines.is_empty() || lines[0].trim() != "---" {
+        return (fm, raw.clone())
+    }
+    let end_idx: u64 = 0u64
+    for i in 1..lines.len() {
+        if end_idx == 0u64 && lines[i].trim() == "---" {
+            end_idx = i
+        }
+    }
+    if end_idx == 0u64 {
+        return (fm, raw.clone())
+    }
+    for i in 1..end_idx {
+        let ln = lines[i].trim()
+        let cpos_opt: Option<u64> = try { .Some(ln.find(":")?) } catch { NotFound { .. } => .None }
+        if cpos_opt is .Some(cp) {
+            let k = ascii_lower(ln[0..cp].trim())
+            let v = ln[cp + 1u64..ln.len()].trim().replace("\"", "").replace("'", "")
+            if !k.is_empty() && !v.is_empty() {
+                fm.insert(k, v)
+            }
+        }
+    }
+    let rest_lines = lines.slice(end_idx + 1u64, lines.len())
+    (fm, std.text.join(rest_lines, "\n"))
+}
+
+priv fn extract_md_title_and_summary(body: str, fallback_title: str) -> (str, str, str) {
+    let title = ""
+    let adr_status = ""
+    let summary_parts: Vec<str> = []
+    for raw_ln in body.lines() {
+        let ln = raw_ln.trim()
+        if title.is_empty() && ln.starts_with("# ") {
+            title = ln[2..ln.len()].trim()
+        } else if ascii_lower(ln).starts_with("status:") || ascii_lower(ln).starts_with("- status:") || ascii_lower(ln).starts_with("* status:") {
+            let cpos_opt: Option<u64> = try { .Some(ln.find(":")?) } catch { NotFound { .. } => .None }
+            if cpos_opt is .Some(cp) {
+                adr_status = ascii_lower(ln[cp + 1u64..ln.len()].trim())
+            }
+        } else if !ln.is_empty()
+            && !ln.starts_with("#")
+            && !ln.starts_with("```")
+            && !ln.starts_with("|")
+            && !ln.starts_with("![")
+            && summary_parts.len() < 2u64 {
+            summary_parts.push(ln)
+        }
+    }
+    let final_title = if title.is_empty() { fallback_title.clone() } else { title }
+    let joined_sum = collapse_ws(std.text.join(summary_parts, " "))
+    let final_sum = if joined_sum.is_empty() {
+        "Imported from Markdown source."
+    } else if joined_sum.len() > 240u64 {
+        let cut = joined_sum.floor_char_boundary(237u64)
+        "${joined_sum[0..cut]}..."
+    } else {
+        joined_sum
+    }
+    (final_title, final_sum, adr_status)
+}
+
+/// Extracts `## Term` entries from a `GLOSSARY.md` file: returns `Vec<(term, description)>`.
+pub fn parse_glossary_sections(raw: str) -> Vec<(str, str)> {
+    let (_, body) = split_frontmatter(raw)
+    let out: Vec<(str, str)> = []
+    let cur_term = ""
+    let cur_lines: Vec<str> = []
+
+    for raw_ln in body.lines() {
+        let ln = raw_ln.trim()
+        if ln.starts_with("## ") {
+            if !cur_term.is_empty() {
+                let desc = collapse_ws(std.text.join(cur_lines, " "))
+                out.push((cur_term.clone(), if desc.is_empty() { "Glossary domain concept." } else { desc }))
+            }
+            cur_term = ln[3..ln.len()].trim()
+            cur_lines.clear()
+        } else if !cur_term.is_empty() && !ln.is_empty() && !ln.starts_with("#") && !ln.starts_with("```") {
+            if cur_lines.len() < 3u64 {
+                cur_lines.push(ln)
+            }
+        }
+    }
+    if !cur_term.is_empty() {
+        let desc = collapse_ws(std.text.join(cur_lines, " "))
+        out.push((cur_term, if desc.is_empty() { "Glossary domain concept." } else { desc }))
+    }
+    out
+}
+
+/// Extracts relative Markdown links `[label](target.md)` and `[[WikiLink]]` targets from `raw`.
+priv fn extract_markdown_links(raw: str, current_rel_path: str) -> Vec<str> {
+    let targets: Vec<str> = []
+    let cur_dir = std.path.parent(current_rel_path) ?? ""
+
+    // 1. Standard `[label](path.md#anchor)` links
+    let parts = raw.split("](")
+    for idx in 1..parts.len() {
+        let seg = parts[idx]
+        let rpar_opt: Option<u64> = try { .Some(seg.find(")")?) } catch { NotFound { .. } => .None }
+        if rpar_opt is .Some(rp) {
+            let link_raw = seg[0..rp].trim()
+            if !link_raw.is_empty() && !link_raw.starts_with("http://") && !link_raw.starts_with("https://") && !link_raw.starts_with("#") {
+                let hash_opt: Option<u64> = try { .Some(link_raw.find("#")?) } catch { NotFound { .. } => .None }
+                let clean_rel = match hash_opt {
+                    .Some(hp) => link_raw[0..hp].trim(),
+                    .None => link_raw,
+                }
+                if !clean_rel.is_empty() {
+                    let joined = if cur_dir.is_empty() || cur_dir == "." {
+                        std.path.normalize(clean_rel)
+                    } else {
+                        std.path.normalize(std.path.join(cur_dir, clean_rel))
+                    }
+                    push_unique_str(mut targets, joined)
+                }
+            }
+        }
+    }
+
+    // 2. `[[WikiLink]]` targets
+    let wparts = raw.split("[[")
+    for widx in 1..wparts.len() {
+        let wseg = wparts[widx]
+        let wend_opt: Option<u64> = try { .Some(wseg.find("]]")?) } catch { NotFound { .. } => .None }
+        if wend_opt is .Some(we) {
+            let inner = wseg[0..we].trim()
+            let bar_opt: Option<u64> = try { .Some(inner.find("|")?) } catch { NotFound { .. } => .None }
+            let target_name = match bar_opt {
+                .Some(bp) => inner[0..bp].trim(),
+                .None => inner,
+            }
+            if !target_name.is_empty() {
+                push_unique_str(mut targets, slugify_name(target_name))
+            }
+        }
+    }
+    targets
+}
+
+priv fn find_first_matching_class(ont: Ontology, candidates: Vec<str>) -> Option<ClassDef> {
+    for cand in candidates {
+        if (try ont.get_class(cand, true)) is .Ok(cls) {
+            return .Some(cls)
+        }
+    }
+    .None
+}
+
+priv fn ensure_root_project_id(mut eng: OntologyEngine, root_dir: str) -> Option<str> needs { std.sys.Fs, std.sys.Clock } {
+    let .Some(root_cls_name) = eng.ontology.root.clone() else { return .None }
+    for sn in eng.store.nodes {
+        if sn.cls == root_cls_name {
+            return .Some(sn.id.clone())
+        }
+    }
+    let .Some(rcls) = eng.ontology.find_class_exact(root_cls_name) else { return .None }
+    let slug = slugify_name(basename_of_dir(root_dir))
+    let pid = "proj-${slug}"
+    let pw = std.json.Writer.new()
+    pw.begin_object()
+    pw.field_str(eng.ontology.identifier, pid)
+    if rcls.find_slot("title").is_some() {
+        pw.field_str("title", basename_of_dir(root_dir))
+    } else if rcls.find_slot("name").is_some() {
+        pw.field_str("name", basename_of_dir(root_dir))
+    }
+    if rcls.find_slot("summary").is_some() {
+        pw.field_str("summary", "Auto-created root project container for imported Markdown docs.")
+    } else if rcls.find_slot("description").is_some() {
+        pw.field_str("description", "Auto-created root project container for imported Markdown docs.")
+    }
+    if rcls.find_slot("status").is_some() {
+        pw.field_str("status", "active")
+    }
+    pw.end_object()
+    let pval = std.json.Value.parse(std.json.Writer.finish(move pw)) ?? .Null
+    if (try eng.remember_with_mode_json(root_cls_name, pval, true)).is_ok() {
+        return .Some(pid)
+    }
+    .None
+}
+
+priv fn stamp_node_doc_hash(mut store: GraphStore, node_id: str, rel_path: str, sha_hex: str) {
+    for idx in 0..store.nodes.len() {
+        if store.nodes[idx].id == node_id {
+            let upd = store.nodes[idx].clone()
+            upd.extra.insert("source_path", .Str { value: rel_path.clone() })
+            upd.extra.insert("doc_sha256", .Str { value: sha_hex.clone() })
+            store.nodes[idx] = upd
+        }
+    }
+}
+
+priv struct ImportedCardSpec {
+    pub node_id: str
+    pub title_str: str
+    pub summary_str: str
+    pub rel_path: str
+    pub sha_hex: str
+    pub adr_status: str
+}
+
+priv fn upsert_imported_card(
+    mut eng: OntologyEngine,
+    cls: ClassDef,
+    spec: ImportedCardSpec,
+    root_proj_opt: Option<str>,
+) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str(eng.ontology.identifier, spec.node_id)
+    if cls.find_slot("title").is_some() {
+        w.field_str("title", spec.title_str)
+    } else if cls.find_slot("name").is_some() {
+        w.field_str("name", spec.title_str)
+    }
+    if cls.find_slot("summary").is_some() {
+        w.field_str("summary", spec.summary_str)
+    } else if cls.find_slot("description").is_some() {
+        w.field_str("description", spec.summary_str)
+    }
+    if cls.find_slot("rationale").is_some() && !spec.summary_str.is_empty() {
+        w.field_str("rationale", spec.summary_str)
+    }
+    if cls.find_slot("uri").is_some() {
+        w.field_str("uri", spec.rel_path)
+    }
+    if cls.find_slot("evidence").is_some() {
+        w.key("evidence")
+        w.begin_array()
+        w.str(spec.rel_path)
+        w.end_array()
+    }
+    if cls.find_slot("kind") is .Some(kslot) {
+        let kranges = kslot.ranges()
+        let chosen_kind = if !kranges.is_empty() {
+            if eng.ontology.find_enum(kranges[0]) is .Some(ked) {
+                let low_path = ascii_lower(spec.rel_path)
+                let want = if low_path.contains("adr") {
+                    "adr"
+                } else if low_path.contains("agent") || low_path.contains("claude") {
+                    "guideline"
+                } else if low_path.contains("design") || low_path.contains("arch") {
+                    "design"
+                } else if cls.name.contains("Component") {
+                    "service"
+                } else {
+                    "spec"
+                }
+                let matched = ""
+                for pv in ked.values {
+                    if pv.name == want { matched = pv.name.clone() }
+                }
+                if matched.is_empty() && !ked.values.is_empty() {
+                    ked.values[0].name.clone()
+                } else {
+                    matched
+                }
+            } else {
+                "spec"
+            }
+        } else {
+            "spec"
+        }
+        if !chosen_kind.is_empty() {
+            w.field_str("kind", chosen_kind)
+        }
+    }
+    if cls.find_slot("status") is .Some(sslot) {
+        let sranges = sslot.ranges()
+        if !sranges.is_empty() {
+            if eng.ontology.find_enum(sranges[0]) is .Some(sed) {
+                let wanted_st = if spec.adr_status.contains("accept") {
+                    "accepted"
+                } else if spec.adr_status.contains("supersed") {
+                    "superseded"
+                } else if spec.adr_status.contains("reject") {
+                    "rejected"
+                } else if spec.adr_status.contains("propos") || spec.adr_status.contains("draft") {
+                    "proposed"
+                } else {
+                    "active"
+                }
+                let matched_st = ""
+                for pv in sed.values {
+                    if pv.name == wanted_st { matched_st = pv.name.clone() }
+                }
+                if matched_st.is_empty() {
+                    for pv in sed.values {
+                        if matched_st.is_empty() && (pv.name == "accepted" || pv.name == "active") {
+                            matched_st = pv.name.clone()
+                        }
+                    }
+                }
+                if !matched_st.is_empty() {
+                    w.field_str("status", matched_st)
+                }
+            }
+        }
+    }
+    if root_proj_opt is .Some(rpid) {
+        if cls.find_slot("part_of") is .Some(pslot) {
+            if pslot.is_edge && vec_contains_str(pslot.ranges(), eng.ontology.root ?? "") {
+                w.field_str("part_of", rpid)
+            }
+        }
+    }
+    w.end_object()
+    let payload = std.json.Value.parse(std.json.Writer.finish(move w)) ?? .Null
+    if (try eng.remember_with_mode_json(cls.name, payload, true)).is_ok() {
+        stamp_node_doc_hash(mut eng.store, spec.node_id, spec.rel_path, spec.sha_hex)
+        return true
+    }
+    false
+}
+
+/// Deterministically imports brownfield Markdown files (`GLOSSARY.md`, ADRs, `DESIGN.md`, `ARCHITECTURE.md`,
+/// `PLAN.md`, `AGENTS.md`, `CLAUDE.md`, `docs/**/*.md`), resolves Markdown links and glossary mentions into
+/// graph edges, and stamps `doc_sha256` for automatic `stale_doc` drift warnings.
+pub fn run_import_markdown_json(
+    mut eng: OntologyEngine,
+    root_dir: str,
+) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+    if !(std.sys.Fs.exists(root_dir) ?? false) {
+        fail not_found_err("Directory `${root_dir}` does not exist")
+    }
+    let md_files: Vec<str> = []
+    let all_files: Vec<str> = []
+    collect_repo_files_rec(root_dir, "", 0u64, mut md_files, mut all_files)
+
+    let root_proj_opt = ensure_root_project_id(mut eng, root_dir)
+    let comp_cls_opt = find_first_matching_class(eng.ontology, ["Component", "Mechanic", "ServiceOrModule", "Concept", "Document"])
+    let data_cls_opt = find_first_matching_class(eng.ontology, ["DataEntity", "AssetOrSave", "DataStore", "Component", "Document"])
+    let dec_cls_opt = find_first_matching_class(eng.ontology, ["Decision", "Document"])
+    let doc_cls_opt = find_first_matching_class(eng.ontology, ["Document", "SourceDoc", "Decision"])
+
+    let imported_ids: Vec<str> = []
+    let path_to_id: Map<str, str> = Map.new()
+    let slug_to_id: Map<str, str> = Map.new()
+    let term_to_id: Vec<(str, str)> = []
+    let file_bodies: Vec<(str, str, str)> = [] // (node_id, rel_path, raw_text)
+
+    for rel in md_files {
+        let low = ascii_lower(rel)
+        let is_high_signal = low.contains("glossary")
+            || low.contains("adr")
+            || low.contains("design")
+            || low.contains("architect")
+            || low.contains("plan")
+            || low.contains("agents.md")
+            || low.contains("claude.md")
+            || low.contains("spec")
+            || low.starts_with("docs/")
+        if is_high_signal {
+            let full = std.path.join(root_dir, rel)
+            let raw_opt: Option<str> = try std.sys.Fs.read_text(full)
+            if raw_opt is .Some(raw_txt) {
+                let sha = sha256_hex64(raw_txt)
+                if low.contains("glossary") {
+                    for sec in move parse_glossary_sections(raw_txt) {
+                        let term = sec.0
+                        let desc = sec.1
+                        let tslug = slugify_name(term)
+                        let nid = "term-${tslug}"
+                        let low_desc = ascii_lower("${term} ${desc}")
+                        let use_data = low_desc.contains("save") || low_desc.contains("store") || low_desc.contains("table") || low_desc.contains("jsonl") || low_desc.contains("data") || low_desc.contains("asset")
+                        let spec = ImportedCardSpec {
+                            node_id: nid.clone(),
+                            title_str: term.clone(),
+                            summary_str: desc,
+                            rel_path: rel.clone(),
+                            sha_hex: sha.clone(),
+                            adr_status: "active",
+                        }
+                        let saved_ok = if use_data {
+                            if data_cls_opt is .Some(tcls) {
+                                upsert_imported_card(mut eng, tcls, spec, root_proj_opt)
+                            } else {
+                                false
+                            }
+                        } else if comp_cls_opt is .Some(tcls) {
+                            upsert_imported_card(mut eng, tcls, spec, root_proj_opt)
+                        } else {
+                            false
+                        }
+                        if saved_ok {
+                            imported_ids.push(nid.clone())
+                            slug_to_id.insert(tslug, nid.clone())
+                            term_to_id.push((ascii_lower(term), nid))
+                        }
+                    }
+                } else {
+                    let (fm, body) = split_frontmatter(raw_txt)
+                    let base_stem = basename_of_dir(rel.replace(".md", "").replace(".MD", ""))
+                    let (parsed_t, parsed_sum, parsed_st) = extract_md_title_and_summary(body, base_stem)
+                    let final_t = fm.get_cloned("title") ?? parsed_t
+                    let final_st = fm.get_cloned("status") ?? parsed_st
+                    let is_adr = low.contains("adr")
+                    let nid_pfx = if is_adr { "adr" } else { "doc" }
+                    let nid = "${nid_pfx}-${slugify_name(base_stem)}"
+                    let spec = ImportedCardSpec {
+                        node_id: nid.clone(),
+                        title_str: final_t,
+                        summary_str: parsed_sum,
+                        rel_path: rel.clone(),
+                        sha_hex: sha,
+                        adr_status: final_st,
+                    }
+                    let saved_ok = if is_adr {
+                        if dec_cls_opt is .Some(tcls) {
+                            upsert_imported_card(mut eng, tcls, spec, root_proj_opt)
+                        } else {
+                            false
+                        }
+                    } else if doc_cls_opt is .Some(tcls) {
+                        upsert_imported_card(mut eng, tcls, spec, root_proj_opt)
+                    } else {
+                        false
+                    }
+                    if saved_ok {
+                        imported_ids.push(nid.clone())
+                        path_to_id.insert(std.path.normalize(rel), nid.clone())
+                        slug_to_id.insert(slugify_name(base_stem), nid.clone())
+                        file_bodies.push((nid, rel.clone(), raw_txt))
+                    }
+                }
+            }
+        }
+    }
+
+    // Pass 2: Resolve Markdown `[label](path.md)`, `[[WikiLink]]`, and glossary term mentions into edges
+    let resolved_links: u64 = 0u64
+    let empty_props = std.json.Value.parse("{}") ?? .Null
+    for fb in file_bodies {
+        let src_id = fb.0
+        let src_rel = fb.1
+        let raw_txt = fb.2
+        let candidate_targets: Vec<str> = []
+
+        for ltarget in extract_markdown_links(raw_txt, src_rel) {
+            if path_to_id.lookup(ltarget) is .Some(tid) {
+                if tid != src_id { push_unique_str(mut candidate_targets, tid) }
+            } else if slug_to_id.lookup(ltarget) is .Some(tid2) {
+                if tid2 != src_id { push_unique_str(mut candidate_targets, tid2) }
+            }
+        }
+        let low_body = ascii_lower(raw_txt)
+        for pair in term_to_id {
+            if pair.0.len() >= 3u64 && low_body.contains(pair.0) && pair.1 != src_id {
+                push_unique_str(mut candidate_targets, pair.1)
+            }
+        }
+
+        if eng.store.get_node(src_id) is .Some(snode) {
+            if eng.ontology.find_class_exact(snode.cls) is .Some(scls) {
+                let try_slots: Vec<str> = ["dom_affects", "affects", "about", "dom_depends_on", "depends_on"]
+                for dst_id in candidate_targets {
+                    let wired = false
+                    for sname in try_slots {
+                        if !wired && scls.find_slot(sname).is_some() {
+                            if (try eng.link_json(src_id, sname, dst_id, empty_props)).is_ok() {
+                                wired = true
+                                resolved_links += 1u64
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    eng.store.flush()?
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_u64("scanned_markdown_files", md_files.len())
+    w.field_u64("imported_nodes", imported_ids.len())
+    w.field_u64("resolved_links", resolved_links)
+    w.field_str("store", eng.store.path)
+    w.key("imported_ids")
+    w.begin_array()
+    for iid in imported_ids { w.str(iid) }
+    w.end_array()
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
+}
+
+/// Scans `root_dir` markers and `GLOSSARY.md` headings to synthesize a tailored zero-LinkML friendly
+/// `domain.yaml` + `bridges.yaml`.
+pub fn infer_domain_from_repo(root_dir: str) -> (str, str, str, Vec<str>, Vec<str>) needs { std.sys.Fs } {
+    let md_files: Vec<str> = []
+    let all_files: Vec<str> = []
+    collect_repo_files_rec(root_dir, "", 0u64, mut md_files, mut all_files)
+
+    let signals: Vec<str> = []
+    let glossary_terms: Vec<str> = []
+    let is_game = false
+    let is_service = false
+
+    for rel in all_files {
+        let low = ascii_lower(rel)
+        if low.ends_with("game.project") || low.ends_with(".collection") || low.ends_with(".gui") || low.ends_with(".script") {
+            is_game = true
+            push_unique_str(mut signals, "defold_engine")
+        } else if low.ends_with("project.godot") || low.ends_with(".tscn") {
+            is_game = true
+            push_unique_str(mut signals, "godot_engine")
+        } else if low.contains("projectversion.txt") || low.ends_with(".unity") {
+            is_game = true
+            push_unique_str(mut signals, "unity_engine")
+        } else if low.ends_with("package.json") {
+            is_service = true
+            push_unique_str(mut signals, "package.json")
+            let ptxt = std.sys.Fs.read_text(std.path.join(root_dir, rel)) ?? ""
+            let plow = ascii_lower(ptxt)
+            if plow.contains("phaser") || plow.contains("pixi") || plow.contains("three") {
+                is_game = true
+                push_unique_str(mut signals, "web_game_runtime")
+            }
+        } else if low.ends_with("package.blood") || low.ends_with("cargo.toml") || low.ends_with("go.mod") || low.ends_with("pyproject.toml") || low.ends_with("dockerfile") {
+            is_service = true
+            push_unique_str(mut signals, basename_of_dir(rel))
+        }
+        if low.contains("glossary") && low.ends_with(".md") {
+            let gtxt = std.sys.Fs.read_text(std.path.join(root_dir, rel)) ?? ""
+            for sec in parse_glossary_sections(gtxt) {
+                push_unique_str(mut glossary_terms, sec.0)
+            }
+        }
+    }
+
+    if is_game {
+        let dom_yaml = r##"name: game_domain
+version: "1.0"
+title: Game Architecture and Lore Domain
+description: Tailored game systems, gameplay mechanics, scenes, save schemas, ADRs, and risks.
+enums:
+  DecisionState: [proposed, accepted, superseded, rejected]
+  RiskSeverity: [low, medium, high, critical]
+types:
+  System:
+    description: Core game subsystem (rendering, inventory, combat, audio, save pipeline).
+    branch: root
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+  Mechanic:
+    description: Gameplay mechanic, controller script, or state rule.
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+    links:
+      part_of: {to: System}
+      depends_on: {to: Mechanic, many: true}
+  Scene:
+    description: Playable collection, level, UI screen, or world region.
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+    links:
+      uses_mechanic: {to: Mechanic, many: true}
+  AssetOrSave:
+    description: Save-game schema, serialized state table, or shared resource bundle.
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+      schema_version: {}
+    links:
+      owned_by_system: {to: System}
+  Decision:
+    description: Architectural or design decision shaping mechanics or save compatibility.
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+      rationale: {}
+      status: {type: DecisionState}
+      evidence: {list: true}
+    links:
+      affects: {to: [System, Mechanic, Scene, AssetOrSave], many: true}
+  Finding:
+    description: Frame-budget bottleneck, save-breaking regression risk, or tech debt.
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+      severity: {type: RiskSeverity, required: true}
+    links:
+      affects: {to: [System, Mechanic, Scene, AssetOrSave], many: true, required: true}
+"##
+        let bridges_yaml = r##"name: workgraph-game-bridges
+bridges:
+  - name: scope
+    from: WorkItem
+    to: [System]
+    description: Work covers that game subsystem.
+  - name: targets
+    from: WorkItem
+    to: [Mechanic, System]
+    description: Work modifies that gameplay mechanic or subsystem.
+  - name: affects_scene
+    from: WorkItem
+    to: [Scene]
+    description: Work alters that playable collection or screen.
+  - name: touches_save
+    from: WorkItem
+    to: [AssetOrSave]
+    description: Work changes that save-game or asset schema.
+  - name: implements
+    from: WorkItem
+    to: [Decision]
+    description: Work implements that design or technical decision.
+  - name: addresses
+    from: WorkItem
+    to: [Finding]
+    description: Work resolves that finding or risk.
+  - name: realizes
+    from: Deliverable
+    to: [Mechanic, Scene, AssetOrSave]
+    description: Deliverable ships changes into that game target.
+"##
+        return ("game_architecture", dom_yaml, bridges_yaml, signals, glossary_terms)
+    }
+
+    if is_service {
+        let dom_yaml = r##"name: service_domain
+version: "1.0"
+title: Software Service and Module Domain
+description: Tailored modules, API contracts, data stores, ADRs, and reliability findings.
+enums:
+  ComponentKind: [service, module, gateway, datastore, library, cli]
+  DecisionState: [proposed, accepted, superseded, rejected]
+  RiskSeverity: [low, medium, high, critical]
+types:
+  System:
+    description: Product boundary or top-level runtime.
+    branch: root
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+  Component:
+    description: Deployable service, package module, or CLI subsystem.
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+      kind: {type: ComponentKind}
+    links:
+      part_of: {to: System}
+      depends_on: {to: Component, many: true}
+  DataEntity:
+    description: Persistent store, JSONL shard, database table, or wire contract.
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+      consistency: {}
+    links:
+      owned_by_component: {to: Component}
+  Decision:
+    description: Architectural decision record (ADR) and rationale.
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+      rationale: {}
+      status: {type: DecisionState}
+      evidence: {list: true}
+    links:
+      affects: {to: [System, Component, DataEntity], many: true}
+  Finding:
+    description: Reliability risk, coupling bottleneck, or security gap.
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+      severity: {type: RiskSeverity, required: true}
+    links:
+      affects: {to: [System, Component, DataEntity], many: true, required: true}
+"##
+        let bridges_yaml = r##"name: workgraph-service-bridges
+bridges:
+  - name: scope
+    from: WorkItem
+    to: [System]
+    description: Work covers that system.
+  - name: targets
+    from: WorkItem
+    to: [Component]
+    description: Work modifies that service or module.
+  - name: changes
+    from: WorkItem
+    to: [DataEntity]
+    description: Work alters that store or data contract.
+  - name: implements
+    from: WorkItem
+    to: [Decision]
+    description: Work carries out that ADR.
+  - name: addresses
+    from: WorkItem
+    to: [Finding]
+    description: Work resolves that finding.
+  - name: realizes
+    from: Deliverable
+    to: [Component, DataEntity]
+    description: Deliverable ships into that component or store.
+"##
+        return ("service_architecture", dom_yaml, bridges_yaml, signals, glossary_terms)
+    }
+
+    let dom_yaml = r##"name: knowledge_domain
+version: "1.0"
+title: Knowledge and Research Domain
+description: Concepts, primary sources, decisions, and open questions inferred from project notes.
+enums:
+  DecisionState: [proposed, accepted, superseded, rejected]
+types:
+  TopicArea:
+    description: Root subject area or workspace scope.
+    branch: root
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+  Concept:
+    description: Domain entity, glossary term, or recurring subject.
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+    links:
+      part_of: {to: TopicArea}
+  Decision:
+    description: Settled editorial, research, or project decision.
+    fields:
+      id: {identifier: true}
+      name: {required: true}
+      description: {}
+      rationale: {}
+      status: {type: DecisionState}
+      evidence: {list: true}
+    links:
+      affects: {to: [TopicArea, Concept], many: true}
+"##
+    let bridges_yaml = r##"name: workgraph-knowledge-bridges
+bridges:
+  - name: targets
+    from: WorkItem
+    to: [Concept, TopicArea]
+    description: Work investigates or updates that concept.
+  - name: implements
+    from: WorkItem
+    to: [Decision]
+    description: Work applies that decision.
+"##
+    ("knowledge_domain", dom_yaml, bridges_yaml, signals, glossary_terms)
+}
+
+pub fn run_infer_domain_json(target_dir: str, apply_mode: bool) -> str needs { std.sys.Fs } fails { EngineError } {
+    if !(std.sys.Fs.exists(target_dir) ?? false) {
+        fail not_found_err("Directory `${target_dir}` does not exist")
+    }
+    let (profile, dom_yaml, bridges_yaml, signals, terms) = infer_domain_from_repo(target_dir)
+
+    if !apply_mode {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("status", "success")
+        w.field_str("profile", profile)
+        w.field_bool("applied", false)
+        w.key("signals")
+        w.begin_array()
+        for sg in signals { w.str(sg) }
+        w.end_array()
+        w.key("glossary_terms")
+        w.begin_array()
+        for gt in terms { w.str(gt) }
+        w.end_array()
+        w.field_str("domain_yaml", dom_yaml)
+        w.field_str("bridges_yaml", bridges_yaml)
+        w.end_object()
+        return pretty_json(std.json.Writer.finish(move w))
+    }
+
+    let proj_slug = basename_of_dir(target_dir)
+    let mem_dir = std.path.join(target_dir, ".agents/memory")
+    std.sys.Fs.make_dir_all(mem_dir) catch {
+        std.sys.IoError { .. } => fail db_unavail_err("Cannot create ${mem_dir}"),
+    }
+    let gi_path = std.path.join(target_dir, ".agents/.gitignore")
+    let gi_bytes: [u8] = "# Keep memory/project.yaml and memory/shards/*.jsonl tracked in Git; ignore local locks.\nvenv/\n*.lbdb\n*.lbdb.wal\n*.lock\n*.bak\n"
+    std.sys.Fs.write_atomic(gi_path, gi_bytes) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot write ${gi_path}"),
+    }
+    let _ = ensure_gitattributes_merge_rule(target_dir)?
+
+    let dom_path = std.path.join(mem_dir, "domain.yaml")
+    let br_path = std.path.join(mem_dir, "bridges.yaml")
+    let manifest_path = std.path.join(mem_dir, "project.yaml")
+    let shards_dir = std.path.join(mem_dir, "shards")
+
+    let dbytes: [u8] = dom_yaml
+    std.sys.Fs.write_atomic(dom_path, dbytes) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot write ${dom_path}"),
+    }
+    let bbytes: [u8] = bridges_yaml
+    std.sys.Fs.write_atomic(br_path, bbytes) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot write ${br_path}"),
+    }
+    let mtext = "name: ${proj_slug}\nwork: workgraph_lite\ndomain: ./domain.yaml\nbridges: ./bridges.yaml\nstore: ./shards\n"
+    let mbytes: [u8] = mtext
+    std.sys.Fs.write_atomic(manifest_path, mbytes) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot write ${manifest_path}"),
+    }
+
+    let (loaded_ont, _) = load_project_file(manifest_path)?
+    let _ = GraphStore.open(shards_dir, loaded_ont, false)?
+    let (skill_dir, claude_link) = build_canonical_skill(target_dir, loaded_ont, "--project", ".agents/memory/project.yaml")?
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("profile", profile)
+    w.field_bool("applied", true)
+    w.field_str("manifest", manifest_path)
+    w.field_str("domain_file", dom_path)
+    w.field_str("bridges_file", br_path)
+    w.field_str("store", shards_dir)
+    w.field_str("canonical_skill", skill_dir)
+    w.field_str("claude_symlink", claude_link)
+    w.key("signals")
+    w.begin_array()
+    for sg in signals { w.str(sg) }
+    w.end_array()
+    w.key("glossary_terms")
+    w.begin_array()
+    for gt in terms { w.str(gt) }
+    w.end_array()
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
+}
+
+/// One-command brownfield onboarding (`mem migrate [dir]`): infers & applies a tailored domain schema
+/// into `.agents/memory/shards/`, wires canonical agent skills, and imports existing Markdown/ADRs/Glossary!
+pub fn run_migrate_brownfield_json(target_dir: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { EngineError } {
+    let infer_raw = run_infer_domain_json(target_dir, true)?
+    let manifest_path = std.path.join(target_dir, ".agents/memory/project.yaml")
+    let (ont, db_ov) = load_project_file(manifest_path)?
+    let store_path = db_ov ?? std.path.join(target_dir, ".agents/memory/shards")
+    let store = GraphStore.open(store_path, ont, false)?
+    let eng = OntologyEngine { ontology: ont, store, actor: .Some("mem-migrate"), progressive: true }
+    let import_raw = run_import_markdown_json(mut eng, target_dir)?
+
+    let infer_val = std.json.Value.parse(infer_raw) ?? .Null
+    let import_val = std.json.Value.parse(import_raw) ?? .Null
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("directory", target_dir)
+    w.key("domain_setup")
+    w.value(infer_val)
+    w.key("markdown_import")
+    w.value(import_val)
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
+}

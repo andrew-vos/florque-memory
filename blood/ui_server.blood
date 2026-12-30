@@ -108,8 +108,14 @@ pub fn generate_openapi_31_json(eng: OntologyEngine, server_url: str, has_bearer
         ("unlink_entities", "unlinkEntities", "Remove a link between two items."),
         ("recall_context", "recallContext", "Filter items of a type by field values or outgoing links."),
         ("search_memory", "searchMemory", "Hybrid BM25 + semantic cosine + 1-hop graph search."),
+        ("brief_context", "briefContext", "Compact <350-token research briefing with 1-hop rules and stale_docs warnings."),
         ("get_entity", "getEntity", "Get an item and its 1..3 hop graph neighbourhood."),
         ("get_context", "getContext", "Get full ancestor chain, children, goals, and cross-domain bridges for an item."),
+        ("complete_work_item", "completeWorkItem", "Complete a work item in one call with Git HEAD or URI deliverable proof."),
+        ("list_pending", "listPending", "List proposed drafts awaiting approval."),
+        ("approve_pending", "approvePending", "Approve or archive proposed drafts."),
+        ("tui_render", "tuiRender", "Render the non-blocking 4-column Unicode TUI board."),
+        ("tui_act", "tuiAct", "Execute a non-blocking TUI navigation, blast-radius, or approval action."),
         ("validate_memory", "validateMemory", "Audit the entire memory graph against schema rules."),
         ("configure_memory_space", "configureMemorySpace", "Switch to a starter template or create custom memory types in plain JSON without YAML."),
     ]
@@ -308,7 +314,7 @@ pub fn route_http_request(
     raw_req: str,
     server_url: str,
     expected_token: Option<str>,
-) -> str needs { std.sys.Fs, std.sys.Clock } {
+) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
     let header_end_opt: Option<u64> = try { .Some(raw_req.find("\r\n\r\n")?) } catch { NotFound { .. } => .None }
     let (head_block, body_str): (str, str) = match header_end_opt {
         .Some(at) => (raw_req[0..at].clone(), raw_req[at + 4u64..raw_req.len()].clone()),
@@ -572,7 +578,7 @@ pub fn serve_http_studio(
     port: u16,
     token_opt: Option<str>,
     max_requests: u64,
-) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { EngineError } {
+) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env } fails { EngineError } {
     let ip = std.sys.Ipv4Addr.parse(host_str) catch {
         std.Malformed { .. } => fail val_err("Invalid IPv4 bind address `${host_str}` (use 127.0.0.1 or 0.0.0.0)"),
     }

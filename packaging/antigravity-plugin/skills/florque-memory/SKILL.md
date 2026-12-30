@@ -1,30 +1,29 @@
 ---
 name: florque-memory
-description: Query and update schema-validated project and domain graph memory via the Florque Memory (mem) MCP server or CLI. Look up context, record proposed drafts, attach Deliverable proof links, check downstream impact, and configure custom memory spaces without YAML.
+description: Query and update schema-validated project and domain graph memory via the Florque Memory (mem) MCP server or CLI. Run compact brief lookups, migrate brownfield Markdown docs, complete tasks from Git HEAD, drive the non-blocking terminal UI (mem tui), and configure custom memory spaces.
 ---
 
 # Florque memory workflow
 
-Florque Memory stores project plans (`WorkItem`, `Goal`, `Deliverable`, `Signal`, `Document`) and domain records (`Component`, `Finding`, `Decision`, or custom types) in a Git-mergeable `graph.jsonl` file managed by the native `mem` binary.
+Florque Memory stores project plans (`WorkItem`, `Goal`, `Deliverable`, `Signal`, `Document`) and domain records (`Component`, `Finding`, `Decision`, or custom types) in sharded Git JSONL files (`.agents/memory/shards/*.jsonl` or `graph.jsonl`) indexed by an out-of-repo XDG `.fidx` cache with zero binary cache files inside the repository.
 
-## 1. Look up context first
+## 1. Invisible research lookup (`mem brief`)
 
-Check existing records before creating new entities so you do not duplicate IDs or contradict accepted decisions:
+During open-ended exploration, debugging, or Q&A, run at most one compact lookup and write zero nodes until a decision is agreed or code ships:
 
-1. Run `search_memory(query="<topic>", mode="hybrid")` (or `mem search "<topic>"`) to search across titles, summaries, enums, and 1-hop neighbors.
-2. Run `get_context(id="<node-id>")` (or `mem context <node-id>`) to read the parent chain to root, inherited `serves` goals, and cross-domain links (`targets`, `addresses`, `implements`).
+1. Call `brief_context(topic="<topic>", limit=5)` (or `mem brief "<topic>"`) to retrieve top hybrid search hits, their 1-hop governing decisions and risks, and any `stale_docs` warnings in under 350 tokens.
+2. When inspecting a specific card in detail, call `get_context(id="<node-id>")` (or `mem context <node-id>`). If `stale_docs` reports that an imported `.md` file drifted on disk, re-read that Markdown file and run `mem import` to refresh its SHA-256 hash.
 
-## 2. Record progressive drafts and proof
+## 2. Low-ceremony drafts, approvals, and 1-call Git completion
 
-Save early ideas and agent suggestions with `remember_entity` or `remember_batch` using `status: "proposed"`. Progressive validation accepts incomplete drafts immediately and returns non-blocking `warnings` listing any fields or links needed before activation.
+1. Save agent-suggested tasks, hypotheses, or unverified risks with `status: "proposed"` (`remember_entity`, `remember_batch`, or `mem remember ... --draft`) so a human can review them via `mem pending` and `mem approve [<id> | --all]` (or `approve_pending`).
+2. When code ships on a Git commit, complete the active task in one call with `complete_work_item(id="<task-id>", head=true)` (or `mem done <task-id> --head`), which links a `Deliverable` for the current `.git/HEAD` commit SHA and sets `status: "done"`.
+3. For brownfield repositories with existing `GLOSSARY.md`, `docs/adr/*.md`, `DESIGN.md`, or `ARCHITECTURE.md` files, run `mem migrate` (or `mem infer-domain --apply` followed by `mem import`) to infer domain types and import Markdown links into graph cards and edges.
 
-When creating a parent and child together (or a finished task and its `Deliverable`), pass them in one `remember_batch` call so all nodes and links commit together.
+## 3. Universal non-blocking TUI (`mem tui`) and visual map (`mem ui`)
 
-Moving a `WorkItem` to `status: "done"` requires a `produces` link to a `Deliverable` with a verifiable `uri` (commit SHA, pull request link, or document path).
+You can display and operate the four-column terminal board directly in chat without hanging on TTY input:
 
-## 3. Configure custom domains without YAML
-
-When the user asks to track a new project structure or non-software subject (worldbuilding, marketing claims, family history, compliance):
-
-1. Call `configure_memory_space` with one of the five starter presets (`software_architecture`, `story_worldbuilding`, `marketing_claims`, `genealogy_sources`, `compliance_audit`) or pass friendly `types`, `fields`, `links`, and `rules`.
-2. Let users know they can run `mem ui` (or open `ui/studio.html`) to view the four-column memory map and approve pending suggestions in a browser.
+1. Run `mem tui --render --width 110` (or call `tui_render`) to print the four-column Unicode board (`Goals | Tasks | Proof | System & Decisions`) with pending counts and selected-card context, exiting `0` in ~3 ms.
+2. Drive interactions non-blockingly with `mem tui --act <op>` (or `tui_act`), supporting `select:<id>`, `move:up|down|left|right`, `blast`, `filter:<query>`, `clear`, `approve:<id>|all`, and `done:<id>`.
+3. Users who prefer a browser or native GPU window can run `mem ui` (`http://127.0.0.1:8420/`) or open `Florque Studio.app`, both of which open immediately onto the four-column `Memory map` and inline `Pending review` drawer.
