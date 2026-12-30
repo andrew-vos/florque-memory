@@ -98,24 +98,35 @@ To explore the stationary four-column memory map, inline `Pending review` drawer
 make open-html
 ```
 
-### Option C: Export a standalone HTML snapshot of any project (`export-ui`)
+### Option C: Export or stream a standalone HTML snapshot (`export-ui` / `remote-ui` / `rex open`)
 
-You can bake any project's schema and sharded or single-file graph data into one portable `.html` file to attach to a pull request or share with teammates:
+You can bake any project's schema and sharded or single-file graph data into one portable `.html` file, open it from a remote SSH machine onto your local Mac via `rex open` or `mem remote-ui`, or stream it straight over `ssh` standard output (`--stdout`):
 
 ```sh
 ./dist/mem --project /path/to/repo/.agents/memory/project.yaml export-ui --out /tmp/project-memory-map.html
 open /tmp/project-memory-map.html
+
+# Inside a Rex SSH session (forwards or downloads to your local Mac client):
+./dist/mem rex ui
+./dist/mem export-ui --out /tmp/project-memory-map.html && rex open /tmp/project-memory-map.html
+
+# From your local Mac to any SSH host (live tunnel or zero-port stdout pipe):
+./dist/mem remote-ui user@host --dir /srv/my-repo
+ssh user@host "cd /srv/my-repo && ~/.local/bin/mem export-ui --stdout" > /tmp/remote-map.html
 ```
+
+See [Remote SSH and Rex workflow guide](./SSH_AND_REX_GUIDE.md) for the full SSH and Rex walkthrough.
 
 ## 4. Run the universal terminal UI (`mem tui`) and brownfield CLI commands
 
-### Terminal UI for humans and coding agents (`mem tui`)
+### Terminal UI for humans, Rex split panes, and coding agents (`mem tui` and `mem rex tui`)
 
-In a real terminal, `mem tui` launches a zero-C interactive four-column board (`h/j/k/l` or arrows move, `b` toggles blast radius, `a` approves selected, `A` approves all pending, `d` marks a task done from Git `HEAD`, `/` filters, `q` quits). When invoked by a coding agent (or with `--render` / `--act`), `mem tui` stores session state in the out-of-repo XDG cache, prints the rendered board or `--json` state, and exits `0` in ~3 ms without blocking:
+In a real terminal or SSH session, `mem tui` launches a zero-C 24-bit Truecolor, SGR mouse-enabled, 250 ms live-watching board (`h/j/k/l` or arrows or mouse click to select, `b` toggles blast radius, `a` approves selected, `A` approves all pending, `d` marks a task done from Git `HEAD`, `/` filters, `1-3` switches views, `q` quits) that adapts automatically to `<108`-column narrow Rex split panes. Inside Rex, `mem rex tui` splits a live side-by-side HUD pane next to your coding agent. When invoked by a coding agent (or with `--render` / `--act`), `mem tui` defaults to token-clean `--plain` output, stores session state in the out-of-repo XDG cache, and exits `0` in ~3 ms without blocking:
 
 ```sh
-./dist/mem tui                                 # Interactive TTY mode for humans
-./dist/mem tui --render --width 110            # Non-blocking render for Claude Code, Codex, Antigravity, Cursor, Pi, OpenCode
+./dist/mem rex tui                             # Open a live 42% right-hand split pane in Rex (`rex split -b "$REX_BLOCK" ...`)
+./dist/mem tui                                 # Interactive Truecolor + mouse + 250ms live-sync TTY mode
+./dist/mem tui --render --width 110            # Non-blocking plain render for Claude Code, Codex, Antigravity, Cursor, Pi, OpenCode
 ./dist/mem tui --act approve:all               # Approve pending items and print updated board
 ./dist/mem tui --act blast --json              # Toggle impact highlight and emit JSON state
 ```
@@ -169,10 +180,17 @@ make video
    make install-local
    ```
 
-2. Initialize any new repository folder on your machine (or use `./dist/mem migrate --dir /path/to/your-project` if the repo already has Markdown docs and ADRs):
+2. Initialize or migrate any local or remote SSH repository:
 
    ```sh
-   ./dist/mem install -y --dir /path/to/your-project --preset software_architecture
+   # One-line zero-dep install (works on bare SSH Linux x86_64/arm64 and macOS arm64):
+   curl -fsSL https://raw.githubusercontent.com/andrew-vos/florque-memory/develop/packaging/install.sh | sh -s -- -y --migrate --mcp
+
+   # Or push to a remote SSH host from your local Mac:
+   ./dist/mem push-ssh user@host --dir /path/to/remote-project --migrate
+
+   # Or initialize a brand-new local directory with an explicit preset:
+   ./dist/mem install -y --dir /path/to/your-project --preset software_architecture --mcp
    ```
 
    Available built-in presets are `software_architecture`, `projects_tasks`, `story_worldbuilding`, `marketing_claims`, `genealogy_research`, and `compliance_audit`.

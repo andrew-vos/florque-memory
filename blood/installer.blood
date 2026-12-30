@@ -73,35 +73,159 @@ priv fn render_skill_md(ont: Ontology, skill_name: str) -> str {
         for b in ont.bridges { bnames.push("`${b.name}` (${b.source} to ${std.text.join(b.targets, "|")})") }
         " Cross-domain links: ${std.text.join(bnames, ", ")}."
     }
-    "---\nname: ${skill_name}\ndescription: Structured, rule-checked project memory for ${ont.title} (${ont.name}). Look up compact context with brief before editing code, record agreed decisions and tasks, and complete finished work with Git HEAD proof.\n---\n\n# ${ont.title} memory (`${skill_name}`)\n\nThis folder stores project memory in Git-tracked sharded JSONL files under `.agents/memory/shards/` (schema hash `${ont.schema_hash}`) through the native `mem` binary, with out-of-repo search indexes in your OS user cache. Available types: ${std.text.join(classes, ", ")}.${bridges_line}\n\n## Operating rules\n\n1. Invisible research rule. During open-ended research, codebase exploration, or question answering, run at most one `scripts/mem brief \"<topic>\"` read call (under 350 tokens) and write zero memory cards until a decision is agreed or code ships.\n2. One-call completion and brownfield sync. When code commits land, mark the task complete in one call with `scripts/mem done <id>` (auto-attaches the Git HEAD commit deliverable). Use `scripts/mem migrate` or `scripts/mem import` to sync existing `GLOSSARY.md`, ADR, and design Markdown files, and check any `stale_docs` drift warnings.\n3. Universal terminal UI for humans and agents. Humans can run `scripts/mem tui` interactively in a terminal. Coding agents (Claude Code, Codex, Antigravity, Cursor, Pi, OpenCode) must call `scripts/mem tui --render` or `scripts/mem tui --act <op>` (such as `select:<id>`, `blast`, `approve:<id>`, `done:<id>`, `filter:<query>`) or the MCP `tui_render` and `tui_act` tools so execution returns immediately without waiting on terminal input.\n4. Schema reference. Run `scripts/mem pending` and `scripts/mem approve --all` to manage proposed drafts, or read `references/ontology.md` (`scripts/mem describe`) when creating custom types.\n"
+    "---\nname: ${skill_name}\ndescription: Structured, rule-checked project memory for ${ont.title} (${ont.name}). Look up compact context with brief before editing code, record agreed decisions and tasks, and complete finished work with Git HEAD proof.\n---\n\n# ${ont.title} memory (`${skill_name}`)\n\nThis folder stores project memory in Git-tracked sharded JSONL files under `.agents/memory/shards/` (schema hash `${ont.schema_hash}`) through the native `mem` binary, with out-of-repo search indexes in your OS user cache. Available types: ${std.text.join(classes, ", ")}.${bridges_line}\n\n## Operating rules\n\n1. Invisible research rule. During open-ended research, codebase exploration, or question answering, run at most one `scripts/mem brief \"<topic>\"` read call (under 350 tokens) and write zero memory cards until a decision is agreed or code ships.\n2. One-call completion and brownfield sync. When code commits land, mark the task complete in one call with `scripts/mem done <id>` (auto-attaches the Git HEAD commit deliverable). Use `scripts/mem migrate` or `scripts/mem import` to sync code modules, `GLOSSARY.md`, ADR, and design Markdown files, and check any `stale_docs` drift warnings.\n3. Universal terminal UI and Rex split-pane HUD. Coding agents (Claude Code, Codex, Antigravity, Cursor, Pi, OpenCode) must call `scripts/mem tui --render` or `scripts/mem tui --act <op>` (such as `select:<id>`, `blast`, `approve:<id>`, `done:<id>`, `filter:<query>`) or the MCP `tui_render` and `tui_act` tools so execution returns immediately without waiting on terminal input. When running inside a Rex session (`$$REX_BLOCK` set) and the user asks for a live dashboard, run `scripts/mem rex tui` (or MCP `rex_open_tui`) to open the live-syncing Truecolor TUI in a side split pane without stealing focus.\n4. When to surface TUI vs HTML UI. Keep memory 90 percent invisible in chat (`brief` and `done`), use `mem tui` or `mem rex tui` for terminal progress and pending approvals over SSH, and use `mem ui`, `mem rex ui`, `mem remote-ui user@host`, or `mem export-ui --stdout` for 50-plus card visual maps or shareable HTML snapshots.\n5. Schema reference. Run `scripts/mem pending` and `scripts/mem approve --all` to manage proposed drafts, or read `references/ontology.md` (`scripts/mem describe`) when creating custom types.\n"
 }
 
 priv fn render_self_healing_launcher(manifest_flag: str, manifest_rel: str) -> str {
     let tmpl: str = r##"#!/bin/sh
-# Impeccable-style zero-Python self-healing POSIX launcher for florque-memory (Blood native binary).
+# Zero-dependency cross-OS self-healing POSIX launcher for florque-memory (macOS + Linux SSH).
 set -eu
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 SKILL_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
 ROOT_DIR="$(CDPATH= cd -- "$SKILL_DIR/../../.." && pwd)"
+FLORQUE_REPO="${FLORQUE_REPO:-andrew-vos/florque-memory}"
+
+can_run_mem() {
+  [ -n "${1:-}" ] && [ -x "$1" ] && "$1" --version >/dev/null 2>&1
+}
+
+platform_asset() {
+  uname_sm="$(uname -sm 2>/dev/null || echo unknown)"
+  case "$uname_sm" in
+    "Darwin arm64"|"Darwin aarch64") printf '%s\n' "mem-macos-arm64" ;;
+    "Linux x86_64"|"Linux amd64")    printf '%s\n' "mem-linux-x86_64" ;;
+    "Linux aarch64"|"Linux arm64")   printf '%s\n' "mem-linux-arm64" ;;
+    *) return 1 ;;
+  esac
+}
 
 find_mem() {
-  if [ -n "${FLORQUE_MEM_BIN:-}" ] && [ -x "$FLORQUE_MEM_BIN" ]; then printf '%s\n' "$FLORQUE_MEM_BIN"; return 0; fi
-  if [ -x "$ROOT_DIR/dist/mem" ]; then printf '%s\n' "$ROOT_DIR/dist/mem"; return 0; fi
-  if [ -x "${HOME:-}/.local/share/memory-engine/bin/current/mem" ]; then printf '%s\n' "${HOME:-}/.local/share/memory-engine/bin/current/mem"; return 0; fi
-  if [ -x "${HOME:-}/.local/bin/mem" ]; then printf '%s\n' "${HOME:-}/.local/bin/mem"; return 0; fi
-  if command -v mem >/dev/null 2>&1; then command -v mem; return 0; fi
+  if can_run_mem "${FLORQUE_MEM_BIN:-}"; then printf '%s\n' "$FLORQUE_MEM_BIN"; return 0; fi
+  if can_run_mem "$ROOT_DIR/dist/mem"; then printf '%s\n' "$ROOT_DIR/dist/mem"; return 0; fi
+  asset="$(platform_asset || true)"
+  if [ -n "$asset" ] && can_run_mem "$ROOT_DIR/dist/$asset"; then printf '%s\n' "$ROOT_DIR/dist/$asset"; return 0; fi
+  if [ -n "$asset" ] && can_run_mem "${HOME:-}/.local/share/memory-engine/bin/$asset/mem"; then
+    printf '%s\n' "${HOME:-}/.local/share/memory-engine/bin/$asset/mem"; return 0
+  fi
+  if can_run_mem "${HOME:-}/.local/share/memory-engine/bin/current/mem"; then
+    printf '%s\n' "${HOME:-}/.local/share/memory-engine/bin/current/mem"; return 0
+  fi
+  if can_run_mem "${HOME:-}/.local/share/memory-engine/bin/current"; then
+    printf '%s\n' "${HOME:-}/.local/share/memory-engine/bin/current"; return 0
+  fi
+  if can_run_mem "${HOME:-}/.local/bin/mem"; then printf '%s\n' "${HOME:-}/.local/bin/mem"; return 0; fi
+  if command -v mem >/dev/null 2>&1; then
+    cand="$(command -v mem)"
+    if can_run_mem "$cand"; then printf '%s\n' "$cand"; return 0; fi
+  fi
   return 1
 }
 
-MEM_BIN="$(find_mem || true)"
+auto_bootstrap_mem() {
+  asset="$(platform_asset)" || return 1
+  [ -n "${HOME:-}" ] || return 1
+  dest_dir="$HOME/.local/share/memory-engine/bin/$asset"
+  mkdir -p "$dest_dir" "$HOME/.local/bin" || return 1
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/florque-mem.XXXXXX")" || return 1
+  base_url="https://github.com/$FLORQUE_REPO/releases/latest/download"
+  fetch_ok=0
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$base_url/$asset" -o "$tmp/$asset" && curl -fsSL "$base_url/checksums.txt" -o "$tmp/checksums.txt" && fetch_ok=1
+  elif command -v wget >/dev/null 2>&1; then
+    wget -qO "$tmp/$asset" "$base_url/$asset" && wget -qO "$tmp/checksums.txt" "$base_url/checksums.txt" && fetch_ok=1
+  fi
+  if [ "$fetch_ok" -ne 1 ]; then rm -rf "$tmp"; return 1; fi
+  if ! (
+    cd "$tmp" &&
+    grep "  $asset\$" checksums.txt > expected.sha256 &&
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum -c expected.sha256 >/dev/null 2>&1
+    elif command -v shasum >/dev/null 2>&1; then shasum -a 256 -c expected.sha256 >/dev/null 2>&1
+    else exit 1; fi
+  ); then
+    rm -rf "$tmp"
+    return 1
+  fi
+  chmod 0755 "$tmp/$asset"
+  mv "$tmp/$asset" "$dest_dir/mem"
+  rm -rf "$tmp"
+  ln -sfn "$dest_dir" "$HOME/.local/share/memory-engine/bin/current" 2>/dev/null || true
+  ln -sfn "$dest_dir/mem" "$HOME/.local/bin/mem" 2>/dev/null || true
+  printf '%s\n' "$dest_dir/mem"
+}
+
+MEM_BIN="$(find_mem || auto_bootstrap_mem || true)"
 if [ -z "$MEM_BIN" ]; then
-  echo '{"status":"error","error":"binary_missing","message":"florque-memory native binary (mem) not found; run make install-local or curl -fsSL https://get.florque.dev/mem | sh"}' >&2
+  echo '{"status":"error","error":"binary_missing","message":"florque-memory native binary (mem) not found and auto-download failed; run curl -fsSL https://raw.githubusercontent.com/andrew-vos/florque-memory/develop/packaging/install.sh | sh"}' >&2
   exit 2
 fi
 
 exec "$MEM_BIN" __MANIFEST_FLAG__ "$ROOT_DIR/__MANIFEST_REL__" "$@"
 "##
     tmpl.replace("__MANIFEST_FLAG__", manifest_flag).replace("__MANIFEST_REL__", manifest_rel)
+}
+
+/// Writes or merges `<root_dir>/.mcp.json` using a portable relative path to `./.agents/skills/<slug>/scripts/mem`
+/// while preserving any existing MCP servers and top-level keys!
+pub fn ensure_portable_mcp_json(root_dir: str, skill_slug: str) -> str needs { std.sys.Fs } fails { EngineError } {
+    let mcp_path = std.path.join(root_dir, ".mcp.json")
+    let rel_cmd = "./.agents/skills/${skill_slug}/scripts/mem"
+    let existing_root: std.json.Value = if std.sys.Fs.exists(mcp_path) ?? false {
+        let raw_opt: Option<str> = try std.sys.Fs.read_text(mcp_path)
+        if raw_opt is .Some(raw) {
+            std.json.Value.parse(raw) ?? .Null
+        } else {
+            .Null
+        }
+    } else {
+        .Null
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+
+    // Preserve any existing top-level keys other than `mcpServers`
+    if existing_root.clone() is .Object { keys, values } {
+        let n = std.num.min<u64>(keys.len(), values.len())
+        for i in 0..n {
+            let k = keys.get(i)
+            if k != "mcpServers" {
+                w.key(k)
+                w.value(values.get(i))
+            }
+        }
+    }
+
+    w.key("mcpServers")
+    w.begin_object()
+    if existing_root.get_view("mcpServers") is .Some(srv_v) {
+        if srv_v.to_owned() is .Object { keys, values } {
+            let n = std.num.min<u64>(keys.len(), values.len())
+            for i in 0..n {
+                let sk = keys.get(i)
+                if sk != "florque-memory" {
+                    w.key(sk)
+                    w.value(values.get(i))
+                }
+            }
+        }
+    }
+    w.key("florque-memory")
+    w.begin_object()
+    w.field_str("command", rel_cmd)
+    w.key("args")
+    w.begin_array()
+    w.str("mcp")
+    w.end_array()
+    w.end_object()
+    w.end_object()
+    w.end_object()
+
+    let formatted = "${pretty_json(std.json.Writer.finish(move w))}\n"
+    let fbytes: [u8] = formatted
+    std.sys.Fs.write_atomic(mcp_path, fbytes) catch {
+        std.sys.IoError { .. } => fail db_err("Cannot write ${mcp_path}"),
+    }
+    mcp_path
 }
 
 priv fn write_executable_script(path: str, content: str) needs { std.sys.Fs } fails { EngineError } {
@@ -169,6 +293,7 @@ pub fn build_canonical_skill(
     write_executable_script(std.path.join(scripts_dir, "mem"), launcher)?
 
     let (claude_link, _) = ensure_canonical_skill_links(root_dir, slug)?
+    let _ = ensure_portable_mcp_json(root_dir, slug)?
     (skill_dir, claude_link)
 }
 
@@ -246,6 +371,7 @@ pub fn run_install_workspace(
 
     let _ = GraphStore.open(store_path, ont, false)?
     let (skill_dir, claude_symlink) = build_canonical_skill(target_dir, ont, mflag, mrel)?
+    let mcp_json_path = std.path.join(target_dir, ".mcp.json")
 
     let w = std.json.Writer.new()
     w.begin_object()
@@ -256,10 +382,11 @@ pub fn run_install_workspace(
     w.field_str("store", store_path)
     w.field_str("canonical_skill", skill_dir)
     w.field_str("claude_symlink", claude_symlink)
+    w.field_str("mcp_config", mcp_json_path)
     w.key("next_steps")
     w.begin_array()
-    w.str("1. Open a new chat in Claude Code, Codex, Antigravity, or Cursor in this folder. Your AI assistant will load the linked memory skill automatically.")
-    w.str("2. Run `mem ui` anytime to open the visual memory map, guided tour, and review inbox at http://127.0.0.1:8420.")
+    w.str("1. Open a chat in Claude Code, Codex, Antigravity, Cursor, Pi, or OpenCode (local or over SSH). Your harness loads the linked skill and .mcp.json automatically.")
+    w.str("2. Run `mem tui` (or `mem rex tui` for a live split pane in Rex) in your terminal, or `mem ui` for the browser memory map.")
     w.end_array()
     w.end_object()
     let raw = std.json.Writer.finish(move w)
@@ -352,29 +479,35 @@ pub fn run_doctor_json(target_dir: str, fix_mode: bool) -> str needs { std.sys.F
         "corrupt store at ${store_path}"
     })
 
-    // 4. Canonical `.agents/skills` stamp & `.claude/skills` symlink deduplication
+    // 4. Canonical `.agents/skills` stamp, `.claude/skills` symlink, & portable `.mcp.json`
     let slug = "${slugify_name(ont.name)}-memory"
     let stamp_path = std.path.join(target_dir, ".agents/skills/${slug}/.memory-skill-stamp")
     let claude_link = std.path.join(target_dir, ".claude/skills/${slug}")
+    let mcp_path = std.path.join(target_dir, ".mcp.json")
     let stamp_val: str = if std.sys.Fs.exists(stamp_path) ?? false {
         (std.sys.Fs.read_text(stamp_path) ?? "").trim()
     } else {
         ""
     }
     let link_target: str = std.sys.Fs.read_link(claude_link) ?? ""
+    let mcp_txt: str = if std.sys.Fs.exists(mcp_path) ?? false {
+        std.sys.Fs.read_text(mcp_path) ?? ""
+    } else {
+        ""
+    }
     let want_rel = "../../.agents/skills/${slug}"
-    let skill_ok = stamp_val == ont.schema_hash && link_target == want_rel
+    let skill_ok = stamp_val == ont.schema_hash && link_target == want_rel && mcp_txt.contains("\"florque-memory\"")
     if !skill_ok && fix_mode {
         let _ = build_canonical_skill(target_dir, ont, mflag, mrel)?
-        healed.push("rebuilt canonical skill `${slug}` and repaired `.claude/skills/${slug}` symlink")
+        healed.push("rebuilt canonical skill `${slug}`, `.claude/skills/${slug}` symlink, and `.mcp.json`")
         skill_ok = true
     }
     checks_names.push("canonical_skill_symlinks")
     checks_ok.push(skill_ok)
     checks_details.push(if skill_ok {
-        "canonical `.agents/skills/${slug}` in sync & `.claude/skills/${slug}` symlinked"
+        "canonical `.agents/skills/${slug}`, `.claude/skills/${slug}` symlink, and `.mcp.json` in sync"
     } else {
-        "skill missing, drifted from schema_hash, or duplicated (run `mem doctor --fix`)"
+        "skill, symlink, or `.mcp.json` missing or drifted from schema_hash (run `mem doctor --fix`)"
     })
 
     // 5. Git `.gitattributes` semantic merge driver rule

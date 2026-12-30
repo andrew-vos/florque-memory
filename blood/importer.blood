@@ -448,6 +448,178 @@ priv fn upsert_imported_card(
     false
 }
 
+priv fn is_trivial_code_stem(stem: str) -> bool {
+    let s = ascii_lower(stem)
+    s.is_empty()
+        || s == "lib"
+        || s == "mod"
+        || s == "index"
+        || s == "__init__"
+        || s == "types"
+        || s == "utils"
+        || s == "helpers"
+        || s == "test"
+        || s == "tests"
+        || s.ends_with("_test")
+        || s.ends_with("_tests")
+        || s.ends_with(".test")
+        || s.ends_with(".spec")
+}
+
+/// Discovers code manifests (`Cargo.toml`, `package.json`, `pyproject.toml`, `go.mod`, `package.blood`,
+/// `game.project`, `project.godot`) and structured source modules (`crates/*`, `packages/*`, `cmd/*`,
+/// `src/*`, `blood/*.blood`, `main/*.script`, `*.collection`, `*.tscn`) so `mem migrate` produces an
+/// immediately useful 4-column architecture map even on code-only brownfield repositories with zero `.md` docs.
+priv fn import_code_structure_cards(
+    mut eng: OntologyEngine,
+    root_dir: str,
+    all_files: Vec<str>,
+    root_proj_opt: Option<str>,
+    comp_cls_opt: Option<ClassDef>,
+) -> Vec<str> needs { std.sys.Fs, std.sys.Clock } {
+    let created_ids: Vec<str> = []
+    let .Some(comp_cls) = comp_cls_opt else { return created_ids }
+    let proj_slug = basename_of_dir(root_dir)
+
+    // 1. Seed a root domain System / TopicArea card if the schema defines one
+    let sys_id_opt: Option<str> = if find_first_matching_class(eng.ontology, ["System", "TopicArea"]) is .Some(sys_cls) {
+        let sid = "sys-${proj_slug}"
+        let sspec = ImportedCardSpec {
+            node_id: sid.clone(),
+            title_str: "${proj_slug} system",
+            summary_str: "Primary codebase boundary discovered during brownfield repository scan.",
+            rel_path: ".",
+            sha_hex: "",
+            adr_status: "active",
+        }
+        if upsert_imported_card(mut eng, sys_cls, sspec, root_proj_opt) {
+            created_ids.push(sid.clone())
+        }
+        .Some(sid)
+    } else {
+        .None
+    }
+
+    let sys_id_str = sys_id_opt ?? ""
+    let scene_cls_opt = find_first_matching_class(eng.ontology, ["Scene"])
+    let has_scene_cls = scene_cls_opt.is_some()
+    let scene_or_comp_cls = scene_cls_opt ?? comp_cls.clone()
+    let seen_slugs: Vec<str> = []
+    let max_code_cards: u64 = 16u64
+
+    // 2. Discover workspace packages, manifests, entrypoints, and top-level modules
+    for rel in all_files {
+        if seen_slugs.len() >= max_code_cards { break }
+        let norm = rel.replace("\\", "/")
+        let low = ascii_lower(norm)
+        let parts = norm.split("/")
+
+        let cand_title = ""
+        let cand_summary = ""
+        let use_scene_cls = false
+
+        if low == "cargo.toml" || low == "package.json" || low == "pyproject.toml" || low == "go.mod" || low == "package.blood" || low == "game.project" || low == "project.godot" {
+            cand_title = "${proj_slug} (${norm})"
+            cand_summary = "Root package manifest (${norm}) defining dependencies and build targets."
+        } else if parts.len() >= 2u64 && (parts[0] == "crates" || parts[0] == "packages" || parts[0] == "services" || parts[0] == "apps" || parts[0] == "cmd") {
+            let mod_name = parts[1].clone()
+            if !is_trivial_code_stem(mod_name) {
+                cand_title = "${parts[0]}/${mod_name}"
+                cand_summary = "Workspace module under ${parts[0]}/${mod_name}."
+            }
+        } else if low.ends_with(".collection") || low.ends_with(".tscn") {
+            let leaf = parts[parts.len() - 1u64].clone()
+            let dot_opt: Option<u64> = try { .Some(leaf.find(".")?) } catch { NotFound { .. } => .None }
+            let stem = if dot_opt is .Some(dp) { leaf[0..dp].clone() } else { leaf }
+            if !is_trivial_code_stem(stem) {
+                cand_title = "${stem} scene"
+                cand_summary = "Game scene or collection file (${norm})."
+                use_scene_cls = true
+            }
+        } else if low.ends_with(".script") || low.ends_with(".gui_script") {
+            let leaf = parts[parts.len() - 1u64].clone()
+            let dot_opt: Option<u64> = try { .Some(leaf.find(".")?) } catch { NotFound { .. } => .None }
+            let stem = if dot_opt is .Some(dp) { leaf[0..dp].clone() } else { leaf }
+            if !is_trivial_code_stem(stem) {
+                cand_title = "${stem} controller"
+                cand_summary = "Gameplay script (${norm})."
+            }
+        } else if parts.len() == 2u64 && (parts[0] == "src" || parts[0] == "blood" || parts[0] == "internal" || parts[0] == "pkg" || parts[0] == "lib") {
+            let leaf = parts[1].clone()
+            let is_code_ext = low.ends_with(".rs") || low.ends_with(".go") || low.ends_with(".ts")
+                || low.ends_with(".tsx") || low.ends_with(".py") || low.ends_with(".blood")
+                || low.ends_with(".js") || low.ends_with(".lua") || low.ends_with(".zig")
+            if is_code_ext {
+                let dot_opt: Option<u64> = try { .Some(leaf.find(".")?) } catch { NotFound { .. } => .None }
+                let stem = if dot_opt is .Some(dp) { leaf[0..dp].clone() } else { leaf }
+                if !is_trivial_code_stem(stem) {
+                    cand_title = "${stem} module"
+                    cand_summary = "Source module at ${norm}."
+                }
+            }
+        } else if parts.len() >= 3u64 && (parts[0] == "src" || parts[0] == "internal" || parts[0] == "pkg") {
+            let submod = parts[1].clone()
+            if !is_trivial_code_stem(submod) {
+                cand_title = "${parts[0]}/${submod}"
+                cand_summary = "Source package directory ${parts[0]}/${submod}."
+            }
+        }
+
+        if !cand_title.is_empty() {
+            let cslug = slugify_name(cand_title)
+            if !cslug.is_empty() && !vec_contains_str(seen_slugs, cslug) {
+                seen_slugs.push(cslug.clone())
+                let use_scene = use_scene_cls && has_scene_cls
+                let pfx = if use_scene { "scene" } else { "comp" }
+                let nid = "${pfx}-${cslug}"
+                if eng.store.get_node(nid).is_none() {
+                    let full_p = std.path.join(root_dir, norm)
+                    let sha = if (std.sys.Fs.exists(full_p) ?? false) {
+                        let txt_opt: Option<str> = try std.sys.Fs.read_text(full_p)
+                        if txt_opt is .Some(t) { sha256_hex64(t) } else { "" }
+                    } else {
+                        ""
+                    }
+                    let cspec = ImportedCardSpec {
+                        node_id: nid.clone(),
+                        title_str: cand_title,
+                        summary_str: cand_summary,
+                        rel_path: norm.clone(),
+                        sha_hex: sha,
+                        adr_status: "active",
+                    }
+                    let saved_card = if use_scene {
+                        upsert_imported_card(mut eng, scene_or_comp_cls, cspec, root_proj_opt)
+                    } else {
+                        upsert_imported_card(mut eng, comp_cls, cspec, root_proj_opt)
+                    }
+                    if saved_card {
+                        created_ids.push(nid.clone())
+                        if !sys_id_str.is_empty() {
+                            let empty_p = std.json.Value.parse("{}") ?? .Null
+                            let sys_slots: Vec<str> = ["dom_part_of", "part_of", "dom_owned_by_system", "owned_by_system"]
+                            let linked_sys = false
+                            for ss in sys_slots {
+                                let has_slot = if use_scene {
+                                    scene_or_comp_cls.find_slot(ss).is_some()
+                                } else {
+                                    comp_cls.find_slot(ss).is_some()
+                                }
+                                if !linked_sys && has_slot {
+                                    if (try eng.link_json(nid, ss, sys_id_str, empty_p)).is_ok() {
+                                        linked_sys = true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    created_ids
+}
+
 /// Deterministically imports brownfield Markdown files (`GLOSSARY.md`, ADRs, `DESIGN.md`, `ARCHITECTURE.md`,
 /// `PLAN.md`, `AGENTS.md`, `CLAUDE.md`, `docs/**/*.md`), resolves Markdown links and glossary mentions into
 /// graph edges, and stamps `doc_sha256` for automatic `stale_doc` drift warnings.
@@ -603,6 +775,13 @@ pub fn run_import_markdown_json(
         }
     }
 
+    // Pass 3: Discover code manifests and source modules so code-only brownfield repos also get a rich map!
+    let code_ids = import_code_structure_cards(mut eng, root_dir, all_files, root_proj_opt, comp_cls_opt)
+    let code_cnt = code_ids.len()
+    for cid in move code_ids {
+        push_unique_str(mut imported_ids, cid)
+    }
+
     eng.store.flush()?
 
     let w = std.json.Writer.new()
@@ -610,6 +789,7 @@ pub fn run_import_markdown_json(
     w.field_str("status", "success")
     w.field_u64("scanned_markdown_files", md_files.len())
     w.field_u64("imported_nodes", imported_ids.len())
+    w.field_u64("code_components_imported", code_cnt)
     w.field_u64("resolved_links", resolved_links)
     w.field_str("store", eng.store.path)
     w.key("imported_ids")

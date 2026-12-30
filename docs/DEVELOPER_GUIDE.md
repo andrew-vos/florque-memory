@@ -16,10 +16,14 @@ The binary packs five subsystems into one file:
 npx @florque/memory@latest install -y
 ```
 
-### Option B: POSIX `curl | sh` installer
+### Option B: POSIX `curl | sh` installer (local and remote SSH)
 ```sh
-curl -fsSL https://github.com/Florque/florque-memory/releases/latest/download/install.sh | sh -s -- -y
+curl -fsSL https://raw.githubusercontent.com/andrew-vos/florque-memory/develop/packaging/install.sh | sh
+# Or install + migrate an existing repository + write portable .mcp.json in one shot:
+curl -fsSL https://raw.githubusercontent.com/andrew-vos/florque-memory/develop/packaging/install.sh | sh -s -- -y --migrate --mcp
 ```
+
+See [Remote SSH and Rex workflow guide](./SSH_AND_REX_GUIDE.md) for `mem push-ssh`, `mem rex tui`, `mem remote-ui`, `rex open`, and cross-OS Linux/macOS binary self-healing.
 
 ### Option C: One-command brownfield onboarding (`mem migrate`)
 If your repository already has `GLOSSARY.md`, `docs/adr/*.md`, `DESIGN.md`, `ARCHITECTURE.md`, `PLAN.md`, `CLAUDE.md`, or `AGENTS.md`, run one command from the repository root:
@@ -31,7 +35,8 @@ mem migrate
 Running `mem migrate` performs three deterministic steps:
 1. Runs `mem install -y` if `.agents/memory/project.yaml` does not exist yet (placing the SHA-256-verified binary at `~/.local/share/memory-engine/bin/<version>/mem`, writing `.agents/skills/<slug>-memory/`, and linking `.claude/skills/<slug>-memory`).
 2. Runs `mem infer-domain --apply`, scanning repository extensions and `GLOSSARY.md` headings (recognizing game engines such as Defold `game.project`/`.collection`/`.script`, Godot `project.godot`, Unity, Phaser, and Three.js, as well as backend, frontend, and research projects) to write tailored 30-line `domain.yaml` and `bridges.yaml` schemas.
-3. Runs `mem import`, parsing YAML frontmatter, Markdown headings, and ADR `Status:` lines into domain components, `Decision` cards, and `Document` cards, resolving `[label](./path.md)` and `[[wikilink]]` references into typed edges (`affects`, `about`, `depends_on`), and stamping each card with its relative `uri` and SHA-256 file hash for `stale_docs` drift detection.
+3. Runs `mem import`, parsing YAML frontmatter, Markdown headings, and ADR `Status:` lines into domain components, `Decision` cards, and `Document` cards, seeding `Component` cards from code manifests and module folders (`Cargo.toml`, `package.json`, `pyproject.toml`, `go.mod`, `package.blood`, `game.project`, `src/*/`, `crates/*/`, `cmd/*/`) even when a repo has few or zero `.md` files, resolving `[label](./path.md)` and `[[wikilink]]` references into typed edges, and stamping each doc card with its relative `uri` and SHA-256 hash for `stale_docs` drift detection.
+4. Writes canonical `.agents/skills/<slug>-memory/` (with an OS/arch self-healing `scripts/mem` wrapper), relative `.claude/skills/<slug>-memory` symlink, and portable relative `.mcp.json` so Claude Code, Codex, Antigravity, Pi, OpenCode, and Cursor pick up Florque automatically in both SSH TUI and Desktop Remote-SSH sessions.
 
 You can also run `mem infer-domain [dir]` on its own to preview the inferred YAML before applying `--apply`, or re-run `mem import [dir]` whenever new Markdown ADRs land.
 
@@ -139,18 +144,24 @@ mem doctor --fix
 
 During open-ended questions or code exploration, the generated `SKILL.md` instructs agents to run at most one `mem brief "<topic>"` lookup and write zero nodes until a decision is agreed or code ships.
 
-## 6. Universal human and agent TUI (`mem tui`)
+## 6. Universal human and agent TUI (`mem tui` and `mem rex tui`)
 
-`mem tui` renders a zero-C four-column terminal board (`Goals | Tasks | Proof | System & Decisions`) with a top `Pending (N)` counter and a bottom selected-card context and blast-radius bar. It operates in two modes from the same binary:
+In daily work, ~90% of interactions stay invisible in chat (`mem brief` and `mem done --head`), ~9% use a live `mem tui` split pane inside Rex over SSH to watch progress and approve pending items without leaving the terminal, and ~1% open the HTML map (`mem ui`, `mem remote-ui`, or `mem export-ui --stdout`) for 50+ card architecture zooming or static pull-request snapshots.
 
-1. Interactive human TTY mode (engaged automatically when `stdin` and `stdout` are a real terminal and no `--render` or `--act` flag is passed): navigate columns and cards with `h/j/k/l` or arrow keys, press `b` to trace downstream blast radius, `a` to approve the selected `proposed` card, `A` to approve all pending cards, `d` to mark the selected task `done` from Git `HEAD`, `/` to filter by search query, `r` to reload from disk, and `q` to quit.
-2. Agent-safe non-blocking mode (engaged automatically when `!isatty` or when `--render`, `--act`, or `--keys` is passed): persists cursor, filter, and blast-radius state in the out-of-repo XDG cache (`<repo-hash>.tui.json`), prints the Unicode box-drawing board (or `{screen, selected, pending_count, blast_ids}` with `--json`), and exits `0` in ~3 ms so Claude Code, Codex, Antigravity, Cursor, Pi, and OpenCode never hang waiting on terminal input.
+`mem tui` renders a zero-C 24-bit Truecolor terminal board (`1 Goals`, `2 Tasks`, `3 Proof`, `4 System & ADRs`) with DEC Mode 2026 synchronized zero-flicker draws, SGR mouse click and scrollwheel support over SSH, 250 ms live shard file-watch auto-sync, and responsive `<108`-column narrow split adaptation:
+
+1. Interactive human TTY mode (engaged automatically when `stdin` and `stdout` are a real terminal and no `--render` or `--act` flag is passed): click cards, filter pills, or `[Approve]` / `[Done HEAD]` buttons with your mouse, or navigate with `h/j/k/l` and arrow keys, `b` to trace downstream blast radius, `a` to approve the selected `proposed` card, `A` to approve all pending cards, `d` to mark the selected task `done` from Git `HEAD`, `/` to filter, `1-3` to switch views, `r` to reload, and `q` to quit.
+2. Agent-safe non-blocking mode (engaged automatically when `!isatty` or when `--render`, `--act`, or `--keys` is passed): defaults to token-clean `--plain` output on pipes (pass `--ansi` for Truecolor), persists session state in `$XDG_CACHE_HOME/florque-memory/<repo-hash>.tui.json`, prints the board (or `--json`), and exits `0` in ~3 ms so Claude Code, Codex, Antigravity, Cursor, Pi, and OpenCode never hang.
 
 ```sh
-# Interactive terminal session for humans
+# Open a live side-by-side TUI split pane in your active Rex session (keeps focus on your agent pane)
+mem rex tui
+# (Equivalent verified Rex CLI command: rex split -b "$REX_BLOCK" --split=right --ratio 42 --label "Florque TUI" --focus=false -c "$PWD" -- mem tui)
+
+# Interactive terminal session in any local or SSH shell
 mem tui
 
-# Non-blocking snapshot and actions for any AI coding agent (also exposed via MCP `tui_render` and `tui_act`)
+# Non-blocking snapshot and actions for any AI coding agent (also exposed via MCP `rex_open_tui`, `tui_render`, and `tui_act`)
 mem tui --render --width 110
 mem tui --act select:comp-payment-svc
 mem tui --act blast
@@ -158,16 +169,23 @@ mem tui --act approve:all
 mem tui --act done:wi-retry --json
 ```
 
-## 7. Immediate-open `mem ui` and OpenAPI endpoints
+## 7. Immediate-open `mem ui`, remote SSH HTML access, and OpenAPI endpoints
 
-Opening `mem ui` (or `ui/studio.html` offline) renders the interactive four-column `Memory map` alongside an inline collapsible `Pending review (N)` sidebar at millisecond 0 without a startup modal blocking the view. `Review inbox`, `Templates`, `Setup`, `TUI preview`, and `? Tour` stay one click away in the top bar:
+Opening `mem ui` (or `ui/studio.html` offline) renders the interactive four-column `Memory map` alongside an inline collapsible `Pending review (N)` sidebar at millisecond 0 without a startup modal blocking the view. Over SSH, `mem ui` detects `$SSH_CONNECTION` and prints ready-to-run local tunnel and zero-port export commands:
 
 ```sh
-# Start live HTTP + SSE server on http://127.0.0.1:8420
+# Local live HTTP + SSE server on http://127.0.0.1:8420
 mem ui --port 8420
 
-# Export standalone offline HTML snapshot for a pull request
-mem export-ui --out studio-snapshot.html
+# Inside a Rex SSH session: open live UI or static snapshot on your local Mac client via `rex open`
+mem rex ui
+mem export-ui --out /tmp/florque-map.html && rex open /tmp/florque-map.html
+
+# From your local Mac against a remote SSH repo (auto-tunnels and opens local browser)
+mem remote-ui user@host --dir /srv/my-repo --port 8420
+
+# Zero-tunnel static HTML snapshot streamed over plain SSH stdout
+ssh user@host "cd /srv/my-repo && mem export-ui --stdout" > studio-snapshot.html
 ```
 
 | Endpoint | Method | Purpose |

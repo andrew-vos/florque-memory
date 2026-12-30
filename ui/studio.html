@@ -1177,7 +1177,7 @@
           <div style="display:flex;flex-direction:column;gap:14px;">
             <div class="section-head">
               <h2>Active tasks waiting for proof</h2>
-              <p>A task can only move to <strong>Done</strong> after you attach a commit (`mem done &lt;id&gt; --head`), pull request, or document link.</p>
+              <p>A task can only move to <strong>Done</strong> after you attach a commit (<code>mem done</code>), pull request, or document link.</p>
             </div>
             <div id="inbox-proof-list" style="display:flex;flex-direction:column;gap:12px;"></div>
           </div>
@@ -1192,7 +1192,7 @@
           <div style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;">
             <div class="section-head">
               <h2>Choose what your AI tracks</h2>
-              <p>Pick one of five starter templates below, infer a tailored schema from an existing repo with <code>mem infer-domain --apply</code>, or edit card types visually.</p>
+              <p>Pick one of five starter templates below, infer a tailored schema from an existing repo with <code>mem infer-domain</code>, or edit card types visually.</p>
             </div>
             <button type="button" class="btn btn-primary" id="btn-load-template-map">Preview template on map</button>
           </div>
@@ -1255,60 +1255,80 @@
 
           <div class="steps-grid">
             <div class="step-card">
-              <h3>Step 1: Connect or migrate in 30 seconds</h3>
-              <p>Install for Claude, Cursor, Antigravity, Codex, or ChatGPT below, or run <code>mem migrate</code> in an existing repository to infer a domain schema and import Markdown ADRs and glossaries.</p>
-            </div>
-
-            <div class="step-card">
-              <h3>Step 2: Chat with your AI normally</h3>
-              <p>Your assistant runs <code>mem brief</code> for under-350-token context checks and saves new ideas as <code>Needs review</code>. Click a starter prompt to copy it:</p>
+              <h3>90% invisible in chat</h3>
+              <p>Your coding agent runs one <code>mem brief</code> lookup (under 350 tokens) before editing, saves uncertain ideas as <code>Needs review</code>, and runs <code>mem done</code> when commits land. Click a prompt to copy:</p>
               <div class="prompt-list">
                 <button type="button" class="prompt-btn" data-copy-prompt="Run mem brief on our current task to check governing decisions, open risks, and drifted docs before editing.">
                   <span>"Check brief context and risks first"</span>
                   <span class="mono" style="color:var(--sky-ink);">Copy</span>
                 </button>
-                <button type="button" class="prompt-btn" data-copy-prompt="Run mem migrate to infer our domain schema and import existing GLOSSARY.md and ADR Markdown files.">
-                  <span>"Import existing Markdown and ADRs"</span>
+                <button type="button" class="prompt-btn" data-copy-prompt="Run mem migrate . to infer our domain schema and import existing code modules, GLOSSARY.md, and ADR Markdown files.">
+                  <span>"Migrate existing repo in one command"</span>
                   <span class="mono" style="color:var(--sky-ink);">Copy</span>
                 </button>
-                <button type="button" class="prompt-btn" data-copy-prompt="Run mem done on our active task with --head so the current Git commit attaches as proof.">
-                  <span>"Mark task Done from Git HEAD commit"</span>
+                <button type="button" class="prompt-btn" data-copy-prompt="Run mem rex tui to open the live Florque TUI board in a split pane next to our terminal.">
+                  <span>"Open live Florque TUI split in Rex"</span>
                   <span class="mono" style="color:var(--sky-ink);">Copy</span>
                 </button>
               </div>
             </div>
 
             <div class="step-card">
-              <h3>Step 3: Review on the map or in mem tui</h3>
-              <p>Approve AI suggestions directly from the <strong>Pending review</strong> drawer on <strong>Memory map</strong>, or run <code>mem tui</code> (<code>--render</code> / <code>--act</code> for coding agents) in any terminal.</p>
+              <h3>9% live TUI split pane in Rex over SSH</h3>
+              <p>Run <code>mem rex tui</code> (or <code>mem tui</code>) beside Claude Code, Codex, Antigravity, Pi, or OpenCode over SSH. Watch cards sync every 250 ms and click or press <code>a</code> to approve pending drafts without leaving your terminal.</p>
+            </div>
+
+            <div class="step-card">
+              <h3>1% HTML map for 50+ cards and PRs</h3>
+              <p>Open this browser canvas (<code>mem ui</code>, <code>mem rex ui</code>, <code>mem remote-ui</code>, or <code>mem export-ui</code>) when zooming across large system graphs, editing custom schemas visually, or sharing static PR snapshots.</p>
             </div>
           </div>
 
           <div class="setup-section">
-            <h3 style="font-size:18px;font-weight:660;">Connect your AI assistant or brownfield repository</h3>
+            <h3 style="font-size:18px;font-weight:660;">Connect local, remote SSH, Rex, or desktop AI apps</h3>
             <div class="platform-tabs" role="tablist" aria-label="Choose your setup path">
-              <button type="button" class="btn btn-primary" id="plat-btn-cli" data-plat="cli">Claude Code, Cursor, Antigravity, Codex</button>
-              <button type="button" class="btn" id="plat-btn-brownfield" data-plat="brownfield">Existing repo (Markdown and ADRs)</button>
+              <button type="button" class="btn btn-primary" id="plat-btn-ssh" data-plat="ssh">Remote SSH and Rex</button>
+              <button type="button" class="btn" id="plat-btn-cli" data-plat="cli">Local CLI (Claude, Codex, Antigravity, Pi)</button>
+              <button type="button" class="btn" id="plat-btn-brownfield" data-plat="brownfield">Existing repo (mem migrate)</button>
               <button type="button" class="btn" id="plat-btn-desktop" data-plat="desktop">Claude Desktop (no terminal)</button>
               <button type="button" class="btn" id="plat-btn-chatgpt" data-plat="chatgpt">ChatGPT (web and mobile)</button>
             </div>
 
-            <div id="plat-panel-cli" class="install-panel">
-              <p style="font-size:14px;color:var(--ink-secondary);">Run one command inside your project folder. It installs a single <code>1.1 MB</code> native binary and links Claude Code, Cursor, Antigravity, Codex, Pi, and OpenCode:</p>
+            <div id="plat-panel-ssh" class="install-panel">
+              <p style="font-size:14px;color:var(--ink-secondary);">Inside a Rex session or SSH terminal on Linux (<code>x86_64</code> / <code>arm64</code>) or macOS, install the zero-dependency static binary and onboard the repo in one command:</p>
               <div class="cmd-bar">
-                <code class="mono" id="cli-install-cmd">curl -fsSL https://github.com/Florque/florque-memory/releases/latest/download/install.sh | sh -s -- -y</code>
+                <code class="mono" id="ssh-install-cmd"></code>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-copy-ssh-install">Copy SSH install</button>
+              </div>
+              <p style="font-size:13.2px;color:var(--ink-secondary);">Open the live Truecolor TUI in a right-hand Rex split pane, or open the HTML map locally from a remote SSH machine:</p>
+              <div class="cmd-bar">
+                <code class="mono" id="ssh-rex-cmd">mem rex tui</code>
+                <button type="button" class="btn btn-sm" id="btn-copy-ssh-rex">Copy Rex TUI</button>
+              </div>
+              <div class="cmd-bar">
+                <code class="mono" id="ssh-remote-ui-cmd"></code>
+                <button type="button" class="btn btn-sm" id="btn-copy-ssh-remote-ui">Copy remote UI</button>
+              </div>
+              <p style="font-size:12.6px;color:var(--ink-muted);" id="ssh-export-hint"></p>
+            </div>
+
+            <div id="plat-panel-cli" class="install-panel" style="display:none;">
+              <p style="font-size:14px;color:var(--ink-secondary);">Run one command inside your project folder. It installs the static native binary to <code>~/.local/bin/mem</code> and wires <code>.agents/skills</code>, <code>.claude/skills</code>, and portable <code>.mcp.json</code> for Claude Code, Codex, Antigravity, Cursor, Pi, and OpenCode:</p>
+              <div class="cmd-bar">
+                <code class="mono" id="cli-install-cmd">curl -fsSL https://raw.githubusercontent.com/andrew-vos/florque-memory/develop/packaging/install.sh | sh</code>
                 <button type="button" class="btn btn-sm btn-primary" id="btn-copy-install-cmd">Copy command</button>
               </div>
-              <p style="font-size:12.8px;color:var(--ink-muted);">Prefer npm? Run <code>npx @florque/memory@latest install -y</code>. Use <code>mem ui</code> for this browser map or <code>mem tui</code> in any terminal.</p>
+              <p style="font-size:12.8px;color:var(--ink-muted);">Prefer npm? Run <code>npx @florque/memory@latest install -y</code>. Use <code>mem tui</code> in any terminal or <code>mem ui</code> for this browser map.</p>
             </div>
 
             <div id="plat-panel-brownfield" class="install-panel" style="display:none;">
-              <p style="font-size:14px;color:var(--ink-secondary);">Already have <code>GLOSSARY.md</code>, <code>docs/adr/*.md</code>, <code>DESIGN.md</code>, or <code>ARCHITECTURE.md</code>? Run one command to infer a tailored schema, import Markdown links into sharded JSONL, and track SHA-256 file drift:</p>
+              <p style="font-size:14px;color:var(--ink-secondary);">Works on both documented repos (<code>GLOSSARY.md</code>, <code>docs/adr/*.md</code>, <code>DESIGN.md</code>) and code-heavy repos (<code>Cargo.toml</code>, <code>package.json</code>, <code>go.mod</code>, <code>package.blood</code>, <code>game.project</code>, <code>src/*/</code>) to infer a domain schema and seed components and edges:</p>
               <div class="cmd-bar">
-                <code class="mono" id="cli-migrate-cmd">mem migrate</code>
+                <code class="mono" id="cli-migrate-cmd">mem migrate .</code>
                 <button type="button" class="btn btn-sm btn-primary" id="btn-copy-migrate-cmd">Copy command</button>
               </div>
-              <p style="font-size:12.8px;color:var(--ink-muted);">Preview inferred types first with <code>mem infer-domain</code>, re-sync docs anytime with <code>mem import</code>, and finish shipped tasks in one call with <code>mem done &lt;id&gt; --head</code>.</p>
+              <p style="font-size:12.8px;color:var(--ink-muted);">Preview inferred types first with <code>mem infer-domain</code>, re-sync docs anytime with <code>mem import</code>, and finish shipped tasks in one call with <code>mem done</code>.</p>
+            </div>
             </div>
 
             <div id="plat-panel-desktop" class="install-panel" style="display:none;">
@@ -1361,22 +1381,26 @@
   </div>
 </div>
 
-<!-- Universal Human + Agent Terminal UI Modal (`mem tui`) -->
+<!-- Universal Human + Agent Terminal UI Modal (`mem tui` & `mem rex tui`) -->
 <div class="modal-backdrop" id="tui-modal" role="dialog" aria-modal="true" aria-labelledby="tui-modal-title">
   <div class="modal-card modal-wide">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-      <h2 id="tui-modal-title">Universal terminal board (mem tui)</h2>
+      <h2 id="tui-modal-title">Truecolor live-syncing terminal board (mem tui and mem rex tui)</h2>
       <button type="button" class="btn btn-sm" id="btn-close-tui" aria-label="Close terminal preview">Close</button>
     </div>
-    <p style="font-size:14px;color:var(--ink-secondary);">Run <code>mem tui</code> interactively in a real terminal, or pass <code>--render</code> and <code>--act</code> (or MCP <code>tui_render</code> / <code>tui_act</code>) so Claude Code, Codex, Antigravity, Cursor, Pi, and OpenCode render and update the board in ~3 ms without hanging.</p>
-    <pre class="code-box" id="tui-live-screen" style="margin-top:0;max-height:270px;"></pre>
+    <p style="font-size:13.6px;color:var(--ink-secondary);"><strong>When to use each surface:</strong> <strong>90%</strong> invisible in chat (<code>mem brief</code> and <code>mem done</code>); <strong>9%</strong> live <code>mem rex tui</code> split pane over SSH (250 ms shard watch, mouse clicks, and vim keys); <strong>1%</strong> HTML map (<code>mem ui</code> or <code>mem remote-ui</code>) for 50+ card zooming or PR snapshots.</p>
+    <pre class="code-box" id="tui-live-screen" style="margin-top:0;max-height:248px;background:#0b0d12;color:#e6eaf2;"></pre>
     <div class="cmd-bar">
-      <code class="mono" id="tui-human-cmd">mem tui</code>
-      <button type="button" class="btn btn-sm" id="btn-copy-tui-human">Copy human TUI</button>
+      <code class="mono" id="tui-rex-cmd">mem rex tui</code>
+      <button type="button" class="btn btn-sm btn-primary" id="btn-copy-tui-rex">Copy Rex split TUI</button>
     </div>
     <div class="cmd-bar">
-      <code class="mono" id="tui-agent-cmd">mem tui --render --width 110 &amp;&amp; mem tui --act approve:all</code>
-      <button type="button" class="btn btn-sm btn-primary" id="btn-copy-tui-agent">Copy agent commands</button>
+      <code class="mono" id="tui-human-cmd">mem tui</code>
+      <button type="button" class="btn btn-sm" id="btn-copy-tui-human">Copy SSH or local TUI</button>
+    </div>
+    <div class="cmd-bar">
+      <code class="mono" id="tui-agent-cmd"></code>
+      <button type="button" class="btn btn-sm" id="btn-copy-tui-agent">Copy agent commands</button>
     </div>
   </div>
 </div>
@@ -3249,42 +3273,73 @@
     }
   ];
 
-  function buildTuiPreviewScreen() {
+  function buildTuiPreviewHtml() {
     const cols = [[], [], [], []];
     state.nodes.filter(isNodeVisible).forEach(function (n) { cols[n.col].push(n); });
     const pending = state.nodes.filter(function (n) { return n.status === 'proposed'; }).length;
     const impact = state.showImpact ? computeImpactSet(state.selectedId) : null;
     const colW = 20;
-    function padCell(str) {
+    function padPlain(str) {
       const s = String(str || '');
       return s.length > colW ? (s.slice(0, colW - 1) + '…') : (s + ' '.repeat(colW - s.length));
     }
-    const sep = '+' + ('-'.repeat(colW + 2) + '+').repeat(4);
+    const topBar =
+      ' <span style="color:#ef4444;font-weight:700;">*</span> <span style="color:#f4f6fb;font-weight:700;">florque mem tui</span>' +
+      '  <span style="color:#6d7890;">|</span>  <span style="color:#bfdbfe;">' + escapeHtml(state.bundle.title || 'Project') + '</span>' +
+      '  <span style="color:#6d7890;">|</span>  <span style="color:#fde68a;">Pending (' + pending + ')</span>' +
+      '  <span style="color:#6d7890;">|</span>  <span style="color:#a7f3d0;">250ms live watch · mouse + keys</span>';
+    const topFrame = '╭' + ('─'.repeat(colW + 2) + '┬').repeat(3) + '─'.repeat(colW + 2) + '╮';
+    const midFrame = '├' + ('─'.repeat(colW + 2) + '┼').repeat(3) + '─'.repeat(colW + 2) + '┤';
+    const botFrame = '╰' + ('─'.repeat(colW + 2) + '┴').repeat(3) + '─'.repeat(colW + 2) + '╯';
+    const hdrLine = '│ ' +
+      '<span style="color:#c4b5fd;font-weight:650;">' + escapeHtml(padPlain('1 Goals')) + '</span> │ ' +
+      '<span style="color:#93c5fd;font-weight:650;">' + escapeHtml(padPlain('2 Tasks')) + '</span> │ ' +
+      '<span style="color:#6ee7b7;font-weight:650;">' + escapeHtml(padPlain('3 Proof')) + '</span> │ ' +
+      '<span style="color:#6ee7b7;font-weight:650;">' + escapeHtml(padPlain('4 System & ADRs')) + '</span> │';
+
     const lines = [
-      ' florque mem tui  |  ' + (state.bundle.title || 'Project') + '  |  Pending (' + pending + ')  |  .agents/memory/shards/*.jsonl',
-      sep,
-      '| ' + padCell('1. Goals') + ' | ' + padCell('2. Tasks') + ' | ' + padCell('3. Proof') + ' | ' + padCell('4. System & rules') + ' |',
-      sep
+      topBar,
+      '<span style="color:#3e4a63;">' + topFrame + '</span>',
+      hdrLine,
+      '<span style="color:#3e4a63;">' + midFrame + '</span>'
     ];
     const maxRows = Math.max(1, cols[0].length, cols[1].length, cols[2].length, cols[3].length);
     for (let r = 0; r < maxRows; r++) {
       const rowCells = [0, 1, 2, 3].map(function (c) {
         const item = cols[c][r];
-        if (!item) return padCell('');
-        const prefix = item.id === state.selectedId ? '> ' : (item.status === 'proposed' ? '? ' : (impact && impact.has(item.id) ? '* ' : '  '));
-        return padCell(prefix + item.title);
+        if (!item) return escapeHtml(padPlain(''));
+        const isSel = item.id === state.selectedId;
+        const isPend = item.status === 'proposed';
+        const inImp = Boolean(impact && impact.has(item.id));
+        const glyph = isSel ? '>' : (isPend ? '?' : (inImp ? '*' : '+'));
+        const cellTxt = escapeHtml(padPlain(glyph + ' ' + item.title));
+        if (isSel) return '<span style="background:#212c42;color:#bfdbfe;font-weight:650;">' + cellTxt + '</span>';
+        if (isPend) return '<span style="color:#fde68a;">' + cellTxt + '</span>';
+        if (item.class.indexOf('Finding') !== -1) return '<span style="color:#fecdd3;">' + cellTxt + '</span>';
+        if (item.class.indexOf('Decision') !== -1 || c === 0) return '<span style="color:#ddd6fe;">' + cellTxt + '</span>';
+        return '<span style="color:#d6deeb;">' + cellTxt + '</span>';
       });
-      lines.push('| ' + rowCells.join(' | ') + ' |');
+      lines.push('<span style="color:#3e4a63;">│</span> ' + rowCells.join(' <span style="color:#3e4a63;">│</span> ') + ' <span style="color:#3e4a63;">│</span>');
     }
-    lines.push(sep);
+    lines.push('<span style="color:#3e4a63;">' + botFrame + '</span>');
     const sel = state.byId[state.selectedId];
-    lines.push(' Selected: ' + (sel ? (sel.title + ' [' + friendlyStatus(sel.status) + ']') : 'none'));
-    lines.push(' Keys: h/j/k/l move  b what breaks  a approve  A approve all  d done --head  / filter  q quit');
+    const peerNames = [];
+    if (sel) {
+      state.edges.forEach(function (e) {
+        if (e.slot === 'part_of') return;
+        if (e.from === sel.id && state.byId[e.to]) peerNames.push(friendlyVerb(e.slot) + ': ' + state.byId[e.to].title);
+      });
+    }
+    lines.push(' <span style="color:#93c5fd;font-weight:600;">Selected:</span> ' + escapeHtml(sel ? (sel.title + ' [' + friendlyStatus(sel.status) + ']') : 'none'));
+    if (peerNames.length) {
+      lines.push(' <span style="color:#6ee7b7;">├─</span> ' + escapeHtml(peerNames.slice(0, 2).join('   |   ')));
+    }
+    lines.push(' <span style="color:#94a3b8;">[h/j/k/l] move  [b] impact  [a/A] approve  [d] done(HEAD)  [/] search  [1-3] view  [q] quit</span>');
     return lines.join('\n');
   }
 
   function openTuiModal() {
-    document.getElementById('tui-live-screen').textContent = buildTuiPreviewScreen();
+    document.getElementById('tui-live-screen').innerHTML = buildTuiPreviewHtml();
     document.getElementById('tui-modal').classList.add('open');
   }
 
@@ -3361,9 +3416,9 @@
     btn.onclick = function () { switchTab(btn.getAttribute('data-tab')); };
   });
 
-  ['cli', 'brownfield', 'desktop', 'chatgpt'].forEach(function (plat) {
+  ['ssh', 'cli', 'brownfield', 'desktop', 'chatgpt'].forEach(function (plat) {
     document.getElementById('plat-btn-' + plat).onclick = function () {
-      ['cli', 'brownfield', 'desktop', 'chatgpt'].forEach(function (other) {
+      ['ssh', 'cli', 'brownfield', 'desktop', 'chatgpt'].forEach(function (other) {
         document.getElementById('plat-btn-' + other).classList.toggle('btn-primary', other === plat);
         document.getElementById('plat-panel-' + other).style.display = other === plat ? 'flex' : 'none';
       });
@@ -3380,6 +3435,24 @@
     }
   }
 
+  document.getElementById('ssh-install-cmd').textContent =
+    'curl -fsSL https://raw.githubusercontent.com/andrew-vos/florque-memory/develop/packaging/install.sh | sh -s -- -y --migrate --mcp';
+  document.getElementById('ssh-remote-ui-cmd').textContent =
+    'mem remote-ui user@host --dir /path/to/repo';
+  document.getElementById('ssh-export-hint').textContent =
+    'Inside Rex over SSH, mem rex ui (or rex open http://127.0.0.1:8420/) forwards automatically to your local browser. Zero port forwarding: ssh user@host "cd /path/to/repo && mem export-ui --stdout" > map.html';
+  document.getElementById('tui-agent-cmd').textContent =
+    'mem tui --render --width 110 && mem tui --act approve:all';
+
+  document.getElementById('btn-copy-ssh-install').onclick = function () {
+    copyToClipboard(document.getElementById('ssh-install-cmd').textContent, 'SSH install command');
+  };
+  document.getElementById('btn-copy-ssh-rex').onclick = function () {
+    copyToClipboard(document.getElementById('ssh-rex-cmd').textContent, 'Rex split TUI command');
+  };
+  document.getElementById('btn-copy-ssh-remote-ui').onclick = function () {
+    copyToClipboard(document.getElementById('ssh-remote-ui-cmd').textContent, 'remote UI command');
+  };
   document.getElementById('btn-copy-install-cmd').onclick = function () {
     copyToClipboard(document.getElementById('cli-install-cmd').textContent, 'install command');
   };
@@ -3410,6 +3483,9 @@
   document.getElementById('btn-close-tui').onclick = closeTuiModal;
   document.getElementById('tui-modal').onclick = function (e) {
     if (e.target.id === 'tui-modal') closeTuiModal();
+  };
+  document.getElementById('btn-copy-tui-rex').onclick = function () {
+    copyToClipboard(document.getElementById('tui-rex-cmd').textContent, 'mem rex tui command');
   };
   document.getElementById('btn-copy-tui-human').onclick = function () {
     copyToClipboard(document.getElementById('tui-human-cmd').textContent, 'mem tui command');

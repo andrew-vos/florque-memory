@@ -23,7 +23,7 @@ description = "Run Blood soundness, style, and dead-code lints"
 run = "make lint"
 
 [tasks.test]
-description = "Run all 14 native Blood unit, MemFs integration, and property test suites"
+description = "Run all 16 native Blood unit, MemFs integration, and property test suites"
 run = "make test"
 
 [tasks.check-all]
@@ -31,8 +31,12 @@ description = "Run check, lint, test, desktop bundle build, TUI render, and empt
 run = "make check-all"
 
 [tasks.build]
-description = "Build the standalone 1.29 MB single binary at dist/mem"
+description = "Build the standalone single binary at dist/mem"
 run = "make build"
+
+[tasks.release-assets]
+description = "Build macOS arm64 + static Linux x86_64/arm64 binaries and dist/checksums.txt"
+run = "make release-assets"
 
 [tasks.build-desktop]
 description = "Build dist/florque-desktop-studio and dist/Florque Studio.app"

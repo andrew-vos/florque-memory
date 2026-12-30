@@ -6,6 +6,7 @@ BLOOD_SHA256_LINUX_ARM64  := 5dfb7513c951b806aa32caf6c2bfedefd07e509571634624f5f
 
 TOOLCHAIN_ROOT := $(CURDIR)/.toolchain
 BLOOD_DIR      := $(TOOLCHAIN_ROOT)/blood-$(BLOOD_VERSION)
+MUSL_SYSROOT   := $(TOOLCHAIN_ROOT)/musl-sysroot
 BLOOD_CACHE    ?= /tmp/florque-blood-cache-$(BLOOD_VERSION)
 BLOOD          := $(BLOOD_DIR)/blood
 DIST_DIR       := $(CURDIR)/dist
@@ -16,7 +17,7 @@ DEMO_DIR       := $(CURDIR)/.demo
 UI_PORT        ?= 8420
 UI_HOST        ?= 127.0.0.1
 
-.PHONY: all help setup check lint test check-all build build-desktop build-linux-musl seed-demo open-desktop open-html open-blueprint doctor ui serve tui install-local video video-check video-lint clean
+.PHONY: all help setup check lint test check-all build build-desktop build-linux-musl release-assets seed-demo open-desktop open-html open-blueprint doctor ui serve tui install-local video video-check video-lint clean
 
 all: build
 
@@ -28,6 +29,7 @@ help:
 		"  make build            Build the standalone single-file CLI/server binary (dist/mem)" \
 		"  make build-desktop    Build dist/florque-desktop-studio and dist/Florque Studio.app" \
 		"  make build-linux-musl Cross-compile static Linux x86_64 and arm64 musl binaries" \
+		"  make release-assets   Build macOS arm64 + static Linux x86_64/arm64 binaries + checksums.txt" \
 		"" \
 		"  make open-desktop     Build and open the native macOS Metal desktop app (Florque Studio.app)" \
 		"  make serve            Start the live HTML visual app and OpenAPI server on port $(UI_PORT)" \
@@ -38,7 +40,7 @@ help:
 		"" \
 		"  make check            Run Blood type, ownership, and bloodshot frame verification" \
 		"  make lint             Run Blood soundness, style, and dead-code lints" \
-		"  make test             Run all 14 native Blood unit, MemFs, and property test suites" \
+		"  make test             Run all 16 native Blood unit, MemFs, and property test suites" \
 		"  make check-all        Run check, lint, test, video frame checks, and empty-/tmp binary test" \
 		"  make doctor           Run 6-point workspace diagnostics with dist/mem" \
 		"  make install-local    Install ~/.local/bin/mem and initialize skills in this folder" \
@@ -137,9 +139,20 @@ build-desktop: setup
 
 build-linux-musl: setup
 	@mkdir -p "$(DIST_DIR)"
-	@cd "$(CURDIR)/blood" && BLOOD_CACHE_DIR="$(BLOOD_CACHE)" "$(BLOOD)" build --target x86_64-unknown-linux-musl --opt z --lto full -o "$(DIST_DIR)/mem-linux-x86_64-musl"
-	@cd "$(CURDIR)/blood" && BLOOD_CACHE_DIR="$(BLOOD_CACHE)" "$(BLOOD)" build --target aarch64-unknown-linux-musl --opt z --lto full -o "$(DIST_DIR)/mem-linux-arm64-musl"
+	@if [ "$$(uname -s)" = "Darwin" ] && { [ ! -f "$(MUSL_SYSROOT)/usr/lib/x86_64-linux-musl/libc.a" ] || [ ! -f "$(MUSL_SYSROOT)/usr/lib/x86_64-linux-musl/crtbeginT.o" ]; }; then \
+		mkdir -p "$(MUSL_SYSROOT)/usr/lib/x86_64-linux-musl" "$(MUSL_SYSROOT)/usr/lib/aarch64-linux-musl"; \
+		docker run --rm --platform linux/amd64 alpine:3.20 sh -c 'apk add --no-cache musl-dev gcc >/dev/null && tar -cf - -C /usr/lib crt1.o crti.o crtn.o Scrt1.o rcrt1.o libc.a libm.a libpthread.a librt.a libdl.a libutil.a libxnet.a libcrypt.a libresolv.a && GDIR="$$(dirname "$$(find /usr/lib/gcc -name crtbeginT.o | head -n 1)")" && tar -cf - -C "$$GDIR" crtbeginT.o crtbegin.o crtbeginS.o crtend.o crtendS.o libgcc.a libgcc_eh.a' | tar -xf - -C "$(MUSL_SYSROOT)/usr/lib/x86_64-linux-musl" || true; \
+		docker run --rm --platform linux/arm64 alpine:3.20 sh -c 'apk add --no-cache musl-dev gcc >/dev/null && tar -cf - -C /usr/lib crt1.o crti.o crtn.o Scrt1.o rcrt1.o libc.a libm.a libpthread.a librt.a libdl.a libutil.a libxnet.a libcrypt.a libresolv.a && GDIR="$$(dirname "$$(find /usr/lib/gcc -name crtbeginT.o | head -n 1)")" && tar -cf - -C "$$GDIR" crtbeginT.o crtbegin.o crtbeginS.o crtend.o crtendS.o libgcc.a libgcc_eh.a' | tar -xf - -C "$(MUSL_SYSROOT)/usr/lib/aarch64-linux-musl" || true; \
+	fi
+	@cd "$(CURDIR)/blood" && BLOOD_CACHE_DIR="$(BLOOD_CACHE)" BLOOD_MUSL_SYSROOT="$(MUSL_SYSROOT)" "$(BLOOD)" build --target x86_64-unknown-linux-musl --opt z --lto full -o "$(DIST_DIR)/mem-linux-x86_64"
+	@cd "$(CURDIR)/blood" && BLOOD_CACHE_DIR="$(BLOOD_CACHE)" BLOOD_MUSL_SYSROOT="$(MUSL_SYSROOT)" "$(BLOOD)" build --target aarch64-unknown-linux-musl --opt z --lto full -o "$(DIST_DIR)/mem-linux-arm64"
 	@ls -lh "$(DIST_DIR)/mem-linux-"*
+
+release-assets: build build-linux-musl
+	@cp "$(MEM_BIN)" "$(DIST_DIR)/mem-macos-arm64"
+	@chmod 0755 "$(DIST_DIR)/mem-macos-arm64" "$(DIST_DIR)/mem-linux-x86_64" "$(DIST_DIR)/mem-linux-arm64"
+	@(cd "$(DIST_DIR)" && if command -v shasum >/dev/null 2>&1; then shasum -a 256 mem-macos-arm64 mem-linux-x86_64 mem-linux-arm64 > checksums.txt; else sha256sum mem-macos-arm64 mem-linux-x86_64 mem-linux-arm64 > checksums.txt; fi)
+	@cat "$(DIST_DIR)/checksums.txt"
 
 seed-demo: build
 	@if [ ! -f "$(DEMO_DIR)/.agents/memory/project.yaml" ]; then \
@@ -202,7 +215,7 @@ check-all: check lint test build build-desktop
 	trap 'rm -rf "$$tmp"' EXIT; \
 	cp "$(MEM_BIN)" "$$tmp/mem"; \
 	(cd "$$tmp" && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem install -y >/dev/null && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem doctor | grep -q '"healthy": true' && env -i HOME="$$tmp" PATH="/usr/bin:/bin" ./mem tui --render | grep -q 'Florque'); \
-	echo "ok: check-all passed (compiler, 0 lints, 14/14 native tests, video verify, desktop bundle, TUI render, and empty-/tmp binary doctor)"
+	echo "ok: check-all passed (compiler, 0 lints, 16/16 native tests, video verify, desktop bundle, TUI render, and empty-/tmp binary doctor)"
 
 install-local: build
 	@set -eu; \

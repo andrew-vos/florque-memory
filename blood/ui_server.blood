@@ -314,7 +314,7 @@ pub fn route_http_request(
     raw_req: str,
     server_url: str,
     expected_token: Option<str>,
-) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
+) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process } {
     let header_end_opt: Option<u64> = try { .Some(raw_req.find("\r\n\r\n")?) } catch { NotFound { .. } => .None }
     let (head_block, body_str): (str, str) = match header_end_opt {
         .Some(at) => (raw_req[0..at].clone(), raw_req[at + 4u64..raw_req.len()].clone()),
@@ -578,7 +578,7 @@ pub fn serve_http_studio(
     port: u16,
     token_opt: Option<str>,
     max_requests: u64,
-) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env } fails { EngineError } {
+) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process } fails { EngineError } {
     let ip = std.sys.Ipv4Addr.parse(host_str) catch {
         std.Malformed { .. } => fail val_err("Invalid IPv4 bind address `${host_str}` (use 127.0.0.1 or 0.0.0.0)"),
     }
@@ -593,9 +593,20 @@ pub fn serve_http_studio(
     let actual_port = std.sys.Net.local_port(listener) ?? port
     let display_host = if host_str == "0.0.0.0" { "127.0.0.1" } else { host_str.clone() }
     let base_url = "http://${display_host}:${actual_port}"
-    std.sys.Stdio.eprintln("Florque Memory Studio & Actions Server listening on ${base_url}")
+    let osc8_url = "\x1b]8;;${base_url}/\x1b\\${base_url}/\x1b]8;;\x1b\\"
+    std.sys.Stdio.eprintln("Florque Memory Studio & Actions Server listening on ${osc8_url}")
     std.sys.Stdio.eprintln("  Studio UI:      ${base_url}/")
     std.sys.Stdio.eprintln("  Custom GPT API: ${base_url}/openapi.json")
+
+    let ssh_conn = std.sys.Env.var("SSH_CONNECTION") ?? (std.sys.Env.var("SSH_TTY") ?? "")
+    if !ssh_conn.trim().is_empty() {
+        let cwd = std.sys.Fs.resolve(".") ?? "."
+        let user = std.sys.Env.var("USER") ?? "user"
+        let conn_parts = std.text.split_whitespace(ssh_conn)
+        let host_ip = if conn_parts.len() >= 3u64 { conn_parts[2].clone() } else { "<host>" }
+        let banner = format_ssh_server_banner(base_url, actual_port, cwd, "${user}@${host_ip}")
+        std.sys.Stdio.eprintln(banner)
+    }
 
     let served: u64 = 0
     let buf = std.bytes.Bytes.with_capacity(65536u64)

@@ -241,8 +241,9 @@ priv fn write_mcp_tools_array(mut w: std.json.Writer, ont: Ontology) {
         ("list_pending", "List all status=proposed drafts waiting in the review queue.", r#"{"type":"object","properties":{}}"#),
         ("approve_pending", "Approve one proposed card by id, approve all ready proposed cards (approve_all=true), or archive a rejected draft (reject=true).", r#"{"type":"object","properties":{"id":{"type":"string"},"approve_all":{"type":"boolean"},"reject":{"type":"boolean"}}}"#),
         ("import_markdown", "Import brownfield GLOSSARY.md, ADRs, DESIGN.md, ARCHITECTURE.md, PLAN.md, and AGENTS.md into graph memory with SHA-256 stale_doc tracking.", r#"{"type":"object","properties":{"dir":{"type":"string"}}}"#),
-        ("tui_render", "Render the non-blocking 4-column Unicode terminal UI board (Goals, Tasks, Proof, System) so any coding agent can display it in chat.", r#"{"type":"object","properties":{"width":{"type":"integer"},"ansi":{"type":"boolean"}}}"#),
-        ("tui_act", "Drive the non-blocking terminal UI by action (select:<id>, move:down|up|left|right, blast, filter:<q>, clear, approve[:<id>|all], done[:<id>], tab:map|pending|context) and return the updated screen.", r#"{"type":"object","properties":{"action":{"type":"string"},"width":{"type":"integer"},"ansi":{"type":"boolean"}},"required":["action"]}"#),
+        ("tui_render", "Render the non-blocking responsive terminal UI board (Goals, Tasks, Proof, System) so any coding agent can display it in chat.", r#"{"type":"object","properties":{"width":{"type":"integer"},"height":{"type":"integer"},"ansi":{"type":"boolean"}}}"#),
+        ("tui_act", "Drive the non-blocking terminal UI by action (select:<id>, col:0..3, move:down|up|left|right, blast, filter:<q>, clear, approve[:<id>|all], done[:<id>], tab:map|pending|context) and return the updated screen.", r#"{"type":"object","properties":{"action":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"ansi":{"type":"boolean"}},"required":["action"]}"#),
+        ("rex_open_tui", "Open a live-syncing 24-bit Truecolor Florque TUI split pane (or forwarded browser UI) in the active Rex workspace (local or over SSH) without stealing focus.", r#"{"type":"object","properties":{"surface":{"type":"string","enum":["tui","ui"]},"split":{"type":"string","enum":["right","left","below","above"]},"ratio":{"type":"integer"},"tab":{"type":"boolean"},"focus":{"type":"boolean"}}}"#),
         ("validate_memory", "Audit every stored node, link, rule, and containment chain.", r#"{"type":"object","properties":{}}"#),
         ("configure_memory_space", "Zero-YAML workspace setup for non-technical users: choose a starter preset (software_architecture, projects_tasks, story_worldbuilding, marketing_claims, genealogy_research, compliance_audit) or define custom_types in plain JSON.", r#"{"type":"object","properties":{"name":{"type":"string"},"preset":{"type":"string","enum":["software_architecture","projects_tasks","story_worldbuilding","marketing_claims","genealogy_research","compliance_audit"]},"description":{"type":"string"},"custom_types":{"type":"array","items":{"type":"object"}}}}"#),
     ]
@@ -265,7 +266,7 @@ priv fn write_mcp_tools_array(mut w: std.json.Writer, ont: Ontology) {
 pub fn handle_mcp_jsonrpc_line(
     mut eng: OntologyEngine,
     line: str,
-) -> Option<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
+) -> Option<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process } {
     let trimmed = line.trim()
     if trimmed.is_empty() { return .None }
 
@@ -407,7 +408,7 @@ pub fn handle_mcp_jsonrpc_line(
 }
 
 /// Runs the streaming newline-delimited JSON-RPC 2.0 MCP server on `stdin` -> `stdout`.
-pub fn run_mcp_stdio_server(mut eng: OntologyEngine) needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Env } {
+pub fn run_mcp_stdio_server(mut eng: OntologyEngine) needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process } {
     let chunk = std.bytes.Bytes.with_capacity(8192u64)
     let pending: Vec<u8> = []
 

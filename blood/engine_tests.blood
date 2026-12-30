@@ -620,7 +620,7 @@ test "progressive draft validation, out-of-order remember-batch, and hybrid sear
 }
 
 test "installer, doctor --fix, MCP configure_memory_space, and HTTP OpenAPI / Studio routes" {
-    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty } {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
         // 1. Zero-Python workspace installer + doctor (standalone domain preset + bridged work+domain preset)
         let inst_out = run_install_workspace("/mem/ws", .Some("story_worldbuilding"), .None)?
         assert inst_out.contains("\"status\": \"success\"")
@@ -804,7 +804,7 @@ test "brownfield Defold game infer-domain, 1-command migrate, Markdown link impo
 }
 
 test "zero-GUI lifecycle (pending, approve, done --head) and universal non-blocking TUI (--render, --act, MCP)" {
-    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty } {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
         // Seed a fake `.git` directory so pure-Blood `resolve_git_head_commit` resolves HEAD without subprocesses
         std.sys.Fs.make_dir_all("/mem/app/.git/refs/heads")?
         std.sys.Fs.make_dir_all("/mem/app/.git/logs")?
@@ -841,7 +841,7 @@ test "zero-GUI lifecycle (pending, approve, done --head) and universal non-block
         assert screen1.contains("Florque TUI")
         assert screen1.contains("1. Goals")
         assert screen1.contains("2. Tasks & work")
-        assert screen1.contains("Pending: 1")
+        assert screen1.contains("Pending (1)")
         assert screen1.contains("Impact: ON")
 
         // Approve `wi-1` right through MCP `tui_act`!
@@ -861,5 +861,168 @@ test "zero-GUI lifecycle (pending, approve, done --head) and universal non-block
         assert done_out.contains("\"commit-0ae7e198\"")
         assert done_out.contains("\"commit:0ae7e1989f87\"")
         assert eng.validate_json().contains("\"valid\": true")
+    }
+}
+
+test "Truecolor ANSI, narrow Rex split-pane layout, and SGR mouse click and scrollwheel TUI hitboxes" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty } {
+        let ont = parse_ontology_yaml(EMBEDDED_WORKGRAPH_LITE_YAML)?
+        let store = GraphStore.open("/mem/tui_app/.agents/memory/shards", ont, false)?
+        let eng = OntologyEngine { ontology: ont, store, actor: .Some("rex-user") }
+
+        let _ = eng.remember_batch_json(
+            std.json.Value.parse(r#"[
+                {"class":"Project","id":"proj-1","title":"Obsidian TUI","summary":"24-bit Truecolor + mouse","status":"active"},
+                {"class":"Goal","id":"goal-1","title":"Zero Flicker SSH","summary":"DEC Mode 2026 sync","part_of":"proj-1","status":"active"},
+                {"class":"WorkItem","id":"task-1","title":"Narrow Rex Split","summary":"Clean focused columns under 108 cols","part_of":"proj-1","serves":["goal-1"],"status":"active"}
+            ]"#)?,
+            false,
+        )?
+        let _ = eng.remember_with_mode_json(
+            "WorkItem",
+            std.json.Value.parse(r#"{"id":"prop-mouse","title":"SGR Mouse Clicks","summary":"Click cards and buttons over SSH","part_of":"proj-1"}"#)?,
+            true,
+        )?
+
+        // 1. Wide 24-bit Truecolor render (`124` cols, `use_ansi: true`)
+        let st_wide = TuiSessionState { selected_id: "task-1", blast_on: true }
+        let (ansi_scr, pend_n, blast_ids, hits_wide) = render_tui_frame(
+            eng,
+            mut st_wide,
+            124u64,
+            30u64,
+            TuiRenderOpts { width: 124u64, height: 30u64, use_ansi: true, as_json: false },
+            "/mem/tui_app",
+        )
+        assert pend_n == 1u64
+        assert blast_ids.len() >= 2u64
+        assert ansi_scr.contains("\x1b[38;2;99;179;237m")
+        assert ansi_scr.contains("\x1b[48;2;25;32;48m")
+        assert ansi_scr.contains("┏")
+        assert ansi_scr.contains("─serves─▶ goal-1")
+        assert !hits_wide.is_empty()
+
+        // 2. Narrow Rex split-pane render (`68` cols, monochrome): verify focused tabs & zero line overflow
+        let st_narrow = TuiSessionState { selected_id: "prop-mouse", col_idx: 1u64 }
+        let (narrow_scr, _, _, hits_narrow) = render_tui_frame(
+            eng,
+            mut st_narrow,
+            68u64,
+            26u64,
+            TuiRenderOpts { width: 68u64, height: 26u64, use_ansi: false, as_json: false },
+            "/mem/tui_app",
+        )
+        assert narrow_scr.contains("▸2.Tasks")
+        assert narrow_scr.contains("SGR Mouse Clicks")
+        for ln in narrow_scr.trim().lines() {
+            let char_count: u64 = 0u64
+            for _ in ln.chars() { char_count += 1u64 }
+            assert char_count <= 68u64
+        }
+
+        // 3. SGR mouse sequence parsing & hitbox action dispatch
+        let .Some(wheel_down) = parse_sgr_mouse_event("\x1b[<65;20;10M") else { assert false; return }
+        assert resolve_mouse_action(hits_narrow, wheel_down) == .Some("move:down")
+        let .Some(wheel_up) = parse_sgr_mouse_event("\x1b[<64;20;10M") else { assert false; return }
+        assert resolve_mouse_action(hits_narrow, wheel_up) == .Some("move:up")
+
+        let found_approve_hit = false
+        for hb in hits_narrow {
+            if hb.action == "approve" {
+                let .Some(click_ev) = parse_sgr_mouse_event("\x1b[<0;${hb.x0};${hb.y}M") else { assert false; return }
+                assert resolve_mouse_action(hits_narrow, click_ev) == .Some("approve")
+                found_approve_hit = true
+            }
+        }
+        assert found_approve_hit
+    }
+}
+
+test "code-only brownfield migrate, portable .mcp.json merge, cross-OS self-healing launcher, and Rex/SSH commands" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test, std.sys.Stdio.Null } {
+        // Seed a code-only Rust workspace (ZERO `.md` files!) WITH an existing `.mcp.json` server to preserve
+        std.sys.Fs.make_dir_all("/mem/rustsvc/crates/auth/src")?
+        std.sys.Fs.make_dir_all("/mem/rustsvc/src")?
+        std.sys.Fs.write_atomic("/mem/rustsvc/Cargo.toml", "[workspace]\nmembers = [\"crates/auth\"]\n")?
+        std.sys.Fs.write_atomic("/mem/rustsvc/crates/auth/src/jwt.rs", "pub fn verify() {}\n")?
+        std.sys.Fs.write_atomic("/mem/rustsvc/src/gateway.rs", "pub fn route() {}\n")?
+        std.sys.Fs.write_atomic(
+            "/mem/rustsvc/.mcp.json",
+            r#"{"mcpServers":{"existing-github":{"command":"npx","args":["-y","@modelcontextprotocol/server-github"]}}}"#,
+        )?
+
+        let mig_out = run_migrate_brownfield_json("/mem/rustsvc")?
+        assert mig_out.contains("\"profile\": \"service_architecture\"")
+        assert mig_out.contains("\"code_components_imported\":")
+        assert mig_out.contains("\"sys-rustsvc\"")
+        assert mig_out.contains("\"comp-crates-auth\"")
+        assert mig_out.contains("\"comp-gateway-module\"")
+
+        // Verify `.mcp.json` kept `existing-github` AND wired portable relative `florque-memory`
+        let mcp_cfg = std.sys.Fs.read_text("/mem/rustsvc/.mcp.json")?
+        assert mcp_cfg.contains("\"existing-github\"")
+        assert mcp_cfg.contains("\"florque-memory\"")
+        assert mcp_cfg.contains("./.agents/skills/rustsvc-memory/scripts/mem")
+
+        // Verify `scripts/mem` checks `--version` execution and auto-bootstraps cross-OS binaries
+        let launcher_sh = std.sys.Fs.read_text("/mem/rustsvc/.agents/skills/rustsvc-memory/scripts/mem")?
+        assert launcher_sh.contains("mem-linux-x86_64")
+        assert launcher_sh.contains("mem-linux-arm64")
+        assert launcher_sh.contains("mem-macos-arm64")
+        assert launcher_sh.contains("andrew-vos/florque-memory")
+
+        // Verify `release_asset_for_uname`, `rex` split/tab args, `remote-ui`, `push-ssh`, SSH banner, and `export-ui`
+        assert release_asset_for_uname("Darwin arm64") == .Some("mem-macos-arm64")
+        assert release_asset_for_uname("Linux x86_64") == .Some("mem-linux-x86_64")
+        assert release_asset_for_uname("Linux aarch64") == .Some("mem-linux-arm64")
+
+        let rex_args = build_rex_tui_args(
+            RexLaunchOpts { surface: "tui", split_dir: "right", ratio: 42u64 },
+            "/srv/rustsvc",
+            "/home/dev/.local/bin/mem",
+            .Some("blk_123"),
+        )
+        let joined_rex = std.text.join(rex_args, " ")
+        assert joined_rex.contains("split -b blk_123 --split=right --ratio 42 --label Florque TUI --focus=false -c /srv/rustsvc --json -- /home/dev/.local/bin/mem tui")
+
+        let rui_dry = run_remote_ui_tunnel(RemoteUiOpts {
+            ssh_target: "dev@box.internal",
+            remote_dir: "/srv/rustsvc",
+            local_port: 8420u16,
+            remote_port: 8420u16,
+            dry_run: true,
+        })?
+        assert rui_dry.contains("\"forward\": \"8420:127.0.0.1:8420\"")
+        assert rui_dry.contains("mem serve --host 127.0.0.1 --port 8420")
+
+        let push_dry = run_push_ssh_json(PushSshOpts {
+            ssh_target: "dev@box.internal",
+            remote_dir: "/srv/rustsvc",
+            run_migrate: true,
+            dry_run: true,
+        })?
+        assert push_dry.contains("\"migrate\": true")
+
+        let ssh_banner = format_ssh_server_banner("http://127.0.0.1:8420", 8420u16, "/srv/rustsvc", "dev@10.0.0.5")
+        assert ssh_banner.contains("rex open http://127.0.0.1:8420/")
+        assert ssh_banner.contains("mem remote-ui dev@10.0.0.5")
+        assert ssh_banner.contains("mem export-ui --stdout")
+
+        let (ont, _) = load_project_file("/mem/rustsvc/.agents/memory/project.yaml")?
+        let st = GraphStore.open("/mem/rustsvc/.agents/memory/shards", ont, true)?
+        let eng = OntologyEngine { ontology: ont, store: st }
+        let html_snap = render_explorer_html(eng)
+        assert html_snap.contains("<!doctype html>")
+        assert html_snap.contains("comp-crates-auth")
+
+        let mcp_rex = handle_mcp_jsonrpc_line(
+            mut eng,
+            r#"{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"rex_open_tui","arguments":{"surface":"tui","split":"right","ratio":40}}}"#,
+        )
+        assert mcp_rex.is_some()
+        if mcp_rex is .Some(mr) {
+            assert mr.contains("\"isError\":false")
+            assert mr.contains("rex_split")
+        }
     }
 }

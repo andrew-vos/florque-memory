@@ -2,7 +2,7 @@
 /// Zero Python, zero runtime sidecars: every ontology, bridge set, and Studio UI ships compiled inside `mem`.
 namespace florque_memory
 
-pub const VERSION: str = "0.2.0-blood"
+pub const VERSION: str = "0.3.0-blood"
 
 pub struct CliConfig {
     pub ontology_arg: Option<str> = .None
@@ -17,23 +17,33 @@ pub struct CliConfig {
 }
 
 pub fn usage_text() -> str {
-    r#"mem (florque-memory v0.2.0-blood): shared project memory for AI assistants and humans.
+    r#"mem (florque-memory v0.3.0-blood): shared project memory for AI assistants and humans (local, SSH, and Rex).
 
-Quickstart (30 seconds):
-  1. Set up your folder:    mem install -y       (or `mem migrate` to import existing Markdown/ADRs)
-  2. Open visual map / TUI: mem ui               (instant 4-column browser map) or `mem tui` (terminal)
-  3. Chat with your AI:     Talk to Claude, Codex, Antigravity, Cursor, or ChatGPT normally.
-                            Your AI checks `mem brief` quietly and saves drafts for review.
+Quickstart (30 seconds, local or remote SSH):
+  1. Set up your folder:    mem migrate          (or `mem install -y` in an empty folder)
+  2. Open TUI / Rex / Web:  mem tui              (Truecolor mouse + live-watch terminal board)
+                            mem rex tui          (open live split-pane HUD beside your agent in Rex)
+                            mem ui               (instant 4-column browser map; SSH-aware)
+  3. Chat with your AI:     Claude Code, Codex, Antigravity, Cursor, Pi, OpenCode, and ChatGPT
+                            pick up `.agents/skills`, `.claude/skills`, and `.mcp.json` automatically.
 
-Setup, brownfield migration, and visual interfaces:
-  install [-y] [--dir DIR] [--preset P]   Set up sharded Git JSONL memory (.agents/memory/shards/)
-  migrate [DIR]                           One-command brownfield setup: infer domain + import Markdown
+Setup, brownfield migration, Rex, and Remote SSH commands:
+  install [-y] [--dir DIR] [--preset P]   Set up sharded Git JSONL memory, skills, and .mcp.json
+  migrate [DIR]                           One-command brownfield setup: infer domain + import code & docs
   infer-domain [DIR] [--apply]            Infer a tailored domain schema from repo files and GLOSSARY.md
-  import [DIR]                            Import GLOSSARY.md, ADRs, DESIGN.md, PLAN.md, and AGENTS.md
-  ui [--port 8420] [--host IP]            Open the instant 4-column visual map and pending review drawer
-  tui [--render] [--act OP] [--json]      Interactive terminal UI (or non-blocking snapshot for AI agents)
-  doctor [--fix] [--dir DIR]              Check and repair folder setup, locks, stale docs, and symlinks
-  mcp                                     Connect Claude Desktop, Antigravity, or Cursor (stdio MCP)
+  import [DIR]                            Import code modules, GLOSSARY.md, ADRs, DESIGN.md, and PLAN.md
+  tui [--render] [--act OP] [--ansi|--plain] [--width W] [--height H] [--json]
+                                          Truecolor mouse/live-watch TUI (auto non-blocking for AI agents)
+  rex [tui|ui] [--split right|below] [--ratio 42] [--tab] [--snapshot]
+                                          Open a live TUI split pane or forwarded browser UI in Rex
+  ui [--port 8420] [--no-open]            Start the immediate 4-column web map (SSH & Rex aware)
+  remote-ui USER@HOST [--dir PATH] [--port 8420]
+                                          Tunnel and open a remote SSH host's Florque web map locally
+  push-ssh USER@HOST [--dir PATH] [--migrate]
+                                          Install the matching static mem binary onto an SSH host
+  export-ui [--out FILE | --stdout]       Write a standalone zero-server HTML map snapshot (or stdout)
+  doctor [--fix] [--dir DIR]              Check and repair folder setup, .mcp.json, locks, and stale docs
+  mcp                                     Start the JSON-RPC 2.0 stdio MCP server
   serve [--port 8420] [--token T]         Serve the web app and ChatGPT Custom GPT Actions (/openapi.json)
 
 Everyday zero-GUI developer and agent commands:
@@ -60,7 +70,6 @@ Git, sharding, and export commands:
   merge-driver BASE OURS THEIRS           Git 3-way merge driver for graph.jsonl and shards/*.jsonl
   schema-diff OLD_SCHEMA NEW_SCHEMA       Preview differences between two memory templates
   openapi [--server-url URL]              Print OpenAPI 3.1.0 JSON for ChatGPT Custom GPT Actions
-  export-ui [--out FILE]                  Save a standalone offline HTML snapshot of the visual app
   export-bloodshot [--out film.blood]     Export a deterministic Bloodshot replay scene (.blood)
   update [--check]                        Show binary version and update status
   call TOOL [JSON] / tools / db-path      Invoke an agent tool directly or show storage path info
@@ -258,8 +267,9 @@ pub fn tools_catalog_json() -> str {
         ("list_pending", "List all proposed drafts waiting in the review queue."),
         ("approve_pending", "Approve one or all ready proposed drafts, or archive a rejected draft."),
         ("import_markdown", "Import GLOSSARY.md, ADRs, DESIGN.md, ARCHITECTURE.md, PLAN.md, and AGENTS.md with SHA-256 stale_doc tracking."),
-        ("tui_render", "Render the non-blocking 4-column Unicode TUI board for agents and chat display."),
-        ("tui_act", "Execute a non-blocking TUI action (select, move, blast, filter, approve, done) and return the updated board."),
+        ("tui_render", "Render the non-blocking responsive Unicode TUI board for agents and chat display."),
+        ("tui_act", "Execute a non-blocking TUI action (select, col, move, blast, filter, approve, done) and return the updated board."),
+        ("rex_open_tui", "Open a live-syncing Florque TUI split pane or forwarded browser UI in the active Rex workspace."),
         ("validate_memory", "Check the whole graph against the ontology."),
         ("configure_memory_space", "Zero-YAML starter preset or custom JSON domain configurator for non-technical users."),
     ]
@@ -286,7 +296,7 @@ pub fn dispatch_tool_call(
     mut eng: OntologyEngine,
     tool_name: str,
     args_obj: std.json.Value,
-) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Env } fails { EngineError } {
+) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process } fails { EngineError } {
     if tool_name == "remember_entity" {
         let .Some(et_v) = args_obj.get_view("entity_type") else { fail val_err("Missing argument `entity_type`") }
         let et = et_v.as_str() ?? ""
@@ -375,13 +385,32 @@ pub fn dispatch_tool_call(
         run_import_markdown_json(mut eng, dir_s)?
     } else if tool_name == "tui_render" {
         let w: u64 = if args_obj.get_view("width") is .Some(wv) { wv.as_u64() ?? 108u64 } else { 108u64 }
+        let h: u64 = if args_obj.get_view("height") is .Some(hv) { hv.as_u64() ?? 28u64 } else { 28u64 }
         let ansi: bool = if args_obj.get_view("ansi") is .Some(av) { av.as_bool() ?? false } else { false }
-        run_tui_nonblocking(mut eng, [], TuiRenderOpts { width: w, use_ansi: ansi, as_json: true }, ".")
+        run_tui_nonblocking(mut eng, [], TuiRenderOpts { width: w, height: h, use_ansi: ansi, as_json: true }, ".")
     } else if tool_name == "tui_act" {
         let .Some(act_v) = args_obj.get_view("action") else { fail val_err("Missing argument `action`") }
         let w: u64 = if args_obj.get_view("width") is .Some(wv) { wv.as_u64() ?? 108u64 } else { 108u64 }
+        let h: u64 = if args_obj.get_view("height") is .Some(hv) { hv.as_u64() ?? 28u64 } else { 28u64 }
         let ansi: bool = if args_obj.get_view("ansi") is .Some(av) { av.as_bool() ?? false } else { false }
-        run_tui_nonblocking(mut eng, [act_v.as_str() ?? ""], TuiRenderOpts { width: w, use_ansi: ansi, as_json: true }, ".")
+        run_tui_nonblocking(mut eng, [act_v.as_str() ?? ""], TuiRenderOpts { width: w, height: h, use_ansi: ansi, as_json: true }, ".")
+    } else if tool_name == "rex_open_tui" {
+        let surf: str = if args_obj.get_view("surface") is .Some(sv) { sv.as_str() ?? "tui" } else { "tui" }
+        let sp: str = if args_obj.get_view("split") is .Some(spv) { spv.as_str() ?? "right" } else { "right" }
+        let rat: u64 = if args_obj.get_view("ratio") is .Some(rv) { rv.as_u64() ?? 42u64 } else { 42u64 }
+        let in_tab: bool = if args_obj.get_view("tab") is .Some(tv) { tv.as_bool() ?? false } else { false }
+        let foc: bool = if args_obj.get_view("focus") is .Some(fv) { fv.as_bool() ?? false } else { false }
+        run_rex_command_json(
+            eng,
+            RexLaunchOpts {
+                surface: surf,
+                target_dir: ".",
+                split_dir: sp,
+                ratio: rat,
+                open_in_tab: in_tab,
+                focus_pane: foc,
+            },
+        )?
     } else if tool_name == "validate_memory" {
         eng.validate_json()
     } else if tool_name == "configure_memory_space" {
@@ -475,11 +504,106 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         return tools_catalog_json()
     }
     if cfg.cmd == "engine-probe" {
-        return r#"{"status":"success","engine":"blood-native","version":"0.2.0-blood","python_required":false}"#
+        return r#"{"status":"success","engine":"blood-native","version":"0.3.0-blood","python_required":false}"#
     }
     if cfg.cmd == "update" {
         let check_only = !cfg.rest.is_empty() && cfg.rest[0] == "--check"
         return run_update_status_json(check_only)
+    }
+
+    if cfg.cmd == "remote-ui" {
+        if cfg.rest.is_empty() {
+            fail val_err("remote-ui requires USER@HOST [--dir REMOTE_DIR] [--port 8420]")
+        }
+        let target = cfg.rest[0].clone()
+        let rdir: str = "."
+        let lport: u16 = 8420u16
+        let rport: u16 = 8420u16
+        let rport_explicit = false
+        let open_b = true
+        let dry = false
+        let i: u64 = 1u64
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--dir" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--dir requires a remote directory") }
+                rdir = cfg.rest[i + 1u64].clone()
+                i += 2u64
+            } else if a == "--port" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--port requires port") }
+                let p64 = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("--port must be 1..65535"),
+                }
+                if p64 == 0u64 || p64 > 65535u64 { fail val_err("--port must be 1..65535") }
+                lport = p64.to_u16()
+                if !rport_explicit { rport = lport }
+                i += 2u64
+            } else if a == "--remote-port" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--remote-port requires port") }
+                let p64 = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("--remote-port must be 1..65535"),
+                }
+                if p64 == 0u64 || p64 > 65535u64 { fail val_err("--remote-port must be 1..65535") }
+                rport = p64.to_u16()
+                rport_explicit = true
+                i += 2u64
+            } else if a == "--no-open" {
+                open_b = false
+                i += 1u64
+            } else if a == "--dry-run" {
+                dry = true
+                i += 1u64
+            } else {
+                fail val_err("Unexpected argument `${a}` for remote-ui")
+            }
+        }
+        return run_remote_ui_tunnel(RemoteUiOpts {
+            ssh_target: target,
+            remote_dir: rdir,
+            local_port: lport,
+            remote_port: rport,
+            open_browser: open_b,
+            dry_run: dry,
+        })?
+    }
+
+    if cfg.cmd == "push-ssh" {
+        if cfg.rest.is_empty() {
+            fail val_err("push-ssh requires USER@HOST [--dir REMOTE_DIR] [--migrate]")
+        }
+        let target = cfg.rest[0].clone()
+        let rdir: str = "."
+        let repo = DEFAULT_RELEASE_REPO.clone()
+        let do_mig = false
+        let dry = false
+        let i: u64 = 1u64
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--dir" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--dir requires a remote directory") }
+                rdir = cfg.rest[i + 1u64].clone()
+                i += 2u64
+            } else if a == "--migrate" {
+                do_mig = true
+                i += 1u64
+            } else if a == "--repo" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--repo requires OWNER/REPO") }
+                repo = cfg.rest[i + 1u64].clone()
+                i += 2u64
+            } else if a == "--dry-run" {
+                dry = true
+                i += 1u64
+            } else {
+                fail val_err("Unexpected argument `${a}` for push-ssh")
+            }
+        }
+        return run_push_ssh_json(PushSshOpts {
+            ssh_target: target,
+            remote_dir: rdir,
+            release_repo: repo,
+            run_migrate: do_mig,
+            dry_run: dry,
+        })?
     }
 
     if cfg.cmd == "install" {
@@ -489,7 +613,7 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         let i: u64 = 0
         while i < cfg.rest.len() {
             let a = cfg.rest[i].clone()
-            if a == "-y" || a == "--yes" {
+            if a == "-y" || a == "--yes" || a == "--mcp" {
                 i += 1
             } else if a == "--dir" {
                 if i + 1u64 >= cfg.rest.len() { fail val_err("--dir requires a directory") }
@@ -559,12 +683,22 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
     }
 
     if cfg.cmd == "migrate" {
-        let dir: str = if !cfg.rest.is_empty() && !cfg.rest[0].starts_with("-") {
-            cfg.rest[0].clone()
-        } else if cfg.rest.len() >= 2u64 && cfg.rest[0] == "--dir" {
-            cfg.rest[1].clone()
-        } else {
-            "."
+        let dir: str = "."
+        let i: u64 = 0u64
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--mcp" || a == "-y" || a == "--yes" {
+                i += 1u64
+            } else if a == "--dir" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--dir requires a directory") }
+                dir = cfg.rest[i + 1u64].clone()
+                i += 2u64
+            } else if !a.starts_with("-") && dir == "." {
+                dir = a
+                i += 1u64
+            } else {
+                fail val_err("Unexpected argument `${a}` for migrate")
+            }
         }
         return run_migrate_brownfield_json(dir)?
     }
@@ -641,12 +775,83 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         std.sys.Fs.exists(db_path) ?? false
     }
     let store = if db_path != ":memory:" && !store_exists_on_disk
-        && (cfg.cmd == "openapi" || cfg.cmd == "export-ui" || cfg.cmd == "export-bloodshot" || cfg.cmd == "pending" || cfg.cmd == "tui") {
+        && (cfg.cmd == "openapi" || cfg.cmd == "export-ui" || cfg.cmd == "export-bloodshot" || cfg.cmd == "pending" || cfg.cmd == "tui" || cfg.cmd == "rex") {
         GraphStore.open(":memory:", ont, true)?
     } else {
         GraphStore.open(db_path, ont, read_only)?
     }
     let eng = OntologyEngine { ontology: ont, store, actor, progressive: prog }
+
+    if cfg.cmd == "rex" {
+        let surf: str = "tui"
+        let dir: str = "."
+        let sp: str = "right"
+        let rat: u64 = 42u64
+        let port: u16 = 8420u16
+        let in_tab = false
+        let foc = false
+        let snap = false
+        let dry = false
+        let i: u64 = 0u64
+        if !cfg.rest.is_empty() && !cfg.rest[0].starts_with("-") {
+            surf = ascii_lower(cfg.rest[0])
+            i = 1u64
+        }
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--dir" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--dir requires a directory") }
+                dir = cfg.rest[i + 1u64].clone()
+                i += 2u64
+            } else if a == "--split" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--split requires right|left|below|above") }
+                sp = ascii_lower(cfg.rest[i + 1u64])
+                i += 2u64
+            } else if a == "--ratio" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--ratio requires 15..85") }
+                rat = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("--ratio must be an integer"),
+                }
+                i += 2u64
+            } else if a == "--port" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--port requires 1..65535") }
+                let p64 = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("--port must be 1..65535"),
+                }
+                if p64 == 0u64 || p64 > 65535u64 { fail val_err("--port must be 1..65535") }
+                port = p64.to_u16()
+                i += 2u64
+            } else if a == "--tab" {
+                in_tab = true
+                i += 1u64
+            } else if a == "--focus" {
+                foc = true
+                i += 1u64
+            } else if a == "--snapshot" {
+                snap = true
+                i += 1u64
+            } else if a == "--dry-run" {
+                dry = true
+                i += 1u64
+            } else {
+                fail val_err("Unexpected argument `${a}` for rex")
+            }
+        }
+        return run_rex_command_json(
+            eng,
+            RexLaunchOpts {
+                surface: surf,
+                target_dir: dir,
+                split_dir: sp,
+                ratio: rat,
+                port,
+                open_in_tab: in_tab,
+                focus_pane: foc,
+                snapshot_mode: snap,
+                dry_run: dry,
+            },
+        )?
+    }
 
     if cfg.cmd == "init" {
         return eng.init_json()?
@@ -696,20 +901,55 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
                     std.Malformed { .. } | std.Overflow { .. } => fail val_err("invalid --max-requests"),
                 }
                 i += 2
+            } else if a == "--no-open" {
+                i += 1
             } else {
                 fail val_err("Unexpected argument `${a}` for ${cfg.cmd}")
+            }
+        }
+        let no_open = vec_contains_str(cfg.rest, "--no-open")
+        if cfg.cmd == "ui" && !no_open && max_reqs == 0u64 {
+            let ssh_active = !(std.sys.Env.var("SSH_CONNECTION") ?? "").trim().is_empty()
+            let has_rex = !(std.sys.Env.var("REX_BLOCK") ?? "").trim().is_empty()
+                || (std.sys.Env.var("BROWSER") ?? "") == "rex-open"
+            let url = "http://${if host == "0.0.0.0" { "127.0.0.1" } else { host.clone() }}:${port}/"
+            if has_rex {
+                let bg = std.sys.command("/bin/sh")
+                bg.args.push("-c")
+                bg.args.push("(sleep 0.3 && rex open ${url}) >/dev/null 2>&1 </dev/null &")
+                let _ = try_run_cmd(bg)
+            } else if !ssh_active && std.sys.Stdio.is_tty(1i32) {
+                let bg = std.sys.command("/bin/sh")
+                bg.args.push("-c")
+                bg.args.push("(sleep 0.3 && if command -v open >/dev/null 2>&1; then open ${url}; elif command -v xdg-open >/dev/null 2>&1; then xdg-open ${url}; fi) >/dev/null 2>&1 </dev/null &")
+                let _ = try_run_cmd(bg)
             }
         }
         serve_http_studio(mut eng, host, port, token_opt, max_reqs)?
         return ""
     }
     if cfg.cmd == "export-ui" {
-        let out_path: str = if cfg.rest.len() >= 2u64 && cfg.rest[0] == "--out" {
-            cfg.rest[1].clone()
-        } else {
-            "${eng.store.path}.html"
+        let out_path: str = "${eng.store.path}.html"
+        let to_stdout = false
+        let i: u64 = 0u64
+        while i < cfg.rest.len() {
+            let a = cfg.rest[i].clone()
+            if a == "--stdout" {
+                to_stdout = true
+                i += 1u64
+            } else if a == "--out" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--out requires FILE or -") }
+                out_path = cfg.rest[i + 1u64].clone()
+                if out_path == "-" { to_stdout = true }
+                i += 2u64
+            } else {
+                fail val_err("Unexpected argument `${a}` for export-ui")
+            }
         }
         let html = render_explorer_html(eng)
+        if to_stdout {
+            return html
+        }
         let bytes: [u8] = html
         std.sys.Fs.write_atomic(out_path, bytes) catch {
             std.sys.IoError { .. } => fail db_err("Cannot write UI HTML to ${out_path}"),
@@ -1042,6 +1282,8 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
     if cfg.cmd == "tui" {
         let force_nonblock = false
         let width: u64 = 108u64
+        let width_explicit = false
+        let height: u64 = 28u64
         let force_plain = false
         let force_ansi = false
         let as_json = false
@@ -1069,6 +1311,13 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
                 width = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
                     std.Malformed { .. } | std.Overflow { .. } => fail val_err("--width must be an integer"),
                 }
+                width_explicit = true
+                i += 2
+            } else if a == "--height" {
+                if i + 1u64 >= cfg.rest.len() { fail val_err("--height requires row count") }
+                height = std.num.parse_u64(cfg.rest[i + 1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => fail val_err("--height must be an integer"),
+                }
                 i += 2
             } else if a == "--act" {
                 if i + 1u64 >= cfg.rest.len() { fail val_err("--act requires an operation") }
@@ -1090,13 +1339,14 @@ priv fn run_cli(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.
         }
         let is_real_tty = std.sys.Stdio.is_tty(0i32) && std.sys.Stdio.is_tty(1i32)
         if !force_nonblock && is_real_tty {
-            return run_tui_interactive_tty(mut eng, width, dir)
+            let w_ov = if width_explicit { width } else { 0u64 }
+            return run_tui_interactive_tty(mut eng, w_ov, dir)
         }
-        let use_ansi = if force_plain || as_json { false } else { force_ansi }
+        let use_ansi = if force_plain { false } else { force_ansi }
         return run_tui_nonblocking(
             mut eng,
             actions,
-            TuiRenderOpts { width, use_ansi, as_json },
+            TuiRenderOpts { width, height, use_ansi, as_json },
             dir,
         )
     }

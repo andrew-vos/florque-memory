@@ -1,0 +1,422 @@
+/// First-class `rex` CLI (`mem rex tui`, `mem rex ui`, `rex_open_tui` MCP tool) and Remote SSH
+/// workflows (`mem remote-ui`, `mem push-ssh`, SSH-aware `mem ui` / `mem serve` banner).
+/// Uses verified `rex` CLI syntax (`rex split`, `rex window new`, `rex open`) from `rex __internal skill`.
+namespace florque_memory
+
+pub const DEFAULT_RELEASE_REPO: str = "andrew-vos/florque-memory"
+
+pub struct RexLaunchOpts {
+    pub surface: str = "tui"
+    pub target_dir: str = "."
+    pub split_dir: str = "right"
+    pub ratio: u64 = 42u64
+    pub port: u16 = 8420u16
+    pub open_in_tab: bool = false
+    pub focus_pane: bool = false
+    pub snapshot_mode: bool = false
+    pub dry_run: bool = false
+}
+
+pub struct RemoteUiOpts {
+    pub ssh_target: str
+    pub remote_dir: str = "."
+    pub local_port: u16 = 8420u16
+    pub remote_port: u16 = 8420u16
+    pub open_browser: bool = true
+    pub dry_run: bool = false
+}
+
+pub struct PushSshOpts {
+    pub ssh_target: str
+    pub remote_dir: str = "."
+    pub release_repo: str = "andrew-vos/florque-memory"
+    pub run_migrate: bool = false
+    pub dry_run: bool = false
+}
+
+/// Runs `cmd` returning `.Some(Output)` on zero exit and `.None` on `IoError` or `Nonzero` exit.
+pub fn try_run_cmd(cmd: std.sys.Command) -> Option<std.sys.Output> needs { std.sys.Process } {
+    let out_opt: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    out_opt
+}
+
+/// POSIX single-quote escaping (`'a'\''b'`) for safe remote SSH shell arguments.
+pub fn shell_quote_posix(raw: str) -> str {
+    let replaced = raw.replace("'", "'\\''")
+    "'${replaced}'"
+}
+
+/// Resolves the best executable `mem` command path for child panes in `target_dir`.
+pub fn resolve_local_mem_command(target_dir: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    if std.sys.Env.var("FLORQUE_MEM_BIN") is .Some(ov) {
+        if !ov.trim().is_empty() && (std.sys.Fs.exists(ov) ?? false) {
+            return ov
+        }
+    }
+    let dist_cand = std.path.join(target_dir, "dist/mem")
+    if std.sys.Fs.exists(dist_cand) ?? false {
+        return std.sys.Fs.resolve(dist_cand) ?? dist_cand
+    }
+    if std.sys.Env.var("HOME") is .Some(home) {
+        let cur_cand = std.path.join(home, ".local/share/memory-engine/bin/current/mem")
+        if std.sys.Fs.exists(cur_cand) ?? false { return cur_cand }
+        let bin_cand = std.path.join(home, ".local/bin/mem")
+        if std.sys.Fs.exists(bin_cand) ?? false { return bin_cand }
+    }
+    "mem"
+}
+
+/// Maps `uname -sm` output (`Darwin arm64`, `Linux x86_64`, `Linux aarch64`) to GitHub release asset name.
+pub fn release_asset_for_uname(uname_sm: str) -> Option<str> {
+    let norm = ascii_lower(uname_sm.trim())
+    if norm.contains("darwin") && (norm.contains("arm64") || norm.contains("aarch64")) {
+        return .Some("mem-macos-arm64")
+    }
+    if norm.contains("linux") && (norm.contains("x86_64") || norm.contains("amd64")) {
+        return .Some("mem-linux-x86_64")
+    }
+    if norm.contains("linux") && (norm.contains("aarch64") || norm.contains("arm64")) {
+        return .Some("mem-linux-arm64")
+    }
+    .None
+}
+
+/// Builds the exact verified `rex` CLI argument vector for `mem rex tui` / `mem rex ui`.
+pub fn build_rex_tui_args(opts: RexLaunchOpts, abs_dir: str, mem_bin: str, rex_block: Option<str>) -> Vec<str> {
+    let focus_str = if opts.focus_pane { "true" } else { "false" }
+    if opts.open_in_tab {
+        return [
+            "window", "new", "Florque TUI",
+            "-c", abs_dir.clone(),
+            "--focus=${focus_str}",
+            "--json",
+            "--", mem_bin.clone(), "tui",
+        ]
+    }
+    let args: Vec<str> = ["split"]
+    if rex_block is .Some(blk) {
+        if !blk.trim().is_empty() {
+            args.push("-b")
+            args.push(blk.clone())
+        }
+    }
+    let dir_clean = if opts.split_dir == "left" || opts.split_dir == "above" || opts.split_dir == "below" {
+        opts.split_dir.clone()
+    } else {
+        "right"
+    }
+    let clamped_ratio = std.num.clamp<u64>(opts.ratio, 15u64, 85u64)
+    args.push("--split=${dir_clean}")
+    args.push("--ratio")
+    args.push("${clamped_ratio}")
+    args.push("--label")
+    args.push("Florque TUI")
+    args.push("--focus=${focus_str}")
+    args.push("-c")
+    args.push(abs_dir.clone())
+    args.push("--json")
+    args.push("--")
+    args.push(mem_bin.clone())
+    args.push("tui")
+    args
+}
+
+/// Launches `mem tui` in a live-syncing Rex split pane (or tab) or forwards `mem ui` to the user's
+/// Rex client browser (`rex open http://127.0.0.1:<port>/` or `rex open <snapshot.html>`).
+pub fn run_rex_command_json(
+    eng: OntologyEngine,
+    opts: RexLaunchOpts,
+) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { EngineError } {
+    let abs_dir = std.sys.Fs.resolve(opts.target_dir) ?? opts.target_dir.clone()
+    let mem_bin = resolve_local_mem_command(abs_dir)
+    let rex_block = std.sys.Env.var("REX_BLOCK")
+
+    if opts.surface == "tui" {
+        let rex_args = build_rex_tui_args(opts, abs_dir, mem_bin, rex_block)
+        if opts.dry_run {
+            let w = std.json.Writer.new()
+            w.begin_object()
+            w.field_str("status", "success")
+            w.field_str("surface", "tui")
+            w.field_bool("dry_run", true)
+            w.field_str("command", "rex ${std.text.join(rex_args, " ")}")
+            w.end_object()
+            return pretty_json(std.json.Writer.finish(move w))
+        }
+        let cmd = std.sys.command("rex")
+        for a in rex_args { cmd.args.push(a.clone()) }
+        match move try_run_cmd(cmd) {
+            .Some(out) => {
+                let parsed = std.json.Value.parse(out.stdout.trim()) ?? .Str { value: out.stdout.trim() }
+                let w = std.json.Writer.new()
+                w.begin_object()
+                w.field_str("status", "success")
+                w.field_str("surface", "tui")
+                w.field_str("mode", if opts.open_in_tab { "rex_window" } else { "rex_split" })
+                w.field_str("cwd", abs_dir)
+                w.key("rex")
+                w.value(parsed)
+                w.end_object()
+                return pretty_json(std.json.Writer.finish(move w))
+            },
+            .None => {
+                fail db_unavail_err("Could not invoke `rex` CLI. Run inside an active Rex session or run `mem tui` directly in this terminal.")
+            },
+        }
+    }
+
+    if opts.surface == "ui" {
+        if opts.snapshot_mode {
+            let cdir = xdg_cache_dir()
+            std.sys.Fs.make_dir_all(cdir) ?? ()
+            let snap_path = std.path.join(cdir, "${slugify_name(eng.ontology.name)}-map.html")
+            if !opts.dry_run {
+                let html = render_explorer_html(eng)
+                let hbytes: [u8] = html
+                std.sys.Fs.write_atomic(snap_path, hbytes) catch {
+                    std.sys.IoError { .. } => fail db_err("Cannot write HTML snapshot ${snap_path}"),
+                }
+                let ocmd = std.sys.command("rex")
+                ocmd.args.push("open")
+                ocmd.args.push(snap_path.clone())
+                if try_run_cmd(ocmd).is_none() {
+                    fail db_unavail_err("Could not run `rex open ${snap_path}`; ensure Rex client is connected.")
+                }
+            }
+            let w = std.json.Writer.new()
+            w.begin_object()
+            w.field_str("status", "success")
+            w.field_str("surface", "ui_snapshot")
+            w.field_bool("dry_run", opts.dry_run)
+            w.field_str("snapshot_html", snap_path)
+            w.field_str("command", "rex open ${snap_path}")
+            w.end_object()
+            return pretty_json(std.json.Writer.finish(move w))
+        }
+
+        let url = "http://127.0.0.1:${opts.port}/"
+        let win_args: Vec<str> = [
+            "window", "new", "Florque Server",
+            "-c", abs_dir.clone(),
+            "--focus=false",
+            "--json",
+            "--", mem_bin, "serve", "--host", "127.0.0.1", "--port", "${opts.port}",
+        ]
+        if opts.dry_run {
+            let w = std.json.Writer.new()
+            w.begin_object()
+            w.field_str("status", "success")
+            w.field_str("surface", "ui")
+            w.field_bool("dry_run", true)
+            w.field_str("url", url)
+            w.field_str("server_command", "rex ${std.text.join(win_args, " ")}")
+            w.field_str("open_command", "rex open ${url}")
+            w.end_object()
+            return pretty_json(std.json.Writer.finish(move w))
+        }
+
+        // Check if port is already serving; if not, spawn background Rex tab for `mem serve`
+        let probe = std.sys.command("curl")
+        probe.args.push("-fsS")
+        probe.args.push("http://127.0.0.1:${opts.port}/api/graph")
+        let already_up = try_run_cmd(probe).is_some()
+        if !already_up {
+            let srv_cmd = std.sys.command("rex")
+            for a in move win_args { srv_cmd.args.push(a) }
+            if try_run_cmd(srv_cmd).is_none() {
+                fail db_unavail_err("Could not launch `rex window new`; ensure `rex` server is running.")
+            }
+            // Wait up to ~2s for local socket readiness before forwarding via `rex open`
+            let wait_cmd = std.sys.command("/bin/sh")
+            wait_cmd.args.push("-c")
+            wait_cmd.args.push("i=0; while [ $$i -lt 10 ]; do curl -fsS http://127.0.0.1:${opts.port}/api/graph >/dev/null 2>&1 && exit 0; sleep 0.2; i=$$((i+1)); done; exit 0")
+            let _ = try_run_cmd(wait_cmd)
+        }
+
+        let open_cmd = std.sys.command("rex")
+        open_cmd.args.push("open")
+        open_cmd.args.push(url.clone())
+        if try_run_cmd(open_cmd).is_none() {
+            fail db_unavail_err("Server is running at ${url}, but `rex open` could not reach a connected Rex client.")
+        }
+
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("status", "success")
+        w.field_str("surface", "ui")
+        w.field_bool("reused_existing_server", already_up)
+        w.field_str("forwarded_url", url)
+        w.end_object()
+        return pretty_json(std.json.Writer.finish(move w))
+    }
+
+    fail val_err("Unknown `mem rex` surface `${opts.surface}` (expected `tui` or `ui`)")
+}
+
+/// Formats the SSH-aware startup guidance printed by `mem ui` / `mem serve` when `$SSH_CONNECTION` is active.
+pub fn format_ssh_server_banner(base_url: str, port: u16, cwd: str, user_host_hint: str) -> str {
+    let osc8 = "\x1b]8;;${base_url}/\x1b\\${base_url}/\x1b]8;;\x1b\\"
+    let lines: Vec<str> = [
+        "Remote SSH session detected ($$SSH_CONNECTION):",
+        "  Clickable URL (OSC-8): ${osc8}",
+        "  1. Inside Rex over SSH (auto-forwards localhost to your laptop browser):",
+        "     rex open ${base_url}/",
+        "  2. From your local laptop terminal (1-command SSH tunnel + browser open):",
+        "     mem remote-ui ${user_host_hint} --dir ${shell_quote_posix(cwd)} --port ${port}",
+        "  3. Standard SSH port forward:",
+        "     ssh -N -L ${port}:127.0.0.1:${port} ${user_host_hint}",
+        "  4. Zero-tunnel offline HTML snapshot:",
+        "     ssh ${user_host_hint} \"cd ${cwd} && mem export-ui --stdout\" > florque-map.html",
+    ]
+    std.text.join(lines, "\n")
+}
+
+/// Builds the remote shell script executed over `ssh -L` by `mem remote-ui`.
+pub fn build_remote_ui_ssh_script(opts: RemoteUiOpts) -> str {
+    let qdir = shell_quote_posix(opts.remote_dir)
+    "export PATH=\"$$HOME/.local/bin:$$HOME/.local/share/memory-engine/bin/current:$$PATH\"; cd ${qdir} && exec mem serve --host 127.0.0.1 --port ${opts.remote_port}"
+}
+
+/// Runs `mem remote-ui <user@host> [--dir <remote_path>] [--port 8420]`: opens an SSH `-L` tunnel
+/// running remote `mem serve`, waits for local port readiness, and launches the local browser.
+pub fn run_remote_ui_tunnel(
+    opts: RemoteUiOpts,
+) -> str needs { std.sys.Stdio, std.sys.Process } fails { EngineError } {
+    if opts.ssh_target.trim().is_empty() {
+        fail val_err("remote-ui requires an SSH target (e.g. `mem remote-ui user@host --dir /srv/repo`)")
+    }
+    let remote_script = build_remote_ui_ssh_script(opts)
+    let local_url = "http://127.0.0.1:${opts.local_port}/"
+    let forward_spec = "${opts.local_port}:127.0.0.1:${opts.remote_port}"
+
+    if opts.dry_run {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("status", "success")
+        w.field_bool("dry_run", true)
+        w.field_str("ssh_target", opts.ssh_target)
+        w.field_str("remote_dir", opts.remote_dir)
+        w.field_str("local_url", local_url)
+        w.field_str("forward", forward_spec)
+        w.field_str("remote_command", remote_script)
+        w.end_object()
+        return pretty_json(std.json.Writer.finish(move w))
+    }
+
+    if opts.open_browser {
+        let opener = std.sys.command("/bin/sh")
+        opener.args.push("-c")
+        opener.args.push("(i=0; while [ $$i -lt 30 ]; do curl -fsS http://127.0.0.1:${opts.local_port}/api/graph >/dev/null 2>&1 && break; sleep 0.2; i=$$((i+1)); done; if [ -n \"$${REX_BLOCK:-}\" ] && command -v rex >/dev/null 2>&1; then rex open ${local_url}; elif command -v open >/dev/null 2>&1; then open ${local_url}; elif command -v xdg-open >/dev/null 2>&1; then xdg-open ${local_url}; fi) >/dev/null 2>&1 </dev/null &")
+        let _ = try_run_cmd(opener)
+    }
+
+    std.sys.Stdio.eprintln("Forwarding Florque Studio from ${opts.ssh_target}:${opts.remote_dir} -> ${local_url}")
+    std.sys.Stdio.eprintln("Press Ctrl+C to stop the SSH tunnel.")
+
+    let ssh_cmd = std.sys.command("ssh")
+    ssh_cmd.args.push("-o")
+    ssh_cmd.args.push("ExitOnForwardFailure=yes")
+    ssh_cmd.args.push("-L")
+    ssh_cmd.args.push(forward_spec)
+    ssh_cmd.args.push(opts.ssh_target.clone())
+    ssh_cmd.args.push(remote_script)
+    if try_run_cmd(ssh_cmd).is_none() {
+        fail db_unavail_err("SSH tunnel to `${opts.ssh_target}` exited with an error. Verify `mem` is installed on the remote host (`mem push-ssh ${opts.ssh_target}`) and port ${opts.local_port} is free.")
+    }
+    ""
+}
+
+/// Pushes or downloads the matching static `mem` binary onto `<user@host>` (`~/.local/bin/mem`)
+/// and optionally runs `mem migrate` on `<remote_dir>` in a single command (`mem push-ssh`).
+pub fn run_push_ssh_json(
+    opts: PushSshOpts,
+) -> str needs { std.sys.Fs, std.sys.Process } fails { EngineError } {
+    let target = opts.ssh_target.trim()
+    if target.is_empty() {
+        fail val_err("push-ssh requires an SSH target (e.g. `mem push-ssh user@host --dir /srv/repo --migrate`)")
+    }
+
+    if opts.dry_run {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("status", "success")
+        w.field_bool("dry_run", true)
+        w.field_str("ssh_target", target)
+        w.field_str("remote_dir", opts.remote_dir)
+        w.field_bool("migrate", opts.run_migrate)
+        w.field_str("release_repo", opts.release_repo)
+        w.end_object()
+        return pretty_json(std.json.Writer.finish(move w))
+    }
+
+    // 1. Detect remote OS and CPU architecture
+    let ucmd = std.sys.command("ssh")
+    ucmd.args.push(target.clone())
+    ucmd.args.push("uname -sm")
+    let .Some(uout) = try_run_cmd(ucmd) else {
+        fail db_unavail_err("Cannot connect to `${target}` via SSH")
+    }
+    let remote_uname = uout.stdout.trim()
+    let .Some(asset_name) = release_asset_for_uname(remote_uname) else {
+        fail val_err("Unsupported remote platform `${remote_uname}` on `${target}` (supported: Darwin arm64, Linux x86_64, Linux aarch64)")
+    }
+
+    // 2. Prefer streaming local prebuilt `dist/<asset_name>` directly over SSH (works airgapped!),
+    //    falling back to SHA-256-verified GitHub Release download on the remote host.
+    let local_cand = "dist/${asset_name}"
+    let install_method = if std.sys.Fs.exists(local_cand) ?? false {
+        let qtarget = shell_quote_posix(target)
+        let qlocal = shell_quote_posix(local_cand)
+        let upload_sh = "ssh ${qtarget} 'mkdir -p \"$$HOME/.local/bin\" \"$$HOME/.local/share/memory-engine/bin/current\" && cat > \"$$HOME/.local/share/memory-engine/bin/current/mem.tmp\" && chmod 0755 \"$$HOME/.local/share/memory-engine/bin/current/mem.tmp\" && mv \"$$HOME/.local/share/memory-engine/bin/current/mem.tmp\" \"$$HOME/.local/share/memory-engine/bin/current/mem\" && ln -sfn \"$$HOME/.local/share/memory-engine/bin/current/mem\" \"$$HOME/.local/bin/mem\"' < ${qlocal}"
+        let scmd = std.sys.command("/bin/sh")
+        scmd.args.push("-c")
+        scmd.args.push(upload_sh)
+        let s_ok = try { std.sys.Process.run(scmd)?; true } catch { std.sys.IoError { .. } | std.sys.Nonzero { .. } => false }
+        if !s_ok {
+            fail db_err("Failed streaming `${local_cand}` to `${target}` over SSH")
+        }
+        "ssh_stream_local_dist"
+    } else {
+        let base_url = "https://github.com/${opts.release_repo}/releases/latest/download"
+        let fetch_sh = "set -eu; mkdir -p \"$$HOME/.local/bin\" \"$$HOME/.local/share/memory-engine/bin/current\"; tmp=\"$$(mktemp -d)\"; trap 'rm -rf \"$$tmp\"' EXIT; curl -fsSL \"${base_url}/${asset_name}\" -o \"$$tmp/${asset_name}\"; curl -fsSL \"${base_url}/checksums.txt\" -o \"$$tmp/checksums.txt\"; (cd \"$$tmp\" && grep \"  ${asset_name}\\$$\" checksums.txt > want.sha && if command -v sha256sum >/dev/null 2>&1; then sha256sum -c want.sha >/dev/null; else shasum -a 256 -c want.sha >/dev/null; fi); chmod 0755 \"$$tmp/${asset_name}\"; mv \"$$tmp/${asset_name}\" \"$$HOME/.local/share/memory-engine/bin/current/mem\"; ln -sfn \"$$HOME/.local/share/memory-engine/bin/current/mem\" \"$$HOME/.local/bin/mem\""
+        let fcmd = std.sys.command("ssh")
+        fcmd.args.push(target.clone())
+        fcmd.args.push(fetch_sh)
+        let f_ok = try { std.sys.Process.run(fcmd)?; true } catch { std.sys.IoError { .. } | std.sys.Nonzero { .. } => false }
+        if !f_ok {
+            fail db_err("Failed downloading release `${asset_name}` on `${target}` from ${base_url}")
+        }
+        "remote_release_download"
+    }
+
+    // 3. Optionally execute `mem migrate` on remote_dir
+    let migrate_val: std.json.Value = if opts.run_migrate {
+        let qdir = shell_quote_posix(opts.remote_dir)
+        let mcmd = std.sys.command("ssh")
+        mcmd.args.push(target.clone())
+        mcmd.args.push("\"$$HOME/.local/bin/mem\" migrate ${qdir}")
+        let m_opt: Option<std.sys.Output> = try std.sys.Process.run(mcmd)
+        match move m_opt {
+            .Some(mout) => std.json.Value.parse(mout.stdout.trim()) ?? .Str { value: mout.stdout.trim() },
+            .None => fail db_err("Installed `mem` on `${target}`, but remote `mem migrate ${opts.remote_dir}` failed"),
+        }
+    } else {
+        .Null
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("status", "success")
+    w.field_str("ssh_target", target)
+    w.field_str("remote_platform", remote_uname)
+    w.field_str("asset", asset_name)
+    w.field_str("install_method", install_method)
+    w.field_str("remote_binary", "~/.local/bin/mem")
+    w.field_bool("migrated", opts.run_migrate)
+    if opts.run_migrate {
+        w.key("migrate_result")
+        w.value(migrate_val)
+    }
+    w.end_object()
+    pretty_json(std.json.Writer.finish(move w))
+}

@@ -1,23 +1,35 @@
 #!/usr/bin/env sh
-# Impeccable-style zero-Python POSIX installer for Florque Memory (`mem` native Blood binary).
+# Zero-dependency POSIX installer for Florque Memory (`mem` static native Blood binary).
+# Works on bare SSH Linux (`x86_64`, `arm64`) and macOS (`arm64`, `x86_64`) without Python, Node, or sudo.
+#
 # Usage:
-#   curl -fsSL https://github.com/Florque/florque-memory/releases/latest/download/install.sh | sh -s -- -y
-#   sh packaging/install.sh -y [--domain=architecture] [--project=/path/to/repo]
+#   curl -fsSL https://raw.githubusercontent.com/andrew-vos/florque-memory/develop/packaging/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/andrew-vos/florque-memory/develop/packaging/install.sh | sh -s -- -y --migrate
+#   sh packaging/install.sh -y [--migrate] [--dir /path/to/repo] [--mcp] [--preset software_architecture]
 #
 # Environment overrides:
-#   FLORQUE_REPO         GitHub owner/repo (default: Florque/florque-memory)
-#   FLORQUE_VERSION      Explicit release version (e.g. 0.2.0; default: latest release)
-#   FLORQUE_BASE_URL     Override release download base URL (for air-gapped mirrors / tests)
+#   FLORQUE_REPO         GitHub owner/repo (default: andrew-vos/florque-memory)
+#   FLORQUE_VERSION      Explicit release tag without 'v' (e.g. 0.3.0; default: latest release)
+#   FLORQUE_BASE_URL     Override release download base URL (for air-gapped mirrors or local tests)
 #   FLORQUE_BIN_SOURCE   Local prebuilt `mem` binary path (skips network download when set)
 #   MEMORY_DATA_DIR      Data root (default: ${XDG_DATA_HOME:-$HOME/.local/share}/memory-engine)
 #   FLORQUE_BIN_LINK_DIR Symlink bin dir on PATH (default: $HOME/.local/bin)
-#   FLORQUE_SKIP_SETUP   Set to 1 to install only the engine binary without running `mem install`
+#   FLORQUE_SKIP_SETUP   Set to 1 to install only the engine binary without running project setup
 
 set -eu
 
-REPO="${FLORQUE_REPO:-Florque/florque-memory}"
+REPO="${FLORQUE_REPO:-andrew-vos/florque-memory}"
 DATA_DIR="${MEMORY_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/memory-engine}"
 BIN_LINK_DIR="${FLORQUE_BIN_LINK_DIR:-$HOME/.local/bin}"
+
+DO_YES=0
+DO_MIGRATE=0
+DO_MCP=0
+DO_BIN_ONLY=0
+EXPLICIT_SETUP=0
+TARGET_DIR=""
+PRESET=""
+EXTRA_ARGS=""
 
 log() {
   printf '[florque-memory] %s\n' "$*" >&2
@@ -28,35 +40,119 @@ die() {
   exit 1
 }
 
-detect_os() {
+usage() {
+  cat <<'EOF'
+Usage: install.sh [options]
+
+Options:
+  -y, --yes              Non-interactive install and workspace wiring
+  --migrate              Run `mem migrate` on the target repository (infers domain + imports docs/code)
+  --dir <path>           Target repository directory (default: current directory)
+  --mcp                  Ensure portable relative `.mcp.json` is written alongside agent skills
+  --preset <name>        Starter preset for `mem install` (e.g. software_architecture)
+  --bin-only             Install `~/.local/bin/mem` only without initializing a project folder
+  -h, --help             Show this help message
+EOF
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -y|--yes)
+      DO_YES=1
+      EXPLICIT_SETUP=1
+      shift
+      ;;
+    --migrate)
+      DO_MIGRATE=1
+      EXPLICIT_SETUP=1
+      shift
+      ;;
+    --mcp)
+      DO_MCP=1
+      EXPLICIT_SETUP=1
+      shift
+      ;;
+    --bin-only)
+      DO_BIN_ONLY=1
+      shift
+      ;;
+    --dir|--project)
+      [ "$#" -ge 2 ] || die "$1 requires a directory path"
+      TARGET_DIR="$2"
+      EXPLICIT_SETUP=1
+      shift 2
+      ;;
+    --dir=*|--project=*)
+      TARGET_DIR="${1#*=}"
+      EXPLICIT_SETUP=1
+      shift
+      ;;
+    --preset|--domain)
+      [ "$#" -ge 2 ] || die "$1 requires a preset name"
+      PRESET="$2"
+      EXPLICIT_SETUP=1
+      shift 2
+      ;;
+    --preset=*|--domain=*)
+      PRESET="${1#*=}"
+      EXPLICIT_SETUP=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      EXTRA_ARGS="${EXTRA_ARGS} $1"
+      EXPLICIT_SETUP=1
+      shift
+      ;;
+  esac
+done
+
+detect_os_tag() {
   uname_s="$(uname -s 2>/dev/null || echo unknown)"
   case "$uname_s" in
-    Darwin) echo "darwin" ;;
+    Darwin) echo "macos" ;;
     Linux) echo "linux" ;;
     MINGW*|MSYS*|CYGWIN*) echo "windows" ;;
     *) die "Unsupported operating system: $uname_s" ;;
   esac
 }
 
-detect_arch() {
+detect_legacy_os() {
+  case "$1" in
+    macos) echo "darwin" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+detect_arch_tag() {
   uname_m="$(uname -m 2>/dev/null || echo unknown)"
   case "$uname_m" in
     arm64|aarch64) echo "arm64" ;;
-    x86_64|amd64) echo "x64" ;;
+    x86_64|amd64) echo "x86_64" ;;
     *) die "Unsupported CPU architecture: $uname_m" ;;
+  esac
+}
+
+detect_legacy_arch() {
+  case "$1" in
+    x86_64) echo "x64" ;;
+    *) echo "$1" ;;
   esac
 }
 
 sha256_file() {
   target="$1"
-  if command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$target" | awk '{print $1}'
-  elif command -v sha256sum >/dev/null 2>&1; then
+  if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$target" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$target" | awk '{print $1}'
   elif command -v openssl >/dev/null 2>&1; then
     openssl dgst -sha256 "$target" | awk '{print $NF}'
   else
-    die "No SHA-256 tool found (expected shasum, sha256sum, or openssl)"
+    die "No SHA-256 utility found (expected sha256sum, shasum, or openssl)"
   fi
 }
 
@@ -76,23 +172,40 @@ fetch_url() {
   fi
 }
 
-resolve_version() {
-  if [ -n "${FLORQUE_VERSION:-}" ]; then
-    printf '%s\n' "${FLORQUE_VERSION#v}"
-    return 0
+try_fetch_url() {
+  url="$1"
+  out="$2"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$url" -o "$out" 2>/dev/null
+  elif command -v wget >/dev/null 2>&1; then
+    wget -qO "$out" "$url" 2>/dev/null
+  else
+    return 1
   fi
-  api_url="https://api.github.com/repos/${REPO}/releases/latest"
-  tmp_json="$TMP_DIR/latest.json"
-  fetch_url "$api_url" "$tmp_json"
-  ver="$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\{0,1\}\([^"]*\)".*/\1/p' "$tmp_json" | head -n 1)"
-  [ -n "$ver" ] || die "Could not resolve latest release version from $api_url (set FLORQUE_VERSION)"
-  printf '%s\n' "$ver"
 }
 
-OS="$(detect_os)"
-ARCH="$(detect_arch)"
+verify_checksum_if_listed() {
+  checksum_file="$1"
+  asset_name="$2"
+  downloaded_file="$3"
+  expected="$(awk -v asset="$asset_name" '
+    {
+      name = $2
+      sub(/^\*/, "", name)
+      sub(/^dist\//, "", name)
+      sub(/^\.\//, "", name)
+      if (name == asset) { print $1; exit }
+    }
+  ' "$checksum_file")"
+  [ -n "$expected" ] || die "Asset ${asset_name} missing from checksums.txt"
+  actual="$(sha256_file "$downloaded_file")"
+  [ "$actual" = "$expected" ] || die "SHA-256 mismatch for ${asset_name}: expected ${expected}, got ${actual}"
+}
+
+OS_TAG="$(detect_os_tag)"
+ARCH_TAG="$(detect_arch_tag)"
 EXE="mem"
-[ "$OS" = "windows" ] && EXE="mem.exe"
+[ "$OS_TAG" = "windows" ] && EXE="mem.exe"
 
 TMP_DIR="$(mktemp -d 2>/dev/null || mktemp -d -t florque-install)"
 cleanup() {
@@ -102,46 +215,71 @@ trap cleanup EXIT INT TERM
 
 if [ -n "${FLORQUE_BIN_SOURCE:-}" ]; then
   [ -f "$FLORQUE_BIN_SOURCE" ] || die "FLORQUE_BIN_SOURCE does not exist: $FLORQUE_BIN_SOURCE"
-  VERSION="${FLORQUE_VERSION:-0.2.0}"
-  VERSION="${VERSION#v}"
   STAGE_BIN="$TMP_DIR/$EXE"
   cp "$FLORQUE_BIN_SOURCE" "$STAGE_BIN"
-  ACTUAL_SHA="$(sha256_file "$STAGE_BIN")"
 else
-  VERSION="$(resolve_version)"
-  ASSET="florque-memory-${OS}-${ARCH}.tar.gz"
-  BASE_URL="${FLORQUE_BASE_URL:-https://github.com/${REPO}/releases/download/v${VERSION}}"
+  if [ -n "${FLORQUE_BASE_URL:-}" ]; then
+    BASE_URL="${FLORQUE_BASE_URL%/}"
+  elif [ -n "${FLORQUE_VERSION:-}" ]; then
+    CLEAN_VER="${FLORQUE_VERSION#v}"
+    BASE_URL="https://github.com/${REPO}/releases/download/v${CLEAN_VER}"
+  else
+    BASE_URL="https://github.com/${REPO}/releases/latest/download"
+  fi
 
-  log "Downloading native Blood binary ${ASSET} (v${VERSION})..."
-  fetch_url "${BASE_URL}/${ASSET}" "$TMP_DIR/$ASSET"
+  RAW_ASSET="mem-${OS_TAG}-${ARCH_TAG}"
+  [ "$OS_TAG" = "windows" ] && RAW_ASSET="${RAW_ASSET}.exe"
+  LEGACY_OS="$(detect_legacy_os "$OS_TAG")"
+  LEGACY_ARCH="$(detect_legacy_arch "$ARCH_TAG")"
+  TAR_ASSET="florque-memory-${LEGACY_OS}-${LEGACY_ARCH}.tar.gz"
+
+  log "Fetching checksums from ${BASE_URL}/checksums.txt..."
   fetch_url "${BASE_URL}/checksums.txt" "$TMP_DIR/checksums.txt"
 
-  EXPECTED_SHA="$(awk -v asset="$ASSET" '$2 == asset || $2 == ("*" asset) {print $1; exit}' "$TMP_DIR/checksums.txt")"
-  [ -n "$EXPECTED_SHA" ] || die "Asset ${ASSET} missing from checksums.txt"
-
-  ACTUAL_SHA="$(sha256_file "$TMP_DIR/$ASSET")"
-  [ "$ACTUAL_SHA" = "$EXPECTED_SHA" ] || die "SHA-256 mismatch for ${ASSET}: expected ${EXPECTED_SHA}, got ${ACTUAL_SHA}"
-
-  EXTRACT_DIR="$TMP_DIR/extract"
-  mkdir -p "$EXTRACT_DIR"
-  tar -xzf "$TMP_DIR/$ASSET" -C "$EXTRACT_DIR"
-  if [ -f "$EXTRACT_DIR/$EXE" ]; then
-    STAGE_BIN="$EXTRACT_DIR/$EXE"
-  elif [ -f "$EXTRACT_DIR/bin/$EXE" ]; then
-    STAGE_BIN="$EXTRACT_DIR/bin/$EXE"
+  if try_fetch_url "${BASE_URL}/${RAW_ASSET}" "$TMP_DIR/${RAW_ASSET}"; then
+    log "Downloaded static binary ${RAW_ASSET}; verifying SHA-256..."
+    verify_checksum_if_listed "$TMP_DIR/checksums.txt" "$RAW_ASSET" "$TMP_DIR/${RAW_ASSET}"
+    STAGE_BIN="$TMP_DIR/${RAW_ASSET}"
+  elif try_fetch_url "${BASE_URL}/${TAR_ASSET}" "$TMP_DIR/${TAR_ASSET}"; then
+    log "Downloaded archive ${TAR_ASSET}; verifying SHA-256..."
+    verify_checksum_if_listed "$TMP_DIR/checksums.txt" "$TAR_ASSET" "$TMP_DIR/${TAR_ASSET}"
+    EXTRACT_DIR="$TMP_DIR/extract"
+    mkdir -p "$EXTRACT_DIR"
+    tar -xzf "$TMP_DIR/${TAR_ASSET}" -C "$EXTRACT_DIR"
+    if [ -f "$EXTRACT_DIR/$EXE" ]; then
+      STAGE_BIN="$EXTRACT_DIR/$EXE"
+    elif [ -f "$EXTRACT_DIR/bin/$EXE" ]; then
+      STAGE_BIN="$EXTRACT_DIR/bin/$EXE"
+    else
+      die "Archive ${TAR_ASSET} did not contain ${EXE}"
+    fi
   else
-    die "Archive ${ASSET} did not contain ${EXE}"
+    die "Could not download ${RAW_ASSET} or ${TAR_ASSET} from ${BASE_URL}"
   fi
-  ACTUAL_SHA="$(sha256_file "$STAGE_BIN")"
 fi
 
 chmod 0755 "$STAGE_BIN"
 
-# Smoke-test binary before atomic promotion so a bad binary never replaces a working `current` symlink.
-if ! "$STAGE_BIN" engine-probe >/dev/null 2>&1 && ! "$STAGE_BIN" --version >/dev/null 2>&1 && ! "$STAGE_BIN" tools >/dev/null 2>&1; then
-  die "Downloaded binary failed self-probe on ${OS}-${ARCH}"
+# Smoke-test binary before atomic symlink promotion.
+if ! "$STAGE_BIN" --version >/dev/null 2>&1 && ! "$STAGE_BIN" engine-probe >/dev/null 2>&1 && ! "$STAGE_BIN" tools >/dev/null 2>&1; then
+  die "Binary failed self-probe on ${OS_TAG}-${ARCH_TAG}"
 fi
 
+DETECTED_VER="$("$STAGE_BIN" --version 2>/dev/null | awk '{
+  for (i = 1; i <= NF; i++) {
+    tok = $i
+    sub(/^v/, "", tok)
+    if (tok ~ /^[0-9]+\.[0-9]+\.[0-9]+/) {
+      sub(/[^0-9.].*$/, "", tok)
+      print tok
+      exit
+    }
+  }
+}' || true)"
+VERSION="${FLORQUE_VERSION:-${DETECTED_VER:-0.3.0}}"
+VERSION="${VERSION#v}"
+
+ACTUAL_SHA="$(sha256_file "$STAGE_BIN")"
 DEST_DIR="${DATA_DIR}/bin/${VERSION}"
 mkdir -p "$DEST_DIR" "${DATA_DIR}/bin" "$BIN_LINK_DIR"
 
@@ -153,25 +291,87 @@ mv -f "$TMP_TARGET" "${DEST_DIR}/${EXE}"
 BYTE_SIZE="$(file_size_bytes "${DEST_DIR}/${EXE}")"
 printf '%s %s\n' "$ACTUAL_SHA" "$BYTE_SIZE" > "${DEST_DIR}/${EXE}.verified"
 
-# Atomically update `current` symlink (preserving older `<ver>/mem` directories for live MCP sessions).
 ln -sfn "${VERSION}/${EXE}" "${DATA_DIR}/bin/current"
 ln -sfn "${DATA_DIR}/bin/current" "${BIN_LINK_DIR}/${EXE}"
 ln -sfn "${DATA_DIR}/bin/current" "${BIN_LINK_DIR}/florque-mem"
 
-log "Installed mem v${VERSION} (${BYTE_SIZE} bytes, sha256:${ACTUAL_SHA})"
+log "Installed mem v${VERSION} (${OS_TAG}-${ARCH_TAG}, ${BYTE_SIZE} bytes) -> ${BIN_LINK_DIR}/${EXE}"
 
 case ":${PATH}:" in
   *":${BIN_LINK_DIR}:"*) ;;
-  *) log "Note: add ${BIN_LINK_DIR} to your PATH to invoke 'mem' globally." ;;
+  *)
+    log "PATH notice: ${BIN_LINK_DIR} is not in your current PATH."
+    log "Add it for SSH and interactive shells:"
+    log "  export PATH=\"\$HOME/.local/bin:\$PATH\""
+    log "  printf '\\nexport PATH=\"\$HOME/.local/bin:\$PATH\"\\n' >> ~/.profile"
+    ;;
 esac
 
-if [ "${FLORQUE_SKIP_SETUP:-0}" = "1" ]; then
+if [ "${FLORQUE_SKIP_SETUP:-0}" = "1" ] || [ "$DO_BIN_ONLY" = "1" ]; then
   exit 0
 fi
 
-if [ "$#" -eq 0 ]; then
-  set -- -y
+WORK_DIR="${TARGET_DIR:-$PWD}"
+if [ ! -d "$WORK_DIR" ]; then
+  die "Target directory does not exist: $WORK_DIR"
+fi
+WORK_ABS="$(cd "$WORK_DIR" && pwd)"
+
+# If invoked with no flags from bare $HOME or / (where no .git exists), do not clutter $HOME.
+if [ "$EXPLICIT_SETUP" = "0" ] && { [ "$WORK_ABS" = "${HOME:-}" ] || [ "$WORK_ABS" = "/" ]; } && [ ! -d "${WORK_ABS}/.git" ]; then
+  log "Binary ready. To onboard any project over SSH or locally, run:"
+  log "  cd /path/to/your-project && ${BIN_LINK_DIR}/${EXE} migrate ."
+  exit 0
 fi
 
-log "Configuring project memory (`mem install $*`)..."
-exec "${DEST_DIR}/${EXE}" install "$@"
+ensure_portable_mcp_json() {
+  repo_dir="$1"
+  mcp_file="${repo_dir}/.mcp.json"
+  launcher_rel=""
+  for cand in "${repo_dir}"/.agents/skills/*-memory/scripts/mem; do
+    if [ -f "$cand" ]; then
+      skill_folder="$(basename "$(dirname "$(dirname "$cand")")")"
+      launcher_rel="./.agents/skills/${skill_folder}/scripts/mem"
+      break
+    fi
+  done
+  [ -n "$launcher_rel" ] || launcher_rel="mem"
+
+  if [ ! -f "$mcp_file" ]; then
+    cat > "$mcp_file" <<EOF
+{
+  "mcpServers": {
+    "florque-memory": {
+      "command": "${launcher_rel}",
+      "args": ["mcp"]
+    }
+  }
+}
+EOF
+    log "Wrote portable ${mcp_file} -> ${launcher_rel} mcp"
+  fi
+}
+
+if [ "$DO_MIGRATE" = "1" ]; then
+  log "Running brownfield migration in ${WORK_ABS} (mem migrate)..."
+  if [ "$DO_MCP" = "1" ]; then
+    "${DEST_DIR}/${EXE}" migrate "$WORK_ABS" --mcp 2>/dev/null || "${DEST_DIR}/${EXE}" migrate "$WORK_ABS"
+  else
+    "${DEST_DIR}/${EXE}" migrate "$WORK_ABS"
+  fi
+  ensure_portable_mcp_json "$WORK_ABS"
+else
+  log "Initializing Florque Memory in ${WORK_ABS} (mem install -y)..."
+  set -- install -y --dir "$WORK_ABS"
+  if [ -n "$PRESET" ]; then
+    set -- "$@" --preset "$PRESET"
+  fi
+  if [ "$DO_MCP" = "1" ]; then
+    "${DEST_DIR}/${EXE}" "$@" --mcp 2>/dev/null || "${DEST_DIR}/${EXE}" "$@"
+  else
+    "${DEST_DIR}/${EXE}" "$@"
+  fi
+  ensure_portable_mcp_json "$WORK_ABS"
+fi
+
+log "Ready. Try 'mem tui' (or 'mem rex tui' in Rex) and 'mem brief \"architecture\"'."
