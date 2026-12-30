@@ -12,7 +12,7 @@ DIST_DIR       := $(CURDIR)/dist
 MEM_BIN        := $(DIST_DIR)/mem
 UI_PORT        ?= 8420
 
-.PHONY: all setup check lint test build build-linux-musl doctor ui serve install-local clean
+.PHONY: all setup check lint test build build-linux-musl doctor ui serve install-local video video-check video-lint clean
 
 all: build
 
@@ -55,11 +55,17 @@ check: setup
 	@if [ -f "$(CURDIR)/ui/desktop_studio/package.blood" ]; then \
 		cd "$(CURDIR)/ui/desktop_studio" && BLOOD_CACHE_DIR="$(BLOOD_CACHE)" "$(BLOOD)" check --all-errors; \
 	fi
+	@if [ -x "$(CURDIR)/video/build_video.sh" ]; then \
+		"$(CURDIR)/video/build_video.sh" check; \
+	fi
 
 lint: setup
 	@cd "$(CURDIR)/blood" && BLOOD_CACHE_DIR="$(BLOOD_CACHE)" "$(BLOOD)" lint --dead --entry florque_memory.main
 	@if [ -f "$(CURDIR)/ui/desktop_studio/package.blood" ]; then \
 		cd "$(CURDIR)/ui/desktop_studio" && BLOOD_CACHE_DIR="$(BLOOD_CACHE)" "$(BLOOD)" lint --dead --entry florque_desktop_studio.main; \
+	fi
+	@if [ -x "$(CURDIR)/video/build_video.sh" ]; then \
+		"$(CURDIR)/video/build_video.sh" lint; \
 	fi
 
 test: setup
@@ -103,3 +109,12 @@ install-local: build
 
 clean:
 	@rm -rf "$(DIST_DIR)"
+
+video-check:
+	@"$(CURDIR)/video/build_video.sh" check
+
+video-lint:
+	@"$(CURDIR)/video/build_video.sh" lint
+
+video:
+	@"$(CURDIR)/video/build_video.sh" render "$(DIST_DIR)/florque-memory-demo.mp4"

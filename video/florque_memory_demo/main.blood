@@ -1,0 +1,131 @@
+/// Florque Memory 6-Act 1080p60 Marketing Demo Film (`bloodshot.florque_memory_demo`).
+/// Stage coordinates: 960 x 540 logical points (1920 x 1080 pixels at 2x Retina) with >= 96 px outer margins.
+namespace bloodshot.florque_memory_demo
+
+priv const TOTAL_DURATION_S: f64 = 68.0
+
+@derive(Copy)
+pub struct DemoRig {
+    pub total_ns: u64
+}
+
+impl bloodshot.Painter for DemoRig {
+    fn draw(rig: DemoRig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = sample.t_ns
+        let root_st = v.style(ui.Style { bg: .Some(color_obsidian(1.0)) })
+        v.stack("root", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.apple_dark())
+
+            if t < bloodshot.sec(11.0) {
+                draw_act_amnesia(mut v, mut stage, t)
+            } else if t < bloodshot.sec(27.0) {
+                draw_act_memory_map(mut v, mut stage, t)
+            } else if t < bloodshot.sec(42.0) {
+                draw_act_review_inbox(mut v, mut stage, t)
+            } else if t < bloodshot.sec(53.0) {
+                draw_act_git_blood(mut v, mut stage, t)
+            } else if t < bloodshot.sec(63.0) {
+                draw_act_setup_lenses(mut v, mut stage, t)
+            } else {
+                draw_act_end_card(mut v, mut stage, t)
+            }
+
+            draw_caption_overlay(mut v, mut stage, t, rig.total_ns)
+        }
+    }
+}
+
+priv fn build_demo_scene(wav_path: Option<str>) -> bloodshot.Scene<DemoRig> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    let total_ns = bloodshot.sec(TOTAL_DURATION_S)
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Act1_Markdown_Sprawl")
+    seq.seek(bloodshot.sec(5.6))
+    let _ = seq.beat("Act1_Save_Store_Break")
+    seq.seek(bloodshot.sec(11.0))
+    let _ = seq.beat("Act2_Memory_Map")
+    seq.seek(bloodshot.sec(14.1))
+    let _ = seq.beat("Act2_Select_Save_Store")
+    seq.seek(bloodshot.sec(19.6))
+    let _ = seq.beat("Act2_Show_What_Breaks")
+    seq.seek(bloodshot.sec(27.0))
+    let _ = seq.beat("Act3_Review_Inbox")
+    seq.seek(bloodshot.sec(29.8))
+    let _ = seq.beat("Act3_Approve_Draft")
+    seq.seek(bloodshot.sec(34.6))
+    let _ = seq.beat("Act3_Proof_Blocked")
+    seq.seek(bloodshot.sec(37.7))
+    let _ = seq.beat("Act3_Proof_Attached")
+    seq.seek(bloodshot.sec(42.0))
+    let _ = seq.beat("Act4_Git_And_Blood")
+    seq.seek(bloodshot.sec(53.0))
+    let _ = seq.beat("Act5_Quick_Setup")
+    seq.seek(bloodshot.sec(58.0))
+    let _ = seq.beat("Act5_What_To_Track")
+    seq.seek(bloodshot.sec(63.0))
+    let _ = seq.beat("Act6_End_Card")
+    seq.seek(total_ns)
+
+    let clips: Vec<bloodshot.AudioClip> = match wav_path {
+        .Some(wav) => [write_demo_soundtrack(wav, total_ns)?]
+        .None => []
+    }
+
+    let cuts: Vec<u64> = [
+        bloodshot.sec(11.0),
+        bloodshot.sec(27.0),
+        bloodshot.sec(42.0),
+        bloodshot.sec(53.0),
+        bloodshot.sec(58.0),
+        bloodshot.sec(63.0),
+    ]
+    let holds: Vec<bloodshot.Span> = [
+        bloodshot.Span { start_ns: bloodshot.sec(63.8), end_ns: total_ns },
+    ]
+
+    bloodshot.Scene<DemoRig> {
+        title: "Florque Memory Demo"
+        duration_ns: total_ns
+        tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec {
+            deep: true
+            shutter_samples: bloodshot.SubSamples(4u8)
+            ..bloodshot.CanvasSpec.hd1080p60()
+        }
+        rig: DemoRig { total_ns }
+        auto_glide: true
+        audio: clips
+        cuts
+        holds
+    }
+}
+
+pub fn florque_memory_demo_scene() -> bloodshot.Scene<DemoRig> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    build_demo_scene(.Some("target/florque_memory_demo.wav"))?
+}
+
+pub fn run(args: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock,
+    ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+    try {
+        params.apply_cli_overrides()?
+        let .Some(opts) = params.finish()? else { return 0u8 }
+        if !opts.uses_audio() {
+            return bloodshot.run_scene_cli(build_demo_scene(.None)?, opts)
+        }
+        let tmp_dir = std.sys.temp_dir()
+        let (pid, nonce) = std.sys.Fs.temp_seed("florque-memory-demo")
+        let wav = std.path.join_in(std.path.host_flavor(), tmp_dir, "bloodshot-florque-demo-${pid}-${nonce}.wav")
+        defer { std.sys.Fs.remove(wav) ?? () }
+        bloodshot.run_scene_cli(build_demo_scene(.Some(wav.clone()))?, opts)
+    } catch {
+        e => { std.sys.Stdio.eprintln("Florque Memory Demo: ${e.detail}"); 1u8 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        run(std.os.args())
+    }
+}

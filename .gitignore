@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 dist/
+*.mp4
 build/
 *.egg-info/
 .env

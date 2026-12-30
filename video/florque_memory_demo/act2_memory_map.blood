@@ -1,0 +1,359 @@
+/// Act 2 (0:11 to 0:27): Florque Memory Studio `2. Memory map` with stationary four-column layout,
+/// plain-English connection banner, cursor selecting `Save store`, and `Show what breaks` impact filter.
+namespace bloodshot.florque_memory_demo
+
+priv struct MapCardSpec {
+    pub badge: str
+    pub title: str
+    pub sub: str
+    pub badge_fill: ui.Color
+    pub badge_ink: ui.Color
+    pub dot_col: ui.Color
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    pub selected: bool
+    pub impacted: bool
+    pub dim_factor: f32
+}
+
+priv fn draw_map_card(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    mut stage: bloodshot.Stage,
+    key: str,
+    spec: MapCardSpec,
+) {
+    let a = spec.dim_factor
+    let base_fill = if spec.selected { color_card_selected(a) } else { color_card(a) }
+    let fill = if spec.impacted && !spec.selected {
+        bloodshot.mix_color(base_fill, color_amber_fill(a), 0.28)
+    } else {
+        base_fill
+    }
+    let border = if spec.selected {
+        color_sky(0.95 * a)
+    } else if spec.impacted {
+        color_amber(0.85 * a)
+    } else {
+        color_border(a)
+    }
+    let rect = ui.Rect.new(spec.x, spec.y, spec.w, spec.h)
+    let mask = bloodshot.draw_panel(mut v, key, rect, bloodshot.PanelSpec {
+        radius: 8.0, fill, border, border_w: 1.0,
+    })
+
+    draw_dot(mut v, "${key}_dt", rect.x + 10.0, rect.y + 11.5, 2.8, bloodshot.with_alpha(spec.dot_col, a))
+    let _ = draw_badge_pill(mut v, mut stage, "${key}_bg", spec.badge, BadgePillSpec {
+        x: rect.x + 17.0, y: rect.y + 4.5, height: 14.0, font_pt: 8.2,
+        fill: bloodshot.with_alpha(spec.badge_fill, a),
+        border: ui.Color.clear(),
+        ink: bloodshot.with_alpha(spec.badge_ink, a),
+    })
+
+    draw_line_cy(
+        mut v, mut stage, "${key}_ti", spec.title,
+        rect.x + 9.0, rect.y + 20.5, 14.0, 9.5, ui.FACE_SEMIBOLD, color_ink(a), mask,
+    )
+    draw_line_cy(
+        mut v, mut stage, "${key}_sb", spec.sub,
+        rect.x + 9.0, rect.y + 34.0, 12.5, 8.5, ui.FACE_REGULAR, color_secondary(a), mask,
+    )
+}
+
+priv fn act2_cursor_pos(t_ns: u64) -> ui.canvas.Pt {
+    let p0 = ui.canvas.Pt.new(450.0, 265.0)
+    let p_card = ui.canvas.Pt.new(619.0, 182.0)
+    let p_rest = ui.canvas.Pt.new(636.0, 198.0)
+    let p_btn = ui.canvas.Pt.new(820.0, 108.0)
+    let p_park = ui.canvas.Pt.new(866.0, 128.0)
+
+    let c1 = waypoint_step(p0, p_card, t_ns, bloodshot.ms(13000), bloodshot.ms(980))
+    let c2 = waypoint_step(c1, p_rest, t_ns, bloodshot.ms(14700), bloodshot.ms(700))
+    let c3 = waypoint_step(c2, p_btn, t_ns, bloodshot.ms(18500), bloodshot.ms(980))
+    waypoint_step(c3, p_park, t_ns, bloodshot.ms(20300), bloodshot.ms(850))
+}
+
+priv fn draw_act_memory_map(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    mut stage: bloodshot.Stage,
+    t_ns: u64,
+) {
+    let win = draw_window_shell(mut v, "a2_win", 1.0)
+    let _ = draw_studio_topbar(mut v, mut stage, "a2_top", 2u32, "2", 1.0)
+
+    let sel_u = fade_in_at(t_ns, bloodshot.ms(14100), bloodshot.ms(220))
+    let imp_u = fade_in_at(t_ns, bloodshot.ms(19600), bloodshot.ms(240))
+    let non_imp_alpha = lerp_val(1.0, 0.34, imp_u)
+
+    // Plain-English Story Banner + `Show what breaks` button
+    let banner_r = ui.Rect.new(win.x + 12.0, STAGE_Y + 45.0, STAGE_W - 24.0, 30.0)
+    let bmask = bloodshot.draw_panel(mut v, "a2_ban", banner_r, bloodshot.PanelSpec {
+        radius: 8.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
+    })
+
+    let b0_a = 1.0 - sel_u
+    if b0_a > 0.01 {
+        draw_line_cy(
+            mut v, mut stage, "a2_bt0",
+            "Click any card on the map to read how it connects in plain English.",
+            banner_r.x + 12.0, banner_r.y, banner_r.h, 10.2, ui.FACE_REGULAR, color_secondary(b0_a), bmask,
+        )
+    }
+    let b1_a = std.num.min<f32>(sel_u, 1.0 - imp_u)
+    if b1_a > 0.01 {
+        draw_line_cy(
+            mut v, mut stage, "a2_bt1",
+            "Save store: changed by 1 active task, guarded by 1 decision rule, tied to 1 open risk.",
+            banner_r.x + 12.0, banner_r.y, banner_r.h, 10.2, ui.FACE_MEDIUM, color_ink(b1_a), bmask,
+        )
+    }
+    if imp_u > 0.01 {
+        draw_line_cy(
+            mut v, mut stage, "a2_bt2",
+            "Impact view: 5 connected cards break or require updates if Save store changes.",
+            banner_r.x + 12.0, banner_r.y, banner_r.h, 10.2, ui.FACE_SEMIBOLD, color_amber_ink(imp_u), bmask,
+        )
+    }
+
+    let btn_press = click_pulse(t_ns, bloodshot.ms(19600))
+    let btn_r = ui.Rect.new(banner_r.right() - 156.0, banner_r.y + 4.0 + btn_press * 0.8, 148.0, 22.0)
+    let btn_fill = bloodshot.mix_color(color_card(1.0), color_amber_fill(1.0), imp_u)
+    let btn_bd = bloodshot.mix_color(color_border_strong(0.8), color_amber(1.0), imp_u)
+    let btn_mask = bloodshot.draw_panel(mut v, "a2_imp_btn", btn_r, bloodshot.PanelSpec {
+        radius: 6.0, fill: btn_fill, border: btn_bd, border_w: 1.0,
+    })
+    let btn_ink = bloodshot.mix_color(color_ink(1.0), color_amber_ink(1.0), imp_u)
+    draw_line_centered(
+        mut v, mut stage, "a2_imp_txt", "Show what breaks",
+        btn_r, 9.8, ui.FACE_SEMIBOLD, btn_ink, btn_mask,
+    )
+
+    // Four stationary column trays (`x: 60..692`, width 146 each, gap 16)
+    let col_titles: [str; 4] = [
+        "1. Goals",
+        "2. Tasks and work",
+        "3. Proof shipped",
+        "4. System and decisions",
+    ]
+    for c in 0u64..4u64 {
+        let cx = 60.0 + c.to_f32() * 162.0
+        let cr = ui.Rect.new(cx, STAGE_Y + 82.0, 146.0, 266.0)
+        let cmask = bloodshot.draw_panel(mut v, "a2_col_${c}", cr, bloodshot.PanelSpec {
+            radius: 9.0, fill: color_column(0.88), border: color_border(0.65), border_w: 1.0,
+        })
+        draw_line_cy(
+            mut v, mut stage, "a2_ch_${c}", col_titles[c],
+            cr.x + 10.0, cr.y + 4.0, 18.0, 9.6, ui.FACE_BOLD, color_secondary(1.0), cmask,
+        )
+    }
+
+    // Bezier wires drawn into a Sketch layer between the 4 columns
+    let sk = bloodshot.Sketch.new()
+    let dim_wire = ui.canvas.StrokeStyle { width: 1.3, ink: color_muted(0.32 * non_imp_alpha), caps: ui.CAP_ROUND }
+    let hot_ink = bloodshot.mix_color(color_sky(0.62), color_amber(0.95), imp_u)
+    let hot_w = lerp_val(1.5, 2.3, std.num.max<f32>(sel_u * 0.5, imp_u))
+    let hot_wire = ui.canvas.StrokeStyle { width: hot_w, ink: hot_ink, caps: ui.CAP_ROUND }
+
+    // Non-impacted background graph connections
+    sk.bezier(ui.canvas.Pt.new(202.0, 181.0), ui.canvas.Pt.new(212.0, 210.0), ui.canvas.Pt.new(226.0, 236.0), dim_wire)
+    sk.bezier(ui.canvas.Pt.new(364.0, 236.0), ui.canvas.Pt.new(376.0, 210.0), ui.canvas.Pt.new(388.0, 181.0), dim_wire)
+    sk.bezier(ui.canvas.Pt.new(202.0, 181.0), ui.canvas.Pt.new(214.0, 260.0), ui.canvas.Pt.new(226.0, 291.0), dim_wire)
+
+    // Impact subgraph connections radiating to/from `Save store` (Col 3, y=181)
+    sk.bezier(ui.canvas.Pt.new(202.0, 236.0), ui.canvas.Pt.new(214.0, 208.0), ui.canvas.Pt.new(226.0, 181.0), hot_wire)
+    sk.bezier(ui.canvas.Pt.new(364.0, 168.0), ui.canvas.Pt.new(457.0, 126.0), ui.canvas.Pt.new(550.0, 168.0), hot_wire)
+    sk.bezier(ui.canvas.Pt.new(364.0, 186.0), ui.canvas.Pt.new(376.0, 212.0), ui.canvas.Pt.new(388.0, 236.0), hot_wire)
+    sk.bezier(ui.canvas.Pt.new(526.0, 236.0), ui.canvas.Pt.new(538.0, 208.0), ui.canvas.Pt.new(550.0, 186.0), hot_wire)
+    sk.bezier(ui.canvas.Pt.new(619.0, 206.0), ui.canvas.Pt.new(619.0, 209.0), ui.canvas.Pt.new(619.0, 212.0), hot_wire)
+    sk.bezier(ui.canvas.Pt.new(686.0, 196.0), ui.canvas.Pt.new(693.0, 240.0), ui.canvas.Pt.new(686.0, 284.0), hot_wire)
+    sk.bezier(ui.canvas.Pt.new(686.0, 198.0), ui.canvas.Pt.new(694.0, 268.0), ui.canvas.Pt.new(686.0, 338.0), hot_wire)
+
+    let is_sel = sel_u > 0.5
+    let is_imp = imp_u > 0.35
+
+    // Column 0: 1. Goals
+    draw_map_card(mut v, mut stage, "a2_g0", MapCardSpec {
+        badge: "Goal", title: "Preserve player saves", sub: "Zero corrupt profiles",
+        badge_fill: color_violet_fill(1.0), badge_ink: color_violet_ink(1.0), dot_col: color_violet(1.0),
+        x: 64.0, y: 157.0, w: 138.0, h: 49.0, selected: false, impacted: false, dim_factor: non_imp_alpha,
+    })
+    draw_map_card(mut v, mut stage, "a2_g1", MapCardSpec {
+        badge: "Goal", title: "32-slot co-op backpack", sub: "Sync items across peers",
+        badge_fill: color_violet_fill(1.0), badge_ink: color_violet_ink(1.0), dot_col: color_violet(1.0),
+        x: 64.0, y: 212.0, w: 138.0, h: 49.0, selected: false, impacted: is_imp, dim_factor: 1.0,
+    })
+
+    // Column 1: 2. Tasks and work
+    draw_map_card(mut v, mut stage, "a2_t0", MapCardSpec {
+        badge: "Active", title: "Resize inventory slots", sub: "Targets Save store + v2",
+        badge_fill: color_sky_fill(1.0), badge_ink: color_sky_ink(1.0), dot_col: color_sky(1.0),
+        x: 226.0, y: 157.0, w: 138.0, h: 49.0, selected: false, impacted: is_imp, dim_factor: 1.0,
+    })
+    draw_map_card(mut v, mut stage, "a2_t1", MapCardSpec {
+        badge: "Done", title: "Ship v2 migration check", sub: "Verified by commit 8f3a1c2",
+        badge_fill: color_emerald_fill(1.0), badge_ink: color_emerald_ink(1.0), dot_col: color_emerald(1.0),
+        x: 226.0, y: 212.0, w: 138.0, h: 49.0, selected: false, impacted: false, dim_factor: non_imp_alpha,
+    })
+    draw_map_card(mut v, mut stage, "a2_t2", MapCardSpec {
+        badge: "Needs review", title: "Auto-backup v1 saves", sub: "AI draft from Claude",
+        badge_fill: color_amber_fill(1.0), badge_ink: color_amber_ink(1.0), dot_col: color_amber(1.0),
+        x: 226.0, y: 267.0, w: 138.0, h: 49.0, selected: false, impacted: false, dim_factor: non_imp_alpha,
+    })
+
+    // Column 2: 3. Proof shipped
+    draw_map_card(mut v, mut stage, "a2_p0", MapCardSpec {
+        badge: "Proof", title: "Commit 8f3a1c2", sub: "5x profile migration test",
+        badge_fill: color_emerald_fill(1.0), badge_ink: color_emerald_ink(1.0), dot_col: color_emerald(1.0),
+        x: 388.0, y: 157.0, w: 138.0, h: 49.0, selected: false, impacted: false, dim_factor: non_imp_alpha,
+    })
+    draw_map_card(mut v, mut stage, "a2_p1", MapCardSpec {
+        badge: "Doc", title: "Save format spec v2", sub: "docs/save-format-v2.md",
+        badge_fill: color_sky_fill(1.0), badge_ink: color_sky_ink(1.0), dot_col: color_sky(1.0),
+        x: 388.0, y: 212.0, w: 138.0, h: 49.0, selected: false, impacted: is_imp, dim_factor: 1.0,
+    })
+
+    // Column 3: 4. System and decisions
+    draw_map_card(mut v, mut stage, "a2_s0", MapCardSpec {
+        badge: "Component", title: "Save store", sub: "src/save_store.rs",
+        badge_fill: color_emerald_fill(1.0), badge_ink: color_emerald_ink(1.0), dot_col: color_emerald(1.0),
+        x: 550.0, y: 157.0, w: 138.0, h: 49.0, selected: is_sel, impacted: is_imp, dim_factor: 1.0,
+    })
+    draw_map_card(mut v, mut stage, "a2_s1", MapCardSpec {
+        badge: "Component", title: "Inventory", sub: "src/inventory.rs",
+        badge_fill: color_emerald_fill(1.0), badge_ink: color_emerald_ink(1.0), dot_col: color_emerald(1.0),
+        x: 550.0, y: 212.0, w: 138.0, h: 49.0, selected: false, impacted: is_imp, dim_factor: 1.0,
+    })
+    draw_map_card(mut v, mut stage, "a2_s2", MapCardSpec {
+        badge: "Decision", title: "Rule: bump save_version", sub: "Required on slot layout edit",
+        badge_fill: color_violet_fill(1.0), badge_ink: color_violet_ink(1.0), dot_col: color_violet(1.0),
+        x: 550.0, y: 267.0, w: 138.0, h: 49.0, selected: false, impacted: is_imp, dim_factor: 1.0,
+    })
+    draw_map_card(mut v, mut stage, "a2_s3", MapCardSpec {
+        badge: "Open risk", title: "Risk: v1 slot mismatch", sub: "Corrupts old player files",
+        badge_fill: color_crimson_fill(1.0), badge_ink: color_crimson_ink(1.0), dot_col: color_crimson(1.0),
+        x: 550.0, y: 322.0, w: 138.0, h: 49.0, selected: false, impacted: is_imp, dim_factor: 1.0,
+    })
+
+    // Bottom legend bar (`x: 60..692, y: 400..416`)
+    let leg_r = ui.Rect.new(60.0, 400.0, 632.0, 16.0)
+    let lmask = bloodshot.draw_panel(mut v, "a2_leg", leg_r, bloodshot.PanelSpec {
+        radius: 5.0, fill: color_panel(0.9),
+    })
+    draw_dot(mut v, "a2_ld0", 70.0, 408.0, 2.5, color_amber(1.0))
+    draw_line_cy(mut v, mut stage, "a2_lt0", "Needs review", 76.0, 400.0, 16.0, 8.6, ui.FACE_REGULAR, color_secondary(1.0), lmask)
+    draw_dot(mut v, "a2_ld1", 156.0, 408.0, 2.5, color_sky(1.0))
+    draw_line_cy(mut v, mut stage, "a2_lt1", "Active task", 162.0, 400.0, 16.0, 8.6, ui.FACE_REGULAR, color_secondary(1.0), lmask)
+    draw_dot(mut v, "a2_ld2", 236.0, 408.0, 2.5, color_emerald(1.0))
+    draw_line_cy(mut v, mut stage, "a2_lt2", "Done or component", 242.0, 400.0, 16.0, 8.6, ui.FACE_REGULAR, color_secondary(1.0), lmask)
+    draw_dot(mut v, "a2_ld3", 352.0, 408.0, 2.5, color_violet(1.0))
+    draw_line_cy(mut v, mut stage, "a2_lt3", "Goal or decision", 358.0, 400.0, 16.0, 8.6, ui.FACE_REGULAR, color_secondary(1.0), lmask)
+    draw_dot(mut v, "a2_ld4", 456.0, 408.0, 2.5, color_crimson(1.0))
+    draw_line_cy(mut v, mut stage, "a2_lt4", "Open risk", 462.0, 400.0, 16.0, 8.6, ui.FACE_REGULAR, color_secondary(1.0), lmask)
+    draw_line_cy(mut v, mut stage, "a2_lt5", "11 cards, 14 links", 594.0, 400.0, 16.0, 8.6, ui.FACE_MONO, color_muted(1.0), lmask)
+
+    // Right-hand Inspector Pane (`x: 702..900, y: 130..414`)
+    let insp_r = ui.Rect.new(702.0, STAGE_Y + 82.0, 198.0, 284.0)
+    let imask = bloodshot.draw_panel(mut v, "a2_insp", insp_r, bloodshot.PanelSpec {
+        radius: 9.0, fill: color_panel(1.0), border: color_border(1.0), border_w: 1.0,
+    })
+
+    let idle_a = 1.0 - sel_u
+    if idle_a > 0.01 {
+        draw_line_cy(
+            mut v, mut stage, "a2_ih0", "Card details",
+            insp_r.x + 12.0, insp_r.y + 10.0, 18.0, 10.8, ui.FACE_BOLD, color_ink(idle_a), imask,
+        )
+        draw_line_cy(
+            mut v, mut stage, "a2_ib0", "Select any card to inspect",
+            insp_r.x + 12.0, insp_r.y + 34.0, 16.0, 9.5, ui.FACE_REGULAR, color_secondary(idle_a), imask,
+        )
+        draw_line_cy(
+            mut v, mut stage, "a2_ib1", "rules, risks, and proof.",
+            insp_r.x + 12.0, insp_r.y + 50.0, 16.0, 9.5, ui.FACE_REGULAR, color_secondary(idle_a), imask,
+        )
+    }
+
+    if sel_u > 0.01 {
+        let _ = draw_badge_pill(mut v, mut stage, "a2_icomp", "Component", BadgePillSpec {
+            x: insp_r.x + 12.0, y: insp_r.y + 10.0, height: 15.0, font_pt: 8.6,
+            fill: color_emerald_fill(sel_u), border: color_emerald(0.5 * sel_u), ink: color_emerald_ink(sel_u),
+        })
+        draw_line_cy(
+            mut v, mut stage, "a2_ititle", "Save store",
+            insp_r.x + 12.0, insp_r.y + 30.0, 18.0, 12.0, ui.FACE_BOLD, color_ink(sel_u), imask,
+        )
+        draw_line_cy(
+            mut v, mut stage, "a2_ipath", "src/save_store.rs",
+            insp_r.x + 12.0, insp_r.y + 49.0, 15.0, 9.2, ui.FACE_MONO, color_muted(sel_u), imask,
+        )
+
+        let box1 = ui.Rect.new(insp_r.x + 10.0, insp_r.y + 72.0, insp_r.w - 20.0, 62.0)
+        let b1m = bloodshot.draw_panel(mut v, "a2_ibx1", box1, bloodshot.PanelSpec {
+            radius: 7.0, fill: color_card(sel_u), border: color_violet(0.55 * sel_u), border_w: 1.0,
+        })
+        draw_line_cy(
+            mut v, mut stage, "a2_ir0", "Guarded by decision:",
+            box1.x + 8.0, box1.y + 6.0, 14.0, 8.8, ui.FACE_SEMIBOLD, color_violet_ink(sel_u), b1m,
+        )
+        draw_line_cy(
+            mut v, mut stage, "a2_ir1", "Bump save_version = 2",
+            box1.x + 8.0, box1.y + 23.0, 14.0, 9.4, ui.FACE_MEDIUM, color_ink(sel_u), b1m,
+        )
+        draw_line_cy(
+            mut v, mut stage, "a2_ir2", "whenever slot count changes.",
+            box1.x + 8.0, box1.y + 39.0, 14.0, 8.8, ui.FACE_REGULAR, color_secondary(sel_u), b1m,
+        )
+
+        let box2 = ui.Rect.new(insp_r.x + 10.0, insp_r.y + 142.0, insp_r.w - 20.0, 62.0)
+        let b2m = bloodshot.draw_panel(mut v, "a2_ibx2", box2, bloodshot.PanelSpec {
+            radius: 7.0, fill: color_card(sel_u), border: color_crimson(0.55 * sel_u), border_w: 1.0,
+        })
+        draw_line_cy(
+            mut v, mut stage, "a2_ik0", "Linked open risk:",
+            box2.x + 8.0, box2.y + 6.0, 14.0, 8.8, ui.FACE_SEMIBOLD, color_crimson_ink(sel_u), b2m,
+        )
+        draw_line_cy(
+            mut v, mut stage, "a2_ik1", "v1 profiles fail to parse",
+            box2.x + 8.0, box2.y + 23.0, 14.0, 9.4, ui.FACE_MEDIUM, color_ink(sel_u), b2m,
+        )
+        draw_line_cy(
+            mut v, mut stage, "a2_ik2", "32-slot inventory payloads.",
+            box2.x + 8.0, box2.y + 39.0, 14.0, 8.8, ui.FACE_REGULAR, color_secondary(sel_u), b2m,
+        )
+
+        if imp_u > 0.01 {
+            let box3 = ui.Rect.new(insp_r.x + 10.0, insp_r.y + 212.0, insp_r.w - 20.0, 62.0)
+            let b3m = bloodshot.draw_panel(mut v, "a2_ibx3", box3, bloodshot.PanelSpec {
+                radius: 7.0, fill: color_amber_fill(imp_u), border: color_amber(0.8 * imp_u), border_w: 1.0,
+            })
+            draw_line_cy(
+                mut v, mut stage, "a2_im0", "AI pre-edit check ready",
+                box3.x + 8.0, box3.y + 6.0, 14.0, 9.0, ui.FACE_BOLD, color_amber_ink(imp_u), b3m,
+            )
+            draw_line_cy(
+                mut v, mut stage, "a2_im1", "mem context surfaces this",
+                box3.x + 8.0, box3.y + 23.0, 14.0, 9.0, ui.FACE_REGULAR, color_ink(imp_u), b3m,
+            )
+            draw_line_cy(
+                mut v, mut stage, "a2_im2", "rule before touching code.",
+                box3.x + 8.0, box3.y + 39.0, 14.0, 9.0, ui.FACE_REGULAR, color_ink(imp_u), b3m,
+            )
+        }
+    }
+
+    // Authentic vector macOS cursor + click squash + expanding ripple ring
+    let cur_a = fade_in_at(t_ns, bloodshot.ms(12500), bloodshot.ms(240))
+    let cpos = act2_cursor_pos(t_ns)
+    let down = std.num.max<f32>(click_pulse(t_ns, bloodshot.ms(14100)), click_pulse(t_ns, bloodshot.ms(19600)))
+    let rip1 = click_ripple(t_ns, bloodshot.ms(14100))
+    let rip2 = click_ripple(t_ns, bloodshot.ms(19600))
+    let rip_p = if rip2 > 0.0 { rip2 } else { rip1 }
+    let rip_col = if rip2 > 0.0 { color_amber(0.85) } else { color_sky(0.85) }
+    bloodshot.draw_cursor(mut sk, bloodshot.CursorKind.Arrow, bloodshot.CursorSpec {
+        x: cpos.x, y: cpos.y, scale: 1.05, click_down: down,
+        ripple_progress: rip_p, ripple_color: rip_col, alpha: cur_a,
+    })
+
+    v.canvas("a2_overlay", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+}
